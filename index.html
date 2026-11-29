@@ -197,7 +197,6 @@ render();
 (() => {
   const box = document.getElementById('inst');
   if (!box) return;
-  const KEY = 'eru_install_dismissed', DAYS = 7;
   const T = {
     ar: { title: '📲 ثبّت تطبيق ERU', desc: 'افتحه من الشاشة الرئيسية زي أي تطبيق: شاشة كاملة وبدون شريط المتصفح.',
           install: 'تثبيت', later: 'مش دلوقتي', ok: 'تمام',
@@ -212,17 +211,12 @@ render();
   const isStandalone = () => (mq && mq.matches) || window.navigator.standalone === true;
   let deferred = null;
 
-  const dismissed = () => {
-    try { const t = Number(localStorage.getItem(KEY)); return t > 0 && Date.now() - t < DAYS * 864e5; }
-    catch (_) { return false; }
-  };
-  const dismiss = () => {
-    try { localStorage.setItem(KEY, String(Date.now())); } catch (_) {}
-    box.hidden = true;
-  };
+  // "Not now" only hides the card until the next page load; it is never saved.
+  let closed = false;
+  const dismiss = () => { closed = true; box.hidden = true; };
 
   function paint() {
-    if (isStandalone() || dismissed() || !(deferred || isIOS)) { box.hidden = true; return; }
+    if (isStandalone() || closed || !(deferred || isIOS)) { box.hidden = true; return; }
     const s = T[(typeof lang !== 'undefined' && lang === 'en') ? 'en' : 'ar'];
     const android = !!deferred;
     box.innerHTML =
@@ -243,7 +237,6 @@ render();
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; paint(); });
   window.addEventListener('appinstalled', () => {
     deferred = null; box.hidden = true;
-    try { localStorage.removeItem(KEY); } catch (_) {}
   });
   if (mq && mq.addEventListener) mq.addEventListener('change', paint);
   const langBtn = document.getElementById('lang');
