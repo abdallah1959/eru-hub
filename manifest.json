@@ -33,5 +33,12 @@
       "type": "image/png",
       "purpose": "maskable"
     }
-  ]
+  ],
+  "related_applications": [
+    {
+      "platform": "webapp",
+      "url": "https://abdallah1959.github.io/eru-hub/manifest.json"
+    }
+  ],
+  "prefer_related_applications": false
 }
