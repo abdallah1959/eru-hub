@@ -112,6 +112,34 @@ footer{text-align:center;margin-top:46px;padding-top:18px;border-top:1px solid v
 .meCard{transform:translateX(-50%)!important}
 .ln{transition-delay:0s!important}
 }
+.meAv{border:0;padding:0;background:none;font:inherit;color:inherit;appearance:none;-webkit-appearance:none;cursor:zoom-in;-webkit-tap-highlight-color:transparent}
+.meAv:focus-visible{outline:3px solid #fff;outline-offset:7px}
+.meZ{position:absolute;right:0;bottom:2px;z-index:2;width:34px;height:34px;border-radius:50%;background:#fff;color:#0b1535;display:grid;place-items:center;box-shadow:0 6px 18px rgba(0,0,0,.5);animation:mePulse 2.4s ease-in-out infinite}
+.meZ svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
+@keyframes mePulse{0%,100%{transform:scale(1)}50%{transform:scale(1.14)}}
+@property --zA{syntax:"<angle>";initial-value:0deg;inherits:false}
+.zm{position:fixed;inset:0;z-index:200;touch-action:none;cursor:zoom-out;-webkit-tap-highlight-color:transparent}
+.zm[hidden]{display:none}
+.zmBg{position:absolute;inset:0;background:radial-gradient(circle at 50% 42%,rgba(45,78,176,.5),rgba(5,9,26,.93) 72%);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);opacity:0;transition:opacity .5s ease}
+.zm.on .zmBg{opacity:1}
+.zmFig{position:fixed;margin:0;will-change:transform}
+.zmTilt{position:relative;width:100%;height:100%;transform:perspective(1000px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transition:transform .7s cubic-bezier(.2,1.4,.4,1)}
+.zmTilt.moving{transition:transform .1s linear}
+.zmRing{position:absolute;inset:-9px;border-radius:39px;background:conic-gradient(from var(--zA),#c4121f,#e23441,#3b6df0,#9db9ff,#c4121f);animation:zRing 4s linear infinite;box-shadow:0 0 70px rgba(80,110,255,.45),0 0 50px rgba(226,52,65,.35);opacity:0;transition:opacity .6s ease .15s}
+.zm.on .zmRing{opacity:1}
+@keyframes zRing{to{--zA:360deg}}
+.zmWrap{position:relative;width:100%;height:100%;border-radius:30px;overflow:hidden;background:#0b1535;box-shadow:0 30px 90px rgba(0,0,0,.7)}
+.zmImg{display:block;width:100%;height:100%;object-fit:cover;user-select:none;-webkit-user-drag:none;transition:filter .5s ease}
+.zmImg.soft{filter:blur(5px) saturate(1.05)}
+.zmGlare{position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at var(--gx,50%) var(--gy,25%),rgba(255,255,255,.38),rgba(255,255,255,0) 55%);mix-blend-mode:soft-light;opacity:0;transition:opacity .3s}
+.zmTilt.moving .zmGlare{opacity:1}
+.zmCap{position:absolute;left:0;right:0;top:calc(100% + 28px);text-align:center;color:#fff;font-weight:800;font-size:1.15rem;direction:ltr;opacity:0;transform:translateY(12px);transition:opacity .5s ease .35s,transform .6s cubic-bezier(.2,1.4,.4,1) .35s}
+.zm.on .zmCap{opacity:1;transform:none}
+.zmP{position:absolute;left:50%;top:50%;width:9px;height:9px;margin:-4px 0 0 -4px;border-radius:50%;pointer-events:none}
+.zmX{position:absolute;top:calc(14px + env(safe-area-inset-top,0px));right:14px;width:42px;height:42px;border-radius:50%;border:1px solid var(--gb);background:var(--g);color:#fff;font-size:1.05rem;cursor:pointer;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);opacity:0;transition:opacity .4s ease .3s}
+.zm.on .zmX{opacity:1}
+.zmX:focus-visible{outline:3px solid #fff;outline-offset:3px}
+@media (prefers-reduced-motion:reduce){.meZ,.zmRing{animation:none}.zmTilt,.zmCap,.zmBg,.zmRing,.zmX{transition:opacity .2s ease!important;transform:none!important}}
 .inst{margin:8px 0 0;padding:16px 18px;border-radius:22px;background:var(--g);border:1.5px solid var(--gb);border-inline-start:4px solid var(--red);backdrop-filter:blur(16px)}
 .inst[hidden]{display:none}
 .inst h3{font-size:1.1rem;font-weight:800;margin:0 0 4px}
@@ -209,7 +237,7 @@ function tile(it){const t=it[lang],s=S[lang];
 function renderDate(){const s=S[lang];$("date").textContent=new Date().toLocaleDateString(s.loc,{weekday:"long",day:"numeric",month:"long",year:"numeric",timeZone:"Africa/Cairo"})}
 function render(){
  const s=S[lang];document.documentElement.lang=lang;document.documentElement.dir=lang==="ar"?"rtl":"ltr";
- $("t_title").textContent=s.title;$("t_sub").textContent=s.sub;$("lang").textContent="🌐 "+s.lang;$("foot").innerHTML=`<section class="stats" aria-label="${lang==="ar"?"إحصائيات الزيارات":"Visit statistics"}"><article class="stat"><span class="stat-icon" aria-hidden="true">🌐</span><span class="stat-value" id="visit-total">—</span><span class="stat-label">${lang==="ar"?"إجمالي الزيارات":"Total visits"}</span></article><article class="stat"><span class="stat-icon" aria-hidden="true">📅</span><span class="stat-value" id="visit-today">—</span><span class="stat-label">${lang==="ar"?"زيارات اليوم":"Visits today"}</span></article></section><div class="stat-note">${lang==="ar"?"الإحصائيات من GoatCounter وقد يتأخر تحديثها حتى 4 ساعات":"Stats by GoatCounter; updates may be delayed by up to 4 hours"}</div><div>${s.foot}</div><div class="credit">${s.by} <span class="me"><button type="button" class="meBtn" aria-expanded="false" aria-label="${lang==="ar"?"عبدالله عبدالسلام: اعرض حساباته":"Abdallah Abd Elsalam: show his profiles"}"><strong>Abdallah Abd Elsalam</strong></button><span class="meCard" role="group" aria-label="${lang==="ar"?"حسابات المطوّر":"Developer profiles"}"><span class="meAv" aria-hidden="true"><i></i></span><span class="meN">Abdallah Abd Elsalam</span><span class="meT">${lang==="ar"?"تواصل معايا على":"Find me on"}</span><span class="meL"><a class="ln gh" style="--i:0" href="https://github.com/abdallah1959" target="_blank" rel="noopener noreferrer" aria-label="GitHub"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg></i>GitHub</a><a class="ln ig" style="--i:1" href="https://www.instagram.com/abdallah_abdelsalam25" target="_blank" rel="noopener noreferrer" aria-label="Instagram"><i><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5.2"/><circle cx="12" cy="12" r="4.1"/><circle cx="17.3" cy="6.7" r="1.15"/></svg></i>Instagram</a><a class="ln wa" style="--i:2" href="https://wa.me/qr/GTIK5U7SZS65A1" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg></i>WhatsApp</a></span></span></span></div>`;
+ $("t_title").textContent=s.title;$("t_sub").textContent=s.sub;$("lang").textContent="🌐 "+s.lang;$("foot").innerHTML=`<section class="stats" aria-label="${lang==="ar"?"إحصائيات الزيارات":"Visit statistics"}"><article class="stat"><span class="stat-icon" aria-hidden="true">🌐</span><span class="stat-value" id="visit-total">—</span><span class="stat-label">${lang==="ar"?"إجمالي الزيارات":"Total visits"}</span></article><article class="stat"><span class="stat-icon" aria-hidden="true">📅</span><span class="stat-value" id="visit-today">—</span><span class="stat-label">${lang==="ar"?"زيارات اليوم":"Visits today"}</span></article></section><div class="stat-note">${lang==="ar"?"الإحصائيات من GoatCounter وقد يتأخر تحديثها حتى 4 ساعات":"Stats by GoatCounter; updates may be delayed by up to 4 hours"}</div><div>${s.foot}</div><div class="credit">${s.by} <span class="me"><button type="button" class="meBtn" aria-expanded="false" aria-label="${lang==="ar"?"عبدالله عبدالسلام: اعرض حساباته":"Abdallah Abd Elsalam: show his profiles"}"><strong>Abdallah Abd Elsalam</strong></button><span class="meCard" role="group" aria-label="${lang==="ar"?"حسابات المطوّر":"Developer profiles"}"><button type="button" class="meAv" aria-label="${lang==="ar"?"تكبير الصورة":"Enlarge photo"}"><i></i><span class="meZ" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21M10.5 7.8v5.4M7.8 10.5h5.4"/></svg></span></button><span class="meN">Abdallah Abd Elsalam</span><span class="meT">${lang==="ar"?"تواصل معايا على":"Find me on"}</span><span class="meL"><a class="ln gh" style="--i:0" href="https://github.com/abdallah1959" target="_blank" rel="noopener noreferrer" aria-label="GitHub"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg></i>GitHub</a><a class="ln ig" style="--i:1" href="https://www.instagram.com/abdallah_abdelsalam25" target="_blank" rel="noopener noreferrer" aria-label="Instagram"><i><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5.2"/><circle cx="12" cy="12" r="4.1"/><circle cx="17.3" cy="6.7" r="1.15"/></svg></i>Instagram</a><a class="ln wa" style="--i:2" href="https://wa.me/qr/GTIK5U7SZS65A1" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg></i>WhatsApp</a></span></span></span></div>`;
  if(window.refreshVisitStats)window.refreshVisitStats();
  $("md").textContent=s.mdesc;$("dpng").textContent=s.png;$("dsvg").textContent=s.svg;renderDate();
  const sec=(h,l)=>`<h2>${h}</h2><div class="grid">${l.map(tile).join("")}</div>`;
@@ -339,6 +367,138 @@ render();
     if (me) btn.setAttribute('aria-expanded', String(me.classList.toggle('is-open')));
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAll(null); });
+})();
+</script>
+<script>
+/* Photo zoom: the avatar "flies" out of the card, morphs from a circle to the full photo, tilts in 3D with the pointer.
+   Loads the full-resolution photo (img/me.jpg) on demand. */
+(() => {
+  const HI = new URL('img/me.jpg', document.baseURI).href;
+  const RM = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const TXT = { ar: { close: 'إغلاق', alt: 'صورة عبدالله عبدالسلام' }, en: { close: 'Close', alt: 'Photo of Abdallah Abd Elsalam' } };
+  const COLORS = ['#c4121f', '#e23441', '#3b6df0', '#9db9ff', '#ffffff'];
+  let hi = null, root, fig, tilt, wrap, img, ring, xBtn, opened = null, busy = false;
+
+  const preload = () => { if (!hi) { hi = new Image(); hi.decoding = 'async'; hi.src = HI; } return hi; };
+  const T = () => TXT[(typeof lang !== 'undefined' && lang === 'en') ? 'en' : 'ar'];
+
+  function build() {
+    if (root) return;
+    root = document.createElement('div');
+    root.className = 'zm'; root.hidden = true;
+    root.innerHTML = '<div class="zmBg"></div><figure class="zmFig" role="dialog" aria-modal="true"><div class="zmTilt">' +
+      '<span class="zmRing"></span><div class="zmWrap"><img class="zmImg" draggable="false" alt=""><span class="zmGlare"></span></div></div>' +
+      '<figcaption class="zmCap">Abdallah Abd Elsalam</figcaption></figure><button type="button" class="zmX">✕</button>';
+    document.body.appendChild(root);
+    fig = root.querySelector('.zmFig'); tilt = root.querySelector('.zmTilt'); wrap = root.querySelector('.zmWrap');
+    img = root.querySelector('.zmImg'); ring = root.querySelector('.zmRing'); xBtn = root.querySelector('.zmX');
+    root.addEventListener('wheel', e => e.preventDefault(), { passive: false });
+    root.addEventListener('pointermove', e => {
+      if (!opened || busy || RM) return;
+      const r = wrap.getBoundingClientRect();
+      const nx = (e.clientX - r.left) / r.width, ny = (e.clientY - r.top) / r.height;
+      const cx = Math.max(-1, Math.min(1, (nx - .5) * 2)), cy = Math.max(-1, Math.min(1, (ny - .5) * 2));
+      tilt.classList.add('moving');
+      tilt.style.setProperty('--ry', (cx * 14) + 'deg');
+      tilt.style.setProperty('--rx', (-cy * 14) + 'deg');
+      wrap.style.setProperty('--gx', (nx * 100) + '%');
+      wrap.style.setProperty('--gy', (ny * 100) + '%');
+    });
+    const reset = () => { tilt.classList.remove('moving'); tilt.style.setProperty('--rx', '0deg'); tilt.style.setProperty('--ry', '0deg'); };
+    root.addEventListener('pointerleave', reset);
+    root.addEventListener('pointerup', reset);
+    root.addEventListener('pointercancel', reset);
+  }
+
+  function burst(S) {
+    const base = Math.hypot(S, S) * .5;
+    for (let i = 0; i < 18; i++) {
+      const p = document.createElement('i'); p.className = 'zmP';
+      p.style.background = COLORS[i % COLORS.length];
+      fig.appendChild(p);
+      const a = Math.random() * Math.PI * 2, d = base * (.75 + Math.random() * .55);
+      const an = p.animate([
+        { transform: 'translate(0,0) scale(1)', opacity: 1 },
+        { transform: 'translate(' + Math.cos(a) * d + 'px,' + Math.sin(a) * d + 'px) scale(0)', opacity: 0 }
+      ], { duration: 800 + Math.random() * 500, easing: 'cubic-bezier(.1,.7,.3,1)', delay: 120 });
+      an.onfinish = () => p.remove();
+    }
+  }
+
+  const flipFrom = (srcEl, o) => {
+    const r = srcEl.getBoundingClientRect();
+    return { s: r.width / o.S, dx: r.left + r.width / 2 - (o.fx + o.S / 2), dy: r.top + r.height / 2 - (o.fy + o.S / 2) };
+  };
+
+  function openZoom(btn) {
+    if (busy || opened) return;
+    build(); busy = true;
+    const srcEl = btn.querySelector('i'), me = btn.closest('.me');
+    const wasOpen = me.classList.contains('is-open');
+    me.classList.add('is-open');                       // keep the card (and the avatar) in place while zoomed
+    const t = T();
+    img.alt = t.alt; xBtn.setAttribute('aria-label', t.close); fig.setAttribute('aria-label', t.alt);
+
+    const m = /^url\(["']?(.*?)["']?\)$/.exec(getComputedStyle(srcEl).backgroundImage || '');
+    const h = preload();
+    if (h.complete && h.naturalWidth) { img.classList.remove('soft'); img.src = HI; }
+    else {
+      img.src = m ? m[1] : HI; img.classList.add('soft');
+      h.decode().then(() => { if (opened) { img.src = HI; img.classList.remove('soft'); } }).catch(() => img.classList.remove('soft'));
+    }
+
+    const W = innerWidth, H = innerHeight;
+    const S = Math.round(Math.min(W * .88, H * .70, 640));
+    const fx = (W - S) / 2, fy = Math.max(16, (H - S) / 2 - 22);
+    fig.style.cssText = 'width:' + S + 'px;height:' + S + 'px;left:' + fx + 'px;top:' + fy + 'px';
+    opened = { me, wasOpen, srcEl, btn, S, fx, fy };
+    root.hidden = false; srcEl.style.visibility = 'hidden';
+    requestAnimationFrame(() => {
+      root.classList.add('on');
+      if (!RM) {
+        const f = flipFrom(srcEl, opened), D = 760;
+        fig.animate([{ transform: 'translate(' + f.dx + 'px,' + f.dy + 'px) scale(' + f.s + ')' }, { transform: 'none' }],
+                    { duration: D, easing: 'cubic-bezier(.2,1.15,.3,1)' });
+        wrap.animate([{ borderRadius: '50%' }, { borderRadius: '30px' }], { duration: D, easing: 'cubic-bezier(.3,.8,.3,1)' });
+        ring.animate([{ borderRadius: '50%' }, { borderRadius: '39px' }], { duration: D, easing: 'cubic-bezier(.3,.8,.3,1)' });
+        burst(S);
+        setTimeout(() => { busy = false; }, 500);
+      } else busy = false;
+      xBtn.focus({ preventScroll: true });
+    });
+  }
+
+  function closeZoom() {
+    if (!opened || busy) return;
+    busy = true;
+    const o = opened, f = flipFrom(o.srcEl, o);
+    root.classList.remove('on');
+    const done = () => {
+      [fig, wrap, ring].forEach(el => el.getAnimations().forEach(a => a.cancel()));
+      root.hidden = true; o.srcEl.style.visibility = '';
+      if (!o.wasOpen) o.me.classList.remove('is-open');
+      opened = null; busy = false;
+      try { o.btn.focus({ preventScroll: true }); } catch (_) {}
+    };
+    if (RM) { done(); return; }
+    const D = 500;
+    wrap.animate([{ borderRadius: '30px' }, { borderRadius: '50%' }], { duration: D, easing: 'ease-in', fill: 'forwards' });
+    ring.animate([{ borderRadius: '39px' }, { borderRadius: '50%' }], { duration: D, easing: 'ease-in', fill: 'forwards' });
+    fig.animate([{ transform: 'none' }, { transform: 'translate(' + f.dx + 'px,' + f.dy + 'px) scale(' + f.s + ')' }],
+                { duration: D, easing: 'cubic-bezier(.6,0,.8,.4)', fill: 'forwards' }).onfinish = done;
+  }
+
+  // capture phase: runs before the name-card click handler so it can't unpin the card mid-animation
+  document.addEventListener('click', e => {
+    const av = e.target.closest && e.target.closest('.meAv');
+    if (av) { e.preventDefault(); openZoom(av); return; }
+    if (opened && root.contains(e.target)) { e.stopImmediatePropagation(); closeZoom(); }
+  }, true);
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && opened) { e.preventDefault(); e.stopImmediatePropagation(); closeZoom(); }
+  }, true);
+  // start downloading the full-resolution photo as soon as someone points at the avatar
+  document.addEventListener('pointerover', e => { if (e.target.closest && e.target.closest('.meAv')) preload(); }, { passive: true });
 })();
 </script>
 <script data-goatcounter="https://eru-ai-student-hub.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
