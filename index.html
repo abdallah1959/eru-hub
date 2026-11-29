@@ -65,6 +65,14 @@ footer{text-align:center;margin-top:46px;padding-top:18px;border-top:1px solid v
 .stat-label{display:block;margin-top:5px;color:var(--soft);font-size:.82rem;font-weight:700}
 .stat-note{margin-top:8px;font-size:.7rem;color:#91a2d2}
 @media(max-width:420px){.stats{gap:8px}.stat{padding:13px 7px;border-radius:15px}.stat-label{font-size:.75rem}}
+.inst{margin:8px 0 0;padding:16px 18px;border-radius:22px;background:var(--g);border:1.5px solid var(--gb);border-inline-start:4px solid var(--red);backdrop-filter:blur(16px)}
+.inst[hidden]{display:none}
+.inst h3{font-size:1.1rem;font-weight:800;margin:0 0 4px}
+.inst p{color:var(--soft);font-size:.92rem;margin:0}
+.inst .row{display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap}
+.inst .go{background:linear-gradient(135deg,var(--red),var(--red2));box-shadow:0 6px 18px rgba(196,18,31,.35);min-height:44px;padding-inline:22px}
+.inst .no{background:none;border:0;color:var(--soft);font:inherit;font-weight:700;cursor:pointer;padding:10px 8px;min-height:44px}
+.inst .no:focus-visible{outline:3px solid #fff;outline-offset:2px;border-radius:10px}
 dialog{margin:auto;border:0;border-radius:24px;padding:0;background:transparent;color:#fff;width:min(420px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);overflow:auto}
 dialog::backdrop{background:rgba(5,9,26,.72);backdrop-filter:blur(6px)}
 .modal{width:100%;max-height:calc(100dvh - 24px);overflow:auto}
@@ -105,6 +113,7 @@ a:focus-visible,button:focus-visible{outline:3px solid #fff;outline-offset:2px}
   <div class="sub" id="t_sub"></div>
   <div class="date" id="date"></div>
  </header>
+ <section class="inst" id="inst" hidden aria-live="polite"></section>
  <main id="out"></main>
  <footer id="foot"></footer>
 </div>
@@ -183,6 +192,65 @@ setInterval(renderDate,60000);document.addEventListener("visibilitychange",rende
 render();
 </script>
 
+<script>
+/* PWA install card: shows only to people who have not installed the app, hides once installed */
+(() => {
+  const box = document.getElementById('inst');
+  if (!box) return;
+  const KEY = 'eru_install_dismissed', DAYS = 7;
+  const T = {
+    ar: { title: '📲 ثبّت تطبيق ERU', desc: 'افتحه من الشاشة الرئيسية زي أي تطبيق: شاشة كاملة وبدون شريط المتصفح.',
+          install: 'تثبيت', later: 'مش دلوقتي', ok: 'تمام',
+          ios: 'اضغط زر المشاركة ⬆️ في المتصفح، ثم اختار «Add to Home Screen» ثم «Add».' },
+    en: { title: '📲 Install the ERU app', desc: 'Open it from your Home Screen like any other app: full screen, no browser bar.',
+          install: 'Install', later: 'Not now', ok: 'Got it',
+          ios: 'Tap the Share button ⬆️ in your browser, then choose “Add to Home Screen”, then “Add”.' }
+  };
+  const ua = navigator.userAgent || '';
+  const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const mq = window.matchMedia ? window.matchMedia('(display-mode: standalone)') : null;
+  const isStandalone = () => (mq && mq.matches) || window.navigator.standalone === true;
+  let deferred = null;
+
+  const dismissed = () => {
+    try { const t = Number(localStorage.getItem(KEY)); return t > 0 && Date.now() - t < DAYS * 864e5; }
+    catch (_) { return false; }
+  };
+  const dismiss = () => {
+    try { localStorage.setItem(KEY, String(Date.now())); } catch (_) {}
+    box.hidden = true;
+  };
+
+  function paint() {
+    if (isStandalone() || dismissed() || !(deferred || isIOS)) { box.hidden = true; return; }
+    const s = T[(typeof lang !== 'undefined' && lang === 'en') ? 'en' : 'ar'];
+    const android = !!deferred;
+    box.innerHTML =
+      '<h3>' + s.title + '</h3><p>' + (android ? s.desc : s.ios) + '</p><div class="row">' +
+      (android ? '<button type="button" class="btn go" id="inst-go">' + s.install + '</button>' : '') +
+      '<button type="button" class="no" id="inst-no">' + (android ? s.later : s.ok) + '</button></div>';
+    box.hidden = false;
+    const go = document.getElementById('inst-go');
+    if (go) go.onclick = async () => {
+      const p = deferred; if (!p) return;
+      deferred = null;
+      try { p.prompt(); await p.userChoice; } catch (_) {}
+      paint();
+    };
+    document.getElementById('inst-no').onclick = dismiss;
+  }
+
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; paint(); });
+  window.addEventListener('appinstalled', () => {
+    deferred = null; box.hidden = true;
+    try { localStorage.removeItem(KEY); } catch (_) {}
+  });
+  if (mq && mq.addEventListener) mq.addEventListener('change', paint);
+  const langBtn = document.getElementById('lang');
+  if (langBtn) langBtn.addEventListener('click', paint);
+  paint();
+})();
+</script>
 <script data-goatcounter="https://eru-ai-student-hub.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 <script>
 (() => {
