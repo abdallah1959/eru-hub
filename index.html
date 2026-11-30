@@ -181,6 +181,7 @@ a:focus-visible,button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 @media (max-width:350px){.acts{gap:6px}.btn{font-size:.85rem}.host{font-size:.7rem}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
+<link rel="stylesheet" href="voice.css">
 </head>
 <body>
 <div class="wrap">
@@ -193,6 +194,7 @@ a:focus-visible,button:focus-visible{outline:3px solid #fff;outline-offset:2px}
  </header>
  <section class="inst" id="inst" hidden aria-live="polite"></section>
  <main id="out"></main>
+ <section class="voice" id="voice" hidden></section>
  <footer id="foot"></footer>
 </div>
 <dialog id="dlg" aria-labelledby="mt">
@@ -584,5 +586,7 @@ if ('serviceWorker' in navigator) {
   });
 }
 </script>
+<script src="voice-config.js"></script>
+<script src="voice.js"></script>
 </body>
 </html>

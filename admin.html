@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#0b1535">
+<title>إدارة حيط الأفكار · ERU Hub</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--red:#c4121f;--red2:#e23441;--navy:#0b1535;--soft:#cbd6f3;--g:rgba(255,255,255,.10);--gb:rgba(255,255,255,.22)}
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+body{min-height:100vh;color:#fff;font-family:Cairo,"Segoe UI",Tahoma,Arial,sans-serif;line-height:1.6;background:radial-gradient(circle at 70% -10%,#1d3a8a 0,#0b1535 55%,#070d26 100%) fixed;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+.wrap{max-width:860px;margin:0 auto;padding:18px 14px 60px}
+h1{font-size:1.5rem;font-weight:800}
+.top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+.glass{border-radius:20px;background:var(--g);border:1.5px solid var(--gb);backdrop-filter:blur(14px)}
+.btn{font:inherit;font-weight:700;font-size:.88rem;color:#fff;cursor:pointer;border:1px solid var(--gb);border-radius:12px;padding:7px 13px;background:rgba(255,255,255,.13);transition:.15s}
+.btn:hover{background:rgba(255,255,255,.24)}
+.btn.red{background:linear-gradient(135deg,var(--red),var(--red2));border-color:transparent}
+.btn.green{background:linear-gradient(135deg,#0f8a43,#27c46a);border-color:transparent}
+.btn.blue{background:linear-gradient(135deg,#1d3a8a,#3b6df0);border-color:transparent}
+.btn.warn{background:rgba(196,18,31,.28);border-color:rgba(255,120,130,.6)}
+.btn[disabled]{opacity:.5;cursor:wait}
+input,textarea,select{font:inherit;color:#fff;background:rgba(7,13,38,.55);border:1.5px solid var(--gb);border-radius:12px;padding:9px 12px;width:100%}
+select{width:auto;padding:7px 10px}
+option{color:#000}
+input:focus,textarea:focus{outline:none;border-color:#fff}
+.login{max-width:420px;margin:12vh auto 0;padding:24px;display:flex;flex-direction:column;gap:12px}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.tab{position:relative;font:inherit;font-weight:800;color:#fff;cursor:pointer;padding:9px 16px;border-radius:99px;background:rgba(255,255,255,.1);border:1px solid var(--gb)}
+.tab.on{background:linear-gradient(135deg,var(--red),var(--red2));border-color:transparent}
+.tab b{display:inline-grid;place-items:center;min-width:20px;height:20px;border-radius:99px;background:#fff;color:var(--red);font-size:.72rem;padding:0 5px;margin-inline-start:6px}
+.tab b[hidden]{display:none}
+.item{padding:14px;margin-bottom:12px}
+.item.hidden{opacity:.65;border-style:dashed}
+.hd{display:flex;gap:10px;align-items:center}
+.av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-size:1.3rem;flex:none;border:1.5px solid rgba(255,255,255,.35)}
+.nm{font-weight:800}.mt{font-size:.76rem;color:#9fb0e0}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.chip{font-size:.74rem;font-weight:800;padding:1px 10px;border-radius:99px;background:rgba(255,255,255,.15)}
+.chip.bad{background:rgba(196,18,31,.35);color:#ffc2c7}.chip.ok{background:rgba(22,163,74,.3);color:#bbf7d0}.chip.wait{background:rgba(255,200,87,.22);color:#ffd88a}.chip.pr{background:rgba(109,40,217,.4)}
+.body{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;line-height:1.75;unicode-bidi:plaintext}
+.pv{font-size:.8rem;color:var(--soft);padding:5px 10px;border-radius:10px;background:rgba(7,13,38,.4);border-inline-start:3px solid #9db9ff;margin-top:8px}
+.acts{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.rbox{margin-top:10px;display:flex;flex-direction:column;gap:8px}
+.thread{margin-top:10px;padding-inline-start:12px;border-inline-start:2px solid rgba(255,255,255,.22)}
+.thread .item{background:rgba(255,255,255,.05);margin-bottom:8px;padding:10px}
+.empty{text-align:center;color:var(--soft);padding:36px 10px}
+.compose{padding:14px;margin-bottom:16px;display:flex;flex-direction:column;gap:8px}
+.compose[hidden]{display:none}
+.err{color:#ffb3b9;font-weight:700;font-size:.9rem}
+.toast{position:fixed;bottom:22px;left:50%;transform:translate(-50%,24px);opacity:0;background:#fff;color:#0a1330;font-weight:700;padding:10px 20px;border-radius:99px;transition:.3s;z-index:99;pointer-events:none}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<div class="toast" id="toast" role="status"></div>
+<script src="voice-config.js"></script>
+<script>
+(() => {
+  'use strict';
+  const CFG = Object.assign({ API: '' }, window.VOICE_CONFIG || {});
+  const app = document.getElementById('app');
+  const st = { api: (CFG.API || localStorage.getItem('eru_adm_api') || '').replace(/\/+$/, ''), key: sessionStorage.getItem('eru_adm_key') || localStorage.getItem('eru_adm_key') || '', view: 'pending', timer: null };
+  const TAG = { idea: '💡 اقتراح', complaint: '😤 شكوى', question: '❓ سؤال', opinion: '💭 رأي' };
+  const PROG = { '': 'من غير حالة', review: '👀 بيتدرس', done: '✅ اتنفّذ', rejected: '❌ مرفوض' };
+  const ERR = { auth: 'المفتاح غلط', locked: 'محاولات كتير غلط، استنى 15 دقيقة', admin_off: 'ADMIN_KEY مش متظبط في الـ Worker', net: 'مفيش اتصال بالـ Worker، اتأكد من الرابط' };
+  const $ = (t, p, ...k) => { const e = document.createElement(t); if (p) for (const [a, v] of Object.entries(p)) { if (v == null || v === false) continue; if (a === 'class') e.className = v; else if (a === 'text') e.textContent = v; else if (a === 'style') e.style.cssText = v; else if (a.startsWith('on')) e.addEventListener(a.slice(2), v); else e.setAttribute(a, v === true ? '' : v); } for (const c of k.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(c)); return e; };
+  let tt; const toast = m => { const t = document.getElementById('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 2000); };
+
+  async function call(method, path, body) {
+    let r, j = null;
+    try { r = await fetch(st.api + path, { method, headers: { Authorization: 'Bearer ' + st.key, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }); }
+    catch (_) { throw { code: 'net' }; }
+    try { j = await r.json(); } catch (_) {}
+    if (!r.ok) throw { code: (j && j.error) || 'server' };
+    return j;
+  }
+
+  /* ───── تسجيل الدخول ───── */
+  function login(msg) {
+    clearInterval(st.timer);
+    const api = $('input', { type: 'url', placeholder: 'https://eru-student-hub-api.xxxx.workers.dev', value: st.api, dir: 'ltr', autocomplete: 'off' });
+    const key = $('input', { type: 'password', placeholder: 'المفتاح السري (ADMIN_KEY)', dir: 'ltr', autocomplete: 'current-password' });
+    const rem = $('input', { type: 'checkbox', style: 'width:auto' });
+    const err = $('div', { class: 'err', text: msg || '' });
+    const go = async () => {
+      st.api = api.value.trim().replace(/\/+$/, ''); st.key = key.value.trim();
+      if (!st.api || !st.key) { err.textContent = 'اكتب الرابط والمفتاح'; return; }
+      try { await call('POST', '/api/admin/ping', {}); } catch (e) { err.textContent = ERR[e.code] || 'حصل خطأ'; return; }
+      sessionStorage.setItem('eru_adm_key', st.key); localStorage.setItem('eru_adm_api', st.api);
+      if (rem.checked) localStorage.setItem('eru_adm_key', st.key); else localStorage.removeItem('eru_adm_key');
+      home();
+    };
+    key.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+    app.replaceChildren($('div', { class: 'glass login' }, $('h1', { text: '🛡️ إدارة حيط الأفكار' }),
+      CFG.API ? null : api, key, $('label', { style: 'display:flex;gap:8px;align-items:center;font-size:.85rem;color:var(--soft)' }, rem, 'افتكرني على الجهاز ده'),
+      err, $('button', { class: 'btn red', text: 'دخول', onclick: go })));
+    if (CFG.API) api.value = CFG.API;
+  }
+
+  /* ───── الشاشة الرئيسية ───── */
+  const tabs = [['pending', '⏳ بانتظار الموافقة', 'pending'], ['private', '🔒 الخاصة', 'priv'], ['reported', '⚑ البلاغات', 'reported'], ['recent', '🗂 كل الرسايل', null]];
+  let tabEls = {}, listBox, composeBox;
+  function home() {
+    tabEls = {};
+    const bar = $('div', { class: 'tabs' }, tabs.map(([k, l]) => { const b = $('b', { hidden: true }); const t = $('button', { class: 'tab' + (st.view === k ? ' on' : ''), onclick: () => { st.view = k; home(); } }, l, b); tabEls[k] = b; return t; }));
+    listBox = $('div');
+    const nick = $('textarea', { rows: 3, maxlength: 1500, placeholder: 'اكتب إعلان أو منشور رسمي هيظهر باسم «الإدارة» ✔' });
+    const pin = $('input', { type: 'checkbox', style: 'width:auto' });
+    const tag = $('select', null, Object.entries(TAG).map(([k, v]) => $('option', { value: k, text: v })));
+    composeBox = $('div', { class: 'glass compose', hidden: true }, nick, $('div', { class: 'acts' }, tag, $('label', { style: 'display:flex;gap:6px;align-items:center;font-size:.88rem' }, pin, '📌 تثبيت'),
+      $('button', { class: 'btn blue', text: 'نشر', onclick: async e => { if (nick.value.trim().length < 3) return; e.target.disabled = true; try { await call('POST', '/api/admin/post', { body: nick.value, pin: pin.checked, tag: tag.value }); nick.value = ''; toast('✅ اتنشر'); composeBox.hidden = true; if (st.view === 'recent') load(); } catch (x) { toast(ERR[x.code] || 'خطأ'); } e.target.disabled = false; } })));
+    app.replaceChildren($('div', { class: 'top' }, $('h1', { text: '🛡️ إدارة حيط الأفكار' }), $('div', { class: 'acts', style: 'margin:0' },
+      $('button', { class: 'btn blue', text: '✍️ منشور رسمي', onclick: () => { composeBox.hidden = !composeBox.hidden; } }),
+      $('button', { class: 'btn', text: '🔄', 'aria-label': 'تحديث', onclick: () => { load(); summary(); } }),
+      $('button', { class: 'btn', text: 'خروج', onclick: () => { sessionStorage.removeItem('eru_adm_key'); localStorage.removeItem('eru_adm_key'); st.key = ''; login(); } }))),
+      bar, composeBox, listBox);
+    load(); summary(); clearInterval(st.timer); st.timer = setInterval(() => { if (document.visibilityState === 'visible') summary(); }, 45000);
+  }
+  async function summary() {
+    try { const s = await call('GET', '/api/admin/summary'); for (const [k, , f] of tabs) { const b = tabEls[k]; if (b && f) { b.hidden = !s[f]; b.textContent = s[f]; } } document.title = (s.pending + s.priv + s.reported ? `(${s.pending + s.priv + s.reported}) ` : '') + 'إدارة حيط الأفكار · ERU Hub'; }
+    catch (e) { if (e.code === 'auth' || e.code === 'locked') login(ERR[e.code]); }
+  }
+  async function fetchView(view, id) { return (await call('POST', '/api/admin/list', { view, id })).items; }
+  async function load() {
+    listBox.replaceChildren($('p', { class: 'empty', text: '…' }));
+    try {
+      const items = await fetchView(st.view);
+      listBox.replaceChildren(...(items.length ? items.map(x => card(x)) : [$('p', { class: 'empty', text: 'مفيش حاجة هنا ✨' })]));
+    } catch (e) { if (e.code === 'auth' || e.code === 'locked') return login(ERR[e.code]); listBox.replaceChildren($('p', { class: 'empty err', text: ERR[e.code] || 'تعذّر التحميل' })); }
+  }
+
+  /* ───── كارت رسالة ───── */
+  function card(x, inThread) {
+    const box = $('div', { class: 'glass item' + (x.status === 'hidden' ? ' hidden' : '') });
+    const chips = $('div', { class: 'chips' },
+      !x.parent ? $('span', { class: 'chip', text: TAG[x.tag] || x.tag }) : $('span', { class: 'chip', text: '↩ رد' }),
+      $('span', { class: 'chip ' + (x.status === 'approved' ? 'ok' : x.status === 'pending' ? 'wait' : 'bad'), text: { approved: '✅ ظاهرة', pending: '⏳ منتظرة', hidden: '🙈 مخفية' }[x.status] }),
+      x.visibility === 'private' ? $('span', { class: 'chip pr', text: '🔒 خاصة' }) : null, x.admin ? $('span', { class: 'chip ok', text: '✔ الإدارة' }) : null,
+      x.pinned ? $('span', { class: 'chip', text: '📌 مثبتة' }) : null, x.progress ? $('span', { class: 'chip', text: PROG[x.progress] }) : null,
+      x.why.map(w => $('span', { class: 'chip bad', text: '⚠ ' + w })), x.replies ? $('span', { class: 'chip', text: '💬 ' + x.replies }) : null);
+    box.append(...[$('div', { class: 'hd' }, $('span', { class: 'av', style: `background:hsl(${x.hue} 65% 40%)`, text: x.avatar }), $('div', null, $('div', { class: 'nm', text: x.nick }), $('div', { class: 'mt', text: `${new Date(x.at).toLocaleString('ar-EG')} · جهاز #${x.dev}` }))),
+      chips, x.parentBody ? $('div', { class: 'pv', text: '↩ على: ' + x.parentBody }) : null, $('p', { class: 'body', dir: 'auto', text: x.body })].filter(Boolean));
+
+    const act = (label, cls, fn, confirmMsg) => $('button', { class: 'btn ' + (cls || ''), text: label, onclick: async e => {
+      if (confirmMsg && !confirm(confirmMsg)) return; e.target.disabled = true;
+      try { await fn(); } catch (err) { toast(ERR[err.code] || 'حصل خطأ'); } e.target.disabled = false; } });
+    const doAct = (action, value) => async () => { await call('POST', '/api/admin/act', { id: x.id, action, value }); toast('تم'); inThread ? inThread() : (load(), summary()); };
+    const a = $('div', { class: 'acts' });
+    if (x.status === 'pending') a.append(act('✅ موافقة', 'green', doAct('approve')));
+    if (x.status === 'hidden') a.append(act('↩ استرجاع', 'green', doAct('dismiss')));
+    if (x.status === 'approved' && x.reports) a.append(act('👍 سليمة', 'green', doAct('dismiss')));
+    if (x.visibility === 'private' && !x.parent) a.append(act('🌐 نشر للكل', 'blue', doAct('publish'), 'تنشر الرسالة دي علناً؟'));
+    if (x.status === 'approved' && !x.admin) a.append(act('🙈 إخفاء', '', doAct('hide')));
+    if (!x.parent && x.status === 'approved' && x.visibility === 'public') {
+      a.append(act(x.pinned ? '📌 فك التثبيت' : '📌 تثبيت', '', doAct(x.pinned ? 'unpin' : 'pin')));
+      const sel = $('select', { onchange: async () => { try { await call('POST', '/api/admin/act', { id: x.id, action: 'progress', value: sel.value || 'none' }); toast('✅ اتحدّثت الحالة'); inThread ? inThread() : load(); } catch (err) { toast(ERR[err.code] || 'خطأ'); } } }, Object.entries(PROG).map(([k, v]) => $('option', { value: k, text: v, selected: (x.progress || '') === k })));
+      a.append(sel);
+    }
+    if (!x.parent && x.status !== 'hidden') {
+      const rbox = $('div', { class: 'rbox', hidden: true }), ta = $('textarea', { rows: 3, maxlength: 1500, placeholder: x.visibility === 'private' ? 'رد خاص: هيظهر للطالب بس في «رسايلي»' : 'رد رسمي علني باسم الإدارة ✔' });
+      rbox.append(ta, $('div', { class: 'acts' }, act('إرسال الرد', 'red', async () => { if (ta.value.trim().length < 1) return; await call('POST', '/api/admin/reply', { parent: x.id, body: ta.value }); toast('✅ اتبعت'); ta.value = ''; rbox.hidden = true; inThread ? inThread() : (load(), summary()); })));
+      a.append($('button', { class: 'btn blue', text: '↩ رد رسمي', onclick: () => { rbox.hidden = !rbox.hidden; if (!rbox.hidden) ta.focus(); } }));
+      box.append(a, rbox);
+    } else box.append(a);
+    if (!x.parent && x.visibility === 'public') {
+      const th = $('div', { class: 'thread', hidden: true });
+      const loadThread = async () => { const items = (await fetchView('thread', x.id)).filter(i => i.id !== x.id); th.replaceChildren(...(items.length ? items.map(i => card(i, loadThread)) : [$('p', { class: 'empty', text: 'مفيش ردود' })])); };
+      a.append($('button', { class: 'btn', text: '💬 الردود', onclick: async () => { th.hidden = !th.hidden; if (!th.hidden) { try { await loadThread(); } catch (_) { toast('تعذّر التحميل'); } } } }));
+      box.append(th);
+    }
+    if (!x.admin) { a.append(act('🚫 حظر الجهاز', 'warn', doAct('ban'), 'تحظر الجهاز ده من الكتابة؟ (الرسالة هتتخفي كمان)')); }
+    a.append(act('🗑 حذف', 'warn', doAct('delete'), 'تمسح الرسالة (وردودها) نهائياً؟'));
+    return box;
+  }
+
+  st.key && st.api ? call('POST', '/api/admin/ping', {}).then(home, e => login(e.code === 'auth' ? '' : ERR[e.code])) : login();
+})();
+</script>
+</body>
+</html>
