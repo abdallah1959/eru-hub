@@ -1,6 +1,6 @@
 // غيّر رقم النسخة مع كل تحديث كبير عشان الكاش القديم يتمسح
 const CACHE = 'eru-hub-v3';
-const ASSETS = ['./', './index.html', './manifest.json', './voice.css', './voice.js', './voice-config.js',
+const ASSETS = ['./', './index.html', './manifest.json',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png', './icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

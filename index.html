@@ -140,6 +140,161 @@ footer{text-align:center;margin-top:46px;padding-top:18px;border-top:1px solid v
 .zm.on .zmX{opacity:1}
 .zmX:focus-visible{outline:3px solid #fff;outline-offset:3px}
 @media (prefers-reduced-motion:reduce){.meZ,.zmRing{animation:none}.zmTilt,.zmCap,.zmBg,.zmRing,.zmX{transition:opacity .2s ease!important;transform:none!important}}
+:root{--sp:cubic-bezier(.3,1.5,.4,1)}
+.vw{margin-top:40px}
+.vw[hidden]{display:none}
+.vwHead{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.vwHead h2{font-size:1.5rem;font-weight:800;border-inline-start:5px solid var(--red);padding-inline-start:12px;line-height:1.3}
+.vwHead p{color:var(--soft);font-size:.92rem;margin-top:2px;padding-inline-start:17px}
+.vwMineBtn{position:relative;font:inherit;font-weight:700;font-size:.92rem;color:#fff;cursor:pointer;padding:8px 18px;border-radius:99px;background:var(--g);border:1px solid var(--gb);backdrop-filter:blur(12px);transition:.2s}
+.vwMineBtn:hover{background:rgba(255,255,255,.18)}
+.vwMineBtn b{position:absolute;top:-6px;inset-inline-end:-4px;min-width:20px;height:20px;padding:0 5px;border-radius:99px;background:var(--red);color:#fff;font-size:.74rem;display:grid;place-items:center;animation:vwPulse 1.8s infinite}
+.vwMineBtn b[hidden]{display:none}
+.vwMineBtn:focus-visible,.vwNew:focus-visible,.vwMore:focus-visible,.vwTabs button:focus-visible,.vwChip:focus-visible,.vwAdd:focus-visible,.vwAct:focus-visible,.vwIco:focus-visible,.vwGo:focus-visible,.vwNick:focus-visible,.vwDice:focus-visible{outline:3px solid #fff;outline-offset:2px}
+
+.vwComposer{position:relative;padding:16px;border-radius:24px;background:var(--g);border:1.5px solid var(--gb);backdrop-filter:blur(16px);overflow:hidden}
+.vwWho{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.vwNick{font:inherit;font-weight:700;color:#fff;background:none;border:0;border-bottom:1.5px dashed rgba(255,255,255,.45);cursor:pointer;padding:0 2px}
+.vwNickIn{font:inherit;font-weight:700;color:#fff;background:rgba(7,13,38,.6);border:1.5px solid #9db9ff;border-radius:10px;padding:2px 10px;width:min(210px,50vw);outline:none}
+.vwDice{font-size:1.15rem;background:var(--g);border:1px solid var(--gb);border-radius:50%;width:34px;height:34px;cursor:pointer;transition:transform .5s var(--sp)}
+.vwDice:hover{transform:rotate(200deg) scale(1.1)}
+.vwComposer textarea,.vwRB textarea{width:100%;min-height:92px;resize:vertical;border-radius:16px;border:1.5px solid var(--gb);background:rgba(7,13,38,.55);color:#fff;font:inherit;padding:12px 14px;outline:none;transition:border-color .2s,box-shadow .2s}
+.vwRB textarea{min-height:58px}
+.vwComposer textarea:focus,.vwRB textarea:focus{border-color:#9db9ff;box-shadow:0 0 0 4px rgba(157,185,255,.18)}
+.vwComposer textarea::placeholder,.vwRB textarea::placeholder{color:#9fb0dd}
+.vwTags{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.vwTags button{font:inherit;font-weight:700;font-size:.9rem;color:#fff;cursor:pointer;padding:6px 14px;border-radius:99px;background:rgba(255,255,255,.08);border:1.5px solid var(--gb);transition:transform .3s var(--sp),background .2s,border-color .2s}
+.vwTags button:hover{transform:translateY(-2px)}
+.vwTags button.on{transform:scale(1.06)}
+.vwTags button.on.t-idea{background:rgba(250,190,60,.25);border-color:#f7c948}
+.vwTags button.on.t-complaint{background:rgba(226,52,65,.3);border-color:#ff7a85}
+.vwTags button.on.t-question{background:rgba(80,140,255,.28);border-color:#8fb0ff}
+.vwTags button.on.t-opinion{background:rgba(170,120,255,.28);border-color:#c3a2ff}
+.vwPriv{display:flex;align-items:center;gap:10px;margin-top:12px;cursor:pointer;font-weight:700;width:fit-content}
+.vwPriv input{position:absolute;opacity:0;pointer-events:none}
+.vwSw{position:relative;width:46px;height:26px;border-radius:99px;background:rgba(255,255,255,.18);border:1.5px solid var(--gb);transition:background .25s;flex:none}
+.vwSw::after{content:"";position:absolute;top:2px;inset-inline-start:2px;width:18px;height:18px;border-radius:50%;background:#fff;transition:inset-inline-start .3s var(--sp)}
+.vwPriv input:checked+.vwSw{background:linear-gradient(135deg,var(--red),var(--red2))}
+.vwPriv input:checked+.vwSw::after{inset-inline-start:22px}
+.vwPriv input:focus-visible+.vwSw{outline:3px solid #fff;outline-offset:2px}
+.vwHint{color:var(--soft);font-size:.86rem;margin-top:6px}
+.vwSend{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px}
+.vwCount{color:#9fb0dd;font-size:.82rem;direction:ltr}
+.vwGo{font:inherit;font-weight:800;color:#fff;cursor:pointer;min-height:46px;padding:0 30px;border-radius:14px;border:0;background:linear-gradient(135deg,var(--red),var(--red2));box-shadow:0 6px 18px rgba(196,18,31,.35);transition:transform .25s var(--sp),opacity .2s}
+.vwGo:hover{transform:translateY(-2px) scale(1.03)}
+.vwGo:disabled{opacity:.55;cursor:wait;transform:none}
+.vwRules{color:#8fa0d0;font-size:.78rem;margin-top:10px}
+#vwCaptcha{margin-top:10px}
+.vwShake{animation:vwShake .45s}
+.vwDone{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;background:rgba(9,18,48,.97);backdrop-filter:blur(8px);animation:vwFade .35s both;cursor:pointer;padding:16px}
+.vwDone svg{width:84px;height:84px}
+.vwDone circle{fill:none;stroke:#3ddc84;stroke-width:4;stroke-dasharray:226;stroke-dashoffset:226;animation:vwDraw .7s .1s ease forwards}
+.vwDone path{fill:none;stroke:#3ddc84;stroke-width:5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:50;stroke-dashoffset:50;animation:vwDraw .45s .65s ease forwards}
+.vwDone h4{font-size:1.25rem;font-weight:800}
+.vwDone p{color:var(--soft);font-size:.92rem}
+
+.vwBar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:22px}
+.vwTabs,.vwSort{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px}
+.vwTabs::-webkit-scrollbar{display:none}
+.vwTabs button,.vwSort button{font:inherit;font-weight:700;font-size:.88rem;color:#fff;cursor:pointer;white-space:nowrap;padding:6px 14px;border-radius:99px;background:rgba(255,255,255,.07);border:1px solid var(--gb);transition:.2s}
+.vwTabs button.on,.vwSort button.on{background:linear-gradient(135deg,var(--red),var(--red2));border-color:transparent}
+.vwNew{display:block;margin:14px auto 0;font:inherit;font-weight:800;color:#0b1535;background:#fff;border:0;border-radius:99px;padding:8px 22px;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.4);animation:vwDrop .5s var(--sp)}
+.vwNew[hidden]{display:none}
+
+.vwm{--d:0ms;position:relative;margin-top:12px;padding:14px 14px 10px;border-radius:20px;background:var(--g);border:1.5px solid var(--gb);backdrop-filter:blur(14px);animation:vwIn .55s var(--sp) both;animation-delay:var(--d)}
+.vwm.isPin{border-color:rgba(255,205,90,.55)}
+.vwm.isAdm{background:linear-gradient(135deg,rgba(255,200,80,.14),rgba(255,255,255,.08));border-color:rgba(255,205,90,.5)}
+.vwm.hot{border-color:rgba(255,110,120,.6);box-shadow:0 10px 40px rgba(226,52,65,.2)}
+.vwm.hotter{animation:vwIn .55s var(--sp) both,vwGlow 2.6s 1s ease-in-out infinite}
+.vwr{margin-top:8px;padding:10px 12px 6px;border-radius:16px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);backdrop-filter:none}
+.vwTop{display:flex;align-items:center;gap:10px}
+.vwMeta{display:flex;flex-direction:column;line-height:1.3;min-width:0;flex:1}
+.vwNm{font-weight:800;font-size:.98rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vwChk{font-style:normal;color:#ffd35a}
+.vwTime{color:#9fb0dd;font-size:.78rem}
+.vwPin{font-size:1.05rem}
+.vwav{--h:210;display:grid;place-items:center;width:42px;height:42px;border-radius:50%;font-size:23px;flex:none;background:linear-gradient(135deg,hsl(var(--h) 78% 56%),hsl(calc(var(--h) + 45) 78% 36%));box-shadow:0 4px 12px rgba(0,0,0,.3)}
+.vwr .vwav{width:32px;height:32px;font-size:17px}
+.vwav.adm{background:linear-gradient(135deg,#ffd35a,#c98a0a)}
+.vwTag{font-size:.78rem;font-weight:700;padding:3px 10px;border-radius:99px;border:1px solid;white-space:nowrap}
+.vwTag.t-idea{background:rgba(250,190,60,.18);border-color:#f7c948;color:#ffe59a}
+.vwTag.t-complaint{background:rgba(226,52,65,.2);border-color:#ff7a85;color:#ffc2c8}
+.vwTag.t-question{background:rgba(80,140,255,.2);border-color:#8fb0ff;color:#cfe0ff}
+.vwTag.t-opinion{background:rgba(170,120,255,.2);border-color:#c3a2ff;color:#e3d6ff}
+.vwBody{margin:10px 0 4px;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.vwProg{display:inline-flex;margin:6px 0 2px;padding:4px 12px;border-radius:10px;font-weight:800;font-size:.85rem}
+.vwProg.p-studying{background:rgba(80,140,255,.22);color:#cfe0ff;border:1px solid #8fb0ff}
+.vwProg.p-done{background:rgba(61,220,132,.2);color:#b6f5d2;border:1px solid #3ddc84}
+.vwProg.p-declined{background:rgba(255,255,255,.1);color:#d5dcf0;border:1px solid var(--gb)}
+.vwQuote{display:block;width:100%;text-align:start;font:inherit;font-size:.84rem;color:var(--soft);background:rgba(255,255,255,.07);border:0;border-inline-start:3px solid #9db9ff;border-radius:8px;padding:5px 10px;margin:8px 0 0;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vwQuote b{color:#fff}
+.vwF{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
+.vwSp{flex:1}
+.vwChip{display:inline-flex;align-items:center;gap:5px;font:inherit;font-size:.9rem;color:#fff;cursor:pointer;padding:3px 11px;border-radius:99px;background:rgba(255,255,255,.1);border:1px solid var(--gb);transition:background .2s,transform .2s}
+.vwChip b{font-weight:700;font-size:.85rem}
+.vwChip:hover{transform:translateY(-2px)}
+.vwChip.me{background:rgba(120,160,255,.3);border-color:#9db9ff}
+.vwChip.pop{animation:vwPop .45s var(--sp)}
+.vwAdd{position:relative;font-size:1.05rem;width:34px;height:30px;border-radius:99px;cursor:pointer;background:rgba(255,255,255,.08);border:1px dashed rgba(255,255,255,.35);color:#fff;transition:transform .3s var(--sp)}
+.vwAdd i{position:absolute;top:-4px;inset-inline-end:-2px;font-style:normal;font-size:.7rem;font-weight:800;background:#fff;color:#0b1535;border-radius:50%;width:14px;height:14px;line-height:14px}
+.vwAdd:hover{transform:scale(1.15) rotate(-8deg)}
+.vwAct{font:inherit;font-weight:700;font-size:.85rem;color:var(--soft);background:none;border:0;cursor:pointer;padding:5px 8px;border-radius:10px}
+.vwAct:hover{background:rgba(255,255,255,.1);color:#fff}
+.vwIco{font-size:.95rem;background:none;border:0;cursor:pointer;opacity:.55;padding:4px 6px;border-radius:8px;color:#fff}
+.vwIco:hover{opacity:1;background:rgba(255,255,255,.1)}
+.vwThread{display:none;margin-top:10px;padding-top:6px;border-top:1px dashed var(--gb)}
+.vwThread.on{display:block;animation:vwFade .3s both}
+.vwLoad{color:var(--soft);font-size:.9rem;padding:8px 0}
+.vwRB{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.vwQ{display:flex;align-items:center;gap:8px;font-size:.84rem;color:var(--soft);background:rgba(255,255,255,.07);border-inline-start:3px solid #9db9ff;border-radius:8px;padding:4px 10px}
+.vwQ span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vwQ button{background:none;border:0;color:#fff;cursor:pointer;font-size:1rem}
+.vwRBrow{display:flex;justify-content:flex-end}
+.vwRBrow .vwGo{min-height:38px;padding:0 22px;font-size:.92rem;border-radius:12px}
+.vwFlash{animation:vwFlash 1.3s}
+.vwEmpty{text-align:center;color:var(--soft);padding:40px 10px;font-size:1.05rem}
+.vwSk{height:112px;margin-top:12px;border-radius:20px;background:linear-gradient(100deg,rgba(255,255,255,.06) 30%,rgba(255,255,255,.15) 50%,rgba(255,255,255,.06) 70%);background-size:200% 100%;animation:vwSk 1.4s infinite}
+.vwMore{display:block;margin:16px auto 0;font:inherit;font-weight:700;color:#fff;cursor:pointer;padding:9px 28px;border-radius:99px;background:var(--g);border:1px solid var(--gb)}
+.vwMore[hidden]{display:none}
+.vwErr{text-align:center;padding:30px 10px;color:var(--soft)}
+.vwErr button{margin-top:10px;font:inherit;font-weight:700;color:#fff;cursor:pointer;padding:8px 22px;border-radius:99px;background:var(--g);border:1px solid var(--gb)}
+
+.vwPicker{position:absolute;z-index:400;display:flex;gap:2px;padding:6px 8px;border-radius:99px;background:rgba(14,26,66,.98);border:1.5px solid var(--gb);box-shadow:0 14px 40px rgba(0,0,0,.6);direction:ltr}
+.vwPicker button{--i:0;font-size:26px;line-height:1;width:42px;height:42px;background:none;border:0;cursor:pointer;transform:scale(.2);opacity:0;animation:vwPick .45s var(--sp) forwards;animation-delay:calc(var(--i)*45ms);transition:transform .2s var(--sp)}
+.vwPicker button:hover,.vwPicker button:focus-visible{transform:scale(1.4) translateY(-7px);outline:none}
+.vwFx{position:fixed;inset:0;z-index:500;pointer-events:none;overflow:hidden}
+.vwFx span{position:absolute;font-size:22px;will-change:transform,opacity}
+.vwOv{position:fixed;inset:0;z-index:450;background:rgba(5,9,26,.72);backdrop-filter:blur(8px);animation:vwFade .25s both}
+.vwSheet{position:fixed;z-index:460;left:50%;bottom:0;width:min(560px,100%);max-height:86vh;overflow:auto;transform:translateX(-50%);padding:18px 16px calc(22px + env(safe-area-inset-bottom,0px));border-radius:26px 26px 0 0;background:linear-gradient(165deg,rgba(24,42,96,.99),rgba(11,21,53,.99));border:1.5px solid var(--gb);border-bottom:0;box-shadow:0 -20px 60px rgba(0,0,0,.6);animation:vwSheet .5s var(--sp) both}
+.vwSheet h3{font-size:1.15rem;font-weight:800;margin-bottom:12px;padding-inline-end:44px}
+.vwSheet .vwX{position:absolute;top:14px;inset-inline-end:14px;width:34px;height:34px;border-radius:50%;border:1px solid var(--gb);background:var(--g);color:#fff;cursor:pointer}
+.vwReasons{display:grid;gap:8px}
+.vwReasons button{font:inherit;font-weight:700;color:#fff;text-align:start;cursor:pointer;padding:12px 16px;border-radius:14px;background:rgba(255,255,255,.08);border:1.5px solid var(--gb);transition:.2s}
+.vwReasons button:hover{background:rgba(226,52,65,.25);border-color:#ff7a85}
+.vwMi{margin-top:10px;padding:12px;border-radius:16px;background:rgba(255,255,255,.07);border:1px solid var(--gb)}
+.vwMi .vwBody{user-select:text;-webkit-user-select:text;margin:6px 0}
+.vwMiTop{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.82rem;color:#9fb0dd}
+.vwSt{font-weight:800;color:#fff;background:rgba(255,255,255,.12);padding:2px 10px;border-radius:99px}
+.vwAdm{margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(255,205,90,.14);border-inline-start:3px solid #ffd35a}
+.vwAdm b{display:block;font-size:.82rem;color:#ffd35a;margin-bottom:2px}
+.vwAdm p{white-space:pre-wrap;overflow-wrap:anywhere}
+.vwToast{position:fixed;z-index:600;left:50%;bottom:calc(22px + env(safe-area-inset-bottom,0px));max-width:min(420px,92vw);transform:translate(-50%,30px);opacity:0;pointer-events:none;padding:11px 20px;border-radius:14px;background:#fff;color:#0b1535;font-weight:700;text-align:center;box-shadow:0 14px 40px rgba(0,0,0,.5);transition:opacity .25s,transform .4s var(--sp)}
+.vwToast.on{opacity:1;transform:translate(-50%,0)}
+
+@keyframes vwIn{from{opacity:0;transform:translateY(22px) scale(.97)}to{opacity:1;transform:none}}
+@keyframes vwFade{from{opacity:0}to{opacity:1}}
+@keyframes vwPop{0%{transform:scale(1)}40%{transform:scale(1.35)}100%{transform:scale(1)}}
+@keyframes vwPick{to{transform:scale(1);opacity:1}}
+@keyframes vwDrop{from{opacity:0;transform:translateY(-20px) scale(.8)}to{opacity:1;transform:none}}
+@keyframes vwShake{0%,100%{transform:none}20%{transform:translateX(-8px)}40%{transform:translateX(8px)}60%{transform:translateX(-5px)}80%{transform:translateX(5px)}}
+@keyframes vwDraw{to{stroke-dashoffset:0}}
+@keyframes vwSk{to{background-position:-200% 0}}
+@keyframes vwPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.18)}}
+@keyframes vwGlow{0%,100%{box-shadow:0 10px 40px rgba(226,52,65,.2)}50%{box-shadow:0 10px 60px rgba(255,120,60,.45)}}
+@keyframes vwFlash{0%,60%{background:rgba(255,235,150,.28)}100%{background:rgba(255,255,255,.06)}}
+@keyframes vwSheet{from{transform:translate(-50%,40px);opacity:0}to{transform:translateX(-50%);opacity:1}}
+@media (max-width:520px){.vwTop .vwTag{font-size:.72rem;padding:2px 8px}.vwHead h2{font-size:1.3rem}}
+@media (prefers-reduced-motion:reduce){.vw *,.vwPicker *,.vwSheet,.vwOv,.vwToast,.vwNew{animation:none!important;transition:none!important}.vwPicker button{opacity:1;transform:none}.vwDone circle,.vwDone path{stroke-dashoffset:0}}
 .inst{margin:8px 0 0;padding:16px 18px;border-radius:22px;background:var(--g);border:1.5px solid var(--gb);border-inline-start:4px solid var(--red);backdrop-filter:blur(16px)}
 .inst[hidden]{display:none}
 .inst h3{font-size:1.1rem;font-weight:800;margin:0 0 4px}
@@ -181,7 +336,6 @@ a:focus-visible,button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 @media (max-width:350px){.acts{gap:6px}.btn{font-size:.85rem}.host{font-size:.7rem}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
-<link rel="stylesheet" href="voice.css">
 </head>
 <body>
 <div class="wrap">
@@ -194,8 +348,8 @@ a:focus-visible,button:focus-visible{outline:3px solid #fff;outline-offset:2px}
  </header>
  <section class="inst" id="inst" hidden aria-live="polite"></section>
  <main id="out"></main>
- <section class="voice" id="voice" hidden></section>
- <footer id="foot"></footer>
+ <section class="vw" id="vw" hidden></section>
+<footer id="foot"></footer>
 </div>
 <dialog id="dlg" aria-labelledby="mt">
  <div class="modal">
@@ -503,6 +657,505 @@ render();
   document.addEventListener('pointerover', e => { if (e.target.closest && e.target.closest('.meAv')) preload(); }, { passive: true });
 })();
 </script>
+<script src="voice-config.js"></script>
+<script>
+/* ERU Hub — Voice Wall (comments / suggestions / complaints). Needs the Worker API: set its URL in voice-config.js */
+(() => {
+  'use strict';
+  const CFG = window.ERU_VOICE || {};
+  const API = String(CFG.api || '').replace(/\/+$/, '');
+  const root = document.getElementById('vw');
+  if (!API || !root) return;
+
+  /* ---------- text (Arabic / English) ---------- */
+  const TX = {
+    ar: {
+      title: 'حيط الأفكار', sub: 'اقتراح؟ شكوى؟ سؤال؟ اكتب وإحنا بنسمع.', mine: 'رسائلي',
+      ph: 'اكتب اقتراحك أو شكواك أو سؤالك هنا…', priv: '🔒 خاصة: تتبعت للإدارة بس',
+      hintPub: 'هتظهر للكل بعد ما الإدارة تراجعها.', hintPriv: 'مش هتظهر لحد، وهتلاقي رد الإدارة في «رسائلي».',
+      send: 'إرسال', sending: 'جاري الإرسال…',
+      rules: 'ممنوع الإساءة والأسماء الشخصية وأرقام التليفونات والروابط. الرسائل بتتراجع قبل ما تظهر.',
+      okPub: 'وصلتنا ✅', okPubSub: 'هتظهر بعد ما نراجعها.', okPriv: 'وصلت للإدارة بس 🔒', okPrivSub: 'تابع الرد من «رسائلي».',
+      all: 'الكل', new: '🆕 الأحدث', top: '🔥 الأكثر تفاعلاً',
+      tag_idea: 'اقتراح', tag_complaint: 'شكوى', tag_question: 'سؤال', tag_opinion: 'رأي',
+      admin: 'الإدارة', replies: 'ردود', reply: 'رد', react: 'تفاعل', report: 'إبلاغ', del: 'حذف',
+      loading: 'بنحمّل…', empty: 'لسه مفيش رسايل هنا. كن أول واحد 💡', more: 'عرض المزيد',
+      newPill: n => `↑ ${n} رسالة جديدة`, replyPh: 'اكتب ردك…', replying: 'ردّ على', retry: 'جرّب تاني',
+      prog_studying: '👀 بيتدرس', prog_done: '✅ اتنفّذ', prog_declined: '❌ مش هينفع',
+      reasonTitle: 'ليه بتبلّغ عن الرسالة دي؟', r_abuse: '🤬 إساءة', r_spam: '📢 سبام / إعلان', r_personal: '🪪 بيانات شخصية', r_other: '❔ سبب تاني',
+      reported: 'وصلنا البلاغ، شكراً ليك 🙏', reportedDup: 'بلّغت عنها قبل كده.',
+      mineTitle: 'رسائلي', mineEmpty: 'لسه ماكتبتش حاجة.',
+      st_pending: '⏳ بتتراجع', st_approved: '✅ منشورة', st_hidden: '🙈 مخفية', st_priv: '🔒 وصلت للإدارة', st_privRead: '🔒 اتقرأت ✔',
+      adminReplied: 'رد الإدارة', confirmDel: 'تمسح الرسالة دي؟', deleted: 'اتمسحت.',
+      now: 'الآن', nickEdit: 'غيّر الاسم', dice: 'اسم جديد', close: 'إغلاق', anon: 'طالب مجهول',
+      e_short: 'اكتب كام كلمة الأول 🙂', e_long: 'الرسالة طويلة (الحد 600 حرف).', e_slow: 'براحة شوية ✋ استنى كام دقيقة وجرّب تاني.',
+      e_daily: 'وصلت للحد اليومي.', e_dup: 'الرسالة دي اتبعتت قبل كده.', e_blocked: 'مش هينفع تبعت دلوقتي.',
+      e_captcha: 'اتأكد إنك مش روبوت وجرّب تاني.', e_captchaWait: 'استنى لحظة لحد ما التحقق يخلص.',
+      e_notfound: 'الرسالة دي مبقتش موجودة.', e_net: 'مشكلة في الاتصال، جرّب تاني.', e_server: 'حصلت مشكلة عندنا، جرّب بعد شوية.',
+      replyHeld: 'ردك وصل وهيظهر بعد المراجعة.'
+    },
+    en: {
+      title: 'Ideas Wall', sub: 'A suggestion? A complaint? A question? Write it, we are listening.', mine: 'My messages',
+      ph: 'Write your suggestion, complaint or question here…', priv: '🔒 Private: send to the admin only',
+      hintPub: 'It will appear to everyone after the admin reviews it.', hintPriv: 'Nobody else sees it. Find the admin’s answer in “My messages”.',
+      send: 'Send', sending: 'Sending…',
+      rules: 'No insults, personal names, phone numbers or links. Messages are reviewed before they appear.',
+      okPub: 'Received ✅', okPubSub: 'It will appear once reviewed.', okPriv: 'Sent to the admin only 🔒', okPrivSub: 'Follow the answer in “My messages”.',
+      all: 'All', new: '🆕 Newest', top: '🔥 Most active',
+      tag_idea: 'Idea', tag_complaint: 'Complaint', tag_question: 'Question', tag_opinion: 'Opinion',
+      admin: 'Admin', replies: 'Replies', reply: 'Reply', react: 'React', report: 'Report', del: 'Delete',
+      loading: 'Loading…', empty: 'No messages here yet. Be the first 💡', more: 'Load more',
+      newPill: n => `↑ ${n} new message${n > 1 ? 's' : ''}`, replyPh: 'Write your reply…', replying: 'Replying to', retry: 'Try again',
+      prog_studying: '👀 Under review', prog_done: '✅ Done', prog_declined: '❌ Not possible',
+      reasonTitle: 'Why are you reporting this?', r_abuse: '🤬 Abuse', r_spam: '📢 Spam / ad', r_personal: '🪪 Personal info', r_other: '❔ Something else',
+      reported: 'Report received, thank you 🙏', reportedDup: 'You already reported this.',
+      mineTitle: 'My messages', mineEmpty: 'You have not written anything yet.',
+      st_pending: '⏳ In review', st_approved: '✅ Published', st_hidden: '🙈 Hidden', st_priv: '🔒 Sent to admin', st_privRead: '🔒 Read ✔',
+      adminReplied: 'Admin reply', confirmDel: 'Delete this message?', deleted: 'Deleted.',
+      now: 'now', nickEdit: 'Change name', dice: 'New name', close: 'Close', anon: 'Anonymous student',
+      e_short: 'Write a few words first 🙂', e_long: 'Message is too long (600 characters max).', e_slow: 'Slow down ✋ wait a few minutes and try again.',
+      e_daily: 'Daily limit reached.', e_dup: 'You already sent this message.', e_blocked: 'You can’t send right now.',
+      e_captcha: 'Please confirm you are human and try again.', e_captchaWait: 'One moment, verification is still running.',
+      e_notfound: 'This message no longer exists.', e_net: 'Connection problem, try again.', e_server: 'Something went wrong on our side, try again later.',
+      replyHeld: 'Your reply was received and will appear after review.'
+    }
+  };
+  const curLang = () => (typeof lang !== 'undefined' && lang === 'en') ? 'en' : 'ar';
+  const t = k => TX[curLang()][k];
+  const TAGS = ['idea', 'complaint', 'question', 'opinion'];
+  const TAG_ICON = { idea: '💡', complaint: '⚠️', question: '❓', opinion: '💬' };
+  const EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+  const REASONS = ['abuse', 'spam', 'personal', 'other'];
+  const ANIMALS = [['🦊', 'ثعلب', 0], ['🐼', 'باندا', 0], ['🦁', 'أسد', 0], ['🐯', 'نمر', 0], ['🐨', 'كوالا', 0], ['🐸', 'ضفدع', 0], ['🦉', 'بومة', 1], ['🐙', 'أخطبوط', 0],
+    ['🦄', 'يونيكورن', 0], ['🐬', 'دولفين', 0], ['🦋', 'فراشة', 1], ['🐧', 'بطريق', 0], ['🦅', 'نسر', 0], ['🐢', 'سلحفاة', 1], ['🐝', 'نحلة', 1], ['🦔', 'قنفذ', 0]];
+  const ADJ = ['هادي', 'شاطر', 'رايق', 'مبدع', 'طموح', 'ذكي', 'فضولي', 'مرح', 'شجاع', 'متفائل', 'نشيط', 'أصيل'];
+
+  /* ---------- helpers ---------- */
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} }
+  };
+  const rnd = n => Math.floor(Math.random() * n);
+  const RM = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+  let dev = store.get('eru_dev', '');
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(dev || '')) {
+    const bytes = new Uint8Array(24);
+    (window.crypto || {}).getRandomValues ? crypto.getRandomValues(bytes) : bytes.forEach((_, i) => bytes[i] = rnd(256));
+    dev = Array.from(bytes, b => b.toString(36).padStart(2, '0')).join('').slice(0, 40);
+    store.set('eru_dev', dev);
+  }
+  function newIdentity() {
+    const a = ANIMALS[rnd(ANIMALS.length)], adj = ADJ[rnd(ADJ.length)];
+    return { nick: `${a[1]} ${a[2] ? adj + 'ة' : adj}`, avatar: a[0], hue: rnd(360) };
+  }
+  let me = store.get('eru_me', null);
+  if (!me || !me.nick || !ANIMALS.some(a => a[0] === me.avatar)) { me = newIdentity(); store.set('eru_me', me); }
+
+  function ago(ts) {
+    const s = Math.max(0, (Date.now() - ts) / 1000 | 0), ar = curLang() === 'ar';
+    if (s < 60) return t('now');
+    const m = s / 60 | 0; if (m < 60) return ar ? `منذ ${m} د` : `${m}m`;
+    const h = m / 60 | 0; if (h < 24) return ar ? `منذ ${h} س` : `${h}h`;
+    const d = h / 24 | 0; return ar ? `منذ ${d} يوم` : `${d}d`;
+  }
+  async function api(path, opt = {}) {
+    let res;
+    try {
+      const url = API + path + (path.includes('?') ? '&' : '?') + 'd=' + encodeURIComponent(dev);
+      // text/plain + no custom headers = a "simple" CORS request: the browser skips the extra preflight call
+      res = await fetch(url, {
+        method: opt.method || 'GET',
+        headers: opt.body ? { 'Content-Type': 'text/plain;charset=UTF-8' } : undefined,
+        body: opt.body ? JSON.stringify(opt.body) : undefined
+      });
+    } catch (_) { const e = new Error('net'); e.code = 'net'; throw e; }
+    let j = null; try { j = await res.json(); } catch (_) {}
+    if (!res.ok) { const e = new Error((j && j.error) || 'server'); e.code = (j && j.error) || 'server'; throw e; }
+    return j;
+  }
+  const errMsg = e => TX[curLang()]['e_' + e.code] || t('e_server');
+
+  /* ---------- state ---------- */
+  const S = { tag: 'all', sort: 'new', items: [], pinned: [], next: null, loading: false, open: new Set(), replies: {}, replyTo: null,
+              composeTag: 'idea', priv: false, cf: '', since: 0, mine: [] };
+  root.innerHTML = `
+    <div class="vwHead"><div><h2 data-i="title"></h2><p data-i="sub"></p></div>
+      <button type="button" class="vwMineBtn" id="vwMineBtn"><span data-i="mine"></span><b id="vwBadge" hidden>0</b></button></div>
+    <div class="vwComposer" id="vwComposer">
+      <div class="vwWho"><span class="vwav" id="vwMeAv"></span><span id="vwNickBox"></span>
+        <button type="button" class="vwDice" id="vwDice">🎲</button></div>
+      <textarea id="vwText" maxlength="600" rows="3"></textarea>
+      <div class="vwTags" id="vwTags"></div>
+      <label class="vwPriv"><input type="checkbox" id="vwPriv"><span class="vwSw"></span><span data-i="priv"></span></label>
+      <p class="vwHint" id="vwHint"></p>
+      <div id="vwCaptcha"></div>
+      <div class="vwSend"><span class="vwCount" id="vwCount">0/600</span><button type="button" class="vwGo" id="vwGo"></button></div>
+      <p class="vwRules" data-i="rules"></p>
+    </div>
+    <div class="vwBar"><div class="vwTabs" id="vwTabs"></div><div class="vwSort" id="vwSort"></div></div>
+    <button type="button" class="vwNew" id="vwNew" hidden></button>
+    <div id="vwList" aria-live="polite"></div>
+    <button type="button" class="vwMore" id="vwMore" hidden></button>`;
+  const $ = s => root.querySelector(s);
+  const list = $('#vwList');
+  const toastEl = document.createElement('div'); toastEl.className = 'vwToast'; toastEl.setAttribute('role', 'status'); document.body.appendChild(toastEl);
+  let toastT;
+  function toast(msg) { toastEl.textContent = msg; toastEl.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), 3200); }
+
+  /* ---------- composer ---------- */
+  function paintIdentity() {
+    const av = $('#vwMeAv'); av.textContent = me.avatar; av.style.setProperty('--h', me.hue);
+    $('#vwNickBox').innerHTML = `<button type="button" class="vwNick" id="vwNick" title="${esc(t('nickEdit'))}">${esc(me.nick)}</button>`;
+  }
+  function paintStatic() {
+    root.querySelectorAll('[data-i]').forEach(el => { el.textContent = t(el.dataset.i); });
+    $('#vwText').placeholder = t('ph');
+    $('#vwGo').textContent = t('send');
+    $('#vwDice').title = $('#vwDice').ariaLabel = t('dice');
+    $('#vwHint').textContent = S.priv ? t('hintPriv') : t('hintPub');
+    $('#vwTags').innerHTML = TAGS.map(k => `<button type="button" class="t-${k}${S.composeTag === k ? ' on' : ''}" data-tag="${k}">${TAG_ICON[k]} ${t('tag_' + k)}</button>`).join('');
+    $('#vwTabs').innerHTML = ['all', ...TAGS].map(k => `<button type="button" class="${S.tag === k ? 'on' : ''}" data-tab="${k}">${k === 'all' ? t('all') : TAG_ICON[k] + ' ' + t('tag_' + k)}</button>`).join('');
+    $('#vwSort').innerHTML = ['new', 'top'].map(k => `<button type="button" class="${S.sort === k ? 'on' : ''}" data-sort="${k}">${t(k)}</button>`).join('');
+    $('#vwMore').textContent = t('more');
+    paintIdentity();
+  }
+  $('#vwDice').onclick = () => { me = newIdentity(); store.set('eru_me', me); paintIdentity(); const av = $('#vwMeAv'); if (!RM) av.animate([{ transform: 'rotate(0) scale(.6)' }, { transform: 'rotate(360deg) scale(1)' }], { duration: 500, easing: 'cubic-bezier(.3,1.5,.4,1)' }); };
+  root.addEventListener('click', e => {
+    if (e.target.id === 'vwNick') {
+      const box = $('#vwNickBox');
+      box.innerHTML = `<input class="vwNickIn" maxlength="24" value="${esc(me.nick)}" aria-label="${esc(t('nickEdit'))}">`;
+      const inp = box.firstChild; inp.focus(); inp.select();
+      const done = ok => { if (ok) { const v = inp.value.replace(/\s+/g, ' ').trim().slice(0, 24); if (v) { me.nick = v; store.set('eru_me', me); } } paintIdentity(); };
+      inp.onkeydown = ev => { if (ev.key === 'Enter') done(true); else if (ev.key === 'Escape') done(false); };
+      inp.onblur = () => done(true);
+    }
+  });
+  $('#vwTags').addEventListener('click', e => { const b = e.target.closest('[data-tag]'); if (!b) return; S.composeTag = b.dataset.tag; paintStatic(); });
+  $('#vwPriv').addEventListener('change', e => { S.priv = e.target.checked; $('#vwHint').textContent = S.priv ? t('hintPriv') : t('hintPub'); });
+  $('#vwText').addEventListener('input', e => { $('#vwCount').textContent = `${e.target.value.length}/600`; });
+  let capLoaded = false, capId = null;
+  function loadCaptcha() {
+    if (!CFG.turnstileSiteKey || capLoaded) return; capLoaded = true;
+    const s = document.createElement('script'); s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; s.async = true;
+    s.onload = () => { try { capId = turnstile.render('#vwCaptcha', { sitekey: CFG.turnstileSiteKey, theme: 'dark', callback: k => { S.cf = k; }, 'expired-callback': () => { S.cf = ''; }, 'error-callback': () => { S.cf = ''; } }); } catch (_) {} };
+    document.head.appendChild(s);
+  }
+  $('#vwText').addEventListener('focus', loadCaptcha);
+  function shake(el) { if (RM) return; el.classList.remove('vwShake'); void el.offsetWidth; el.classList.add('vwShake'); }
+  async function submitPost() {
+    const ta = $('#vwText'), text = ta.value.trim();
+    if (text.length < 2) { shake(ta); toast(t('e_short')); return; }
+    if (CFG.turnstileSiteKey && !S.cf) { loadCaptcha(); toast(t('e_captchaWait')); return; }
+    const go = $('#vwGo'); go.disabled = true; go.textContent = t('sending');
+    try {
+      const priv = S.priv;
+      await api('/api/post', { method: 'POST', body: { body: text, tag: S.composeTag, private: priv, nick: me.nick, avatar: me.avatar, hue: me.hue, cf: S.cf } });
+      ta.value = ''; $('#vwCount').textContent = '0/600'; store.set('eru_posted', true);
+      showDone(priv); loadMine(true);
+    } catch (e) { toast(errMsg(e)); shake($('#vwComposer')); }
+    finally {
+      go.disabled = false; go.textContent = t('send'); S.cf = '';
+      try { if (capId !== null) turnstile.reset(capId); } catch (_) {}
+    }
+  }
+  $('#vwGo').onclick = submitPost;
+  function showDone(priv) {
+    const c = $('#vwComposer'), d = document.createElement('div'); d.className = 'vwDone';
+    d.innerHTML = `<svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="36"/><path d="M24 41l11 11 21-24"/></svg><h4>${priv ? t('okPriv') : t('okPub')}</h4><p>${priv ? t('okPrivSub') : t('okPubSub')}</p>`;
+    const kill = () => { d.remove(); };
+    d.onclick = kill; c.appendChild(d); setTimeout(kill, 3800);
+    if (!RM) burst(d, 22);
+  }
+
+  /* ---------- rendering ---------- */
+  function totalReacts(m) { return Object.values(m.reactions || {}).reduce((a, b) => a + b, 0); }
+  function footHTML(m) {
+    const isReply = m.parent != null;
+    const chips = Object.entries(m.reactions || {}).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1])
+      .map(([e, n]) => `<button type="button" class="vwChip${m.my === e ? ' me' : ''}" data-a="react" data-id="${m.id}" data-e="${e}"><span>${e}</span><b>${n}</b></button>`).join('');
+    const actBtn = isReply
+      ? `<button type="button" class="vwAct" data-a="replyto" data-id="${m.id}" data-parent="${m.parent}">↩ ${t('reply')}</button>`
+      : `<button type="button" class="vwAct" data-a="thread" data-id="${m.id}">💬 ${t('replies')}${m.replies ? ' (' + m.replies + ')' : ''}</button>`;
+    return `${chips}<button type="button" class="vwAdd" data-a="pick" data-id="${m.id}" aria-label="${esc(t('react'))}">😊<i>+</i></button><span class="vwSp"></span>${actBtn}` +
+      (m.admin ? '' : `<button type="button" class="vwIco" data-a="report" data-id="${m.id}" title="${esc(t('report'))}" aria-label="${esc(t('report'))}">⚑</button>`) +
+      (m.mine ? `<button type="button" class="vwIco" data-a="del" data-id="${m.id}" title="${esc(t('del'))}" aria-label="${esc(t('del'))}">🗑</button>` : '');
+  }
+  function msgHTML(m, i = 0) {
+    const isReply = m.parent != null;
+    const av = m.admin ? '<span class="vwav adm">🛡️</span>' : `<span class="vwav" style="--h:${m.hue | 0}">${esc(m.avatar)}</span>`;
+    const nm = m.admin ? `<b class="vwNm">${t('admin')} <i class="vwChk">✔</i></b>` : `<b class="vwNm">${esc(m.nick)}</b>`;
+    const tag = !isReply && TAGS.includes(m.tag) ? `<span class="vwTag t-${m.tag}">${TAG_ICON[m.tag]} ${t('tag_' + m.tag)}</span>` : '';
+    const q = m.quote ? `<button type="button" class="vwQuote" data-a="quote" data-id="${m.quote.id}">↩ <b>${esc(m.quote.nick)}</b>: ${esc(m.quote.body)}</button>` : '';
+    const prog = m.progress ? `<div class="vwProg p-${m.progress}">${t('prog_' + m.progress)}</div>` : '';
+    const n = totalReacts(m);
+    const cls = `vwm${isReply ? ' vwr' : ''}${m.admin ? ' isAdm' : ''}${m.pinned ? ' isPin' : ''}${n >= 15 ? ' hot hotter' : n >= 5 ? ' hot' : ''}`;
+    return `<article class="${cls}" data-id="${m.id}" ${m.progress === 'done' ? 'data-done="1"' : ''} style="--d:${Math.min(i, 8) * 55}ms">
+      <div class="vwTop">${av}<div class="vwMeta">${nm}<span class="vwTime">${ago(m.ts)}</span></div>${tag}${m.pinned ? '<span class="vwPin">📌</span>' : ''}</div>
+      ${q}<p class="vwBody" data-a="body">${esc(m.body)}</p>${prog}
+      <div class="vwF" data-f="${m.id}">${footHTML(m)}</div>${isReply ? '' : `<div class="vwThread" data-th="${m.id}"></div>`}</article>`;
+  }
+  function renderList() {
+    const all = [...S.pinned, ...S.items];
+    list.innerHTML = all.length ? all.map((m, i) => msgHTML(m, i)).join('') : `<p class="vwEmpty">${t('empty')}</p>`;
+    $('#vwMore').hidden = !S.next;
+    S.open.forEach(id => renderThread(id));
+    watchDone();
+  }
+  const find = id => {
+    for (const m of S.pinned) if (m.id === id) return m;
+    for (const m of S.items) if (m.id === id) return m;
+    for (const k in S.replies) for (const m of S.replies[k]) if (m.id === id) return m;
+    return null;
+  };
+  function refreshFoot(id, pop) {
+    const m = find(id); if (!m) return;
+    const el = root.querySelector(`[data-f="${id}"]`); if (!el) return;
+    el.innerHTML = footHTML(m);
+    const art = el.closest('.vwm'), n = totalReacts(m);
+    art.classList.toggle('hot', n >= 5); art.classList.toggle('hotter', n >= 15);
+    if (pop) { const c = el.querySelector(`[data-e="${pop}"]`); if (c) c.classList.add('pop'); }
+  }
+  async function load(reset) {
+    if (S.loading) return; S.loading = true;
+    if (reset) { S.next = null; list.innerHTML = '<div class="vwSk"></div><div class="vwSk"></div><div class="vwSk"></div>'; $('#vwMore').hidden = true; }
+    const qs = new URLSearchParams(); if (S.tag !== 'all') qs.set('tag', S.tag); qs.set('sort', S.sort); if (!reset && S.next) qs.set('cursor', S.next);
+    try {
+      const r = await api('/api/feed?' + qs);
+      if (reset) { S.pinned = r.pinned; S.items = r.items; S.since = r.serverTime; $('#vwNew').hidden = true; } else S.items.push(...r.items);
+      S.next = r.next; renderList();
+    } catch (e) {
+      if (reset) { list.innerHTML = `<div class="vwErr">${esc(errMsg(e))}<br><button type="button" id="vwRetry">${t('retry')}</button></div>`; $('#vwRetry').onclick = () => load(true); }
+      else toast(errMsg(e));
+    } finally { S.loading = false; }
+  }
+  $('#vwTabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b || b.dataset.tab === S.tag) return; S.tag = b.dataset.tab; paintStatic(); load(true); });
+  $('#vwSort').addEventListener('click', e => { const b = e.target.closest('[data-sort]'); if (!b || b.dataset.sort === S.sort) return; S.sort = b.dataset.sort; paintStatic(); load(true); });
+  $('#vwMore').onclick = () => load(false);
+  $('#vwNew').onclick = () => { load(true); window.scrollTo({ top: root.offsetTop - 10, behavior: RM ? 'auto' : 'smooth' }); };
+
+  /* ---------- threads ---------- */
+  function replyBox(parent) {
+    const rt = S.replyTo && S.replyTo.parent === parent ? S.replyTo : null;
+    return `<div class="vwRB">${rt ? `<div class="vwQ"><span>↩ ${t('replying')} <b>${esc(rt.nick)}</b>: ${esc(rt.snip)}</span><button type="button" data-a="cancelq" aria-label="${esc(t('close'))}">✕</button></div>` : ''}
+      <textarea data-rt="${parent}" maxlength="600" rows="2" placeholder="${esc(t('replyPh'))}"></textarea>
+      <div class="vwRBrow"><button type="button" class="vwGo" data-a="sendreply" data-parent="${parent}">${t('send')}</button></div></div>`;
+  }
+  function renderThread(id) {
+    const el = root.querySelector(`[data-th="${id}"]`); if (!el) return;
+    if (!S.open.has(id)) { el.classList.remove('on'); el.innerHTML = ''; return; }
+    const keep = el.querySelector('textarea') ? el.querySelector('textarea').value : '';
+    el.classList.add('on');
+    const l = S.replies[id];
+    el.innerHTML = (l ? l.map((r, i) => msgHTML(r, i)).join('') : `<p class="vwLoad">${t('loading')}</p>`) + replyBox(id);
+    const ta = el.querySelector('textarea'); if (ta && keep) ta.value = keep;
+  }
+  async function toggleThread(id) {
+    if (S.open.has(id)) { S.open.delete(id); if (S.replyTo && S.replyTo.parent === id) S.replyTo = null; renderThread(id); return; }
+    S.open.add(id); renderThread(id);
+    if (!S.replies[id]) {
+      try { S.replies[id] = (await api('/api/replies?parent=' + id)).items; }
+      catch (e) { S.replies[id] = []; toast(errMsg(e)); }
+      renderThread(id);
+    }
+  }
+  async function sendReply(parent, btn) {
+    const ta = root.querySelector(`[data-rt="${parent}"]`), text = ta.value.trim();
+    if (text.length < 2) { shake(ta); toast(t('e_short')); return; }
+    btn.disabled = true;
+    try {
+      const rt = S.replyTo && S.replyTo.parent === parent ? S.replyTo.quote : null;
+      const r = await api('/api/reply', { method: 'POST', body: { parent, body: text, quote: rt, nick: me.nick, avatar: me.avatar, hue: me.hue } });
+      S.replyTo = null; ta.value = '';
+      if (r.status === 'approved') {
+        (S.replies[parent] = S.replies[parent] || []).push(r.message);
+        const pm = find(parent); if (pm) pm.replies++;
+        refreshFoot(parent); renderThread(parent);
+        const last = root.querySelector(`[data-th="${parent}"] .vwr:last-of-type`); if (last) last.scrollIntoView({ block: 'nearest', behavior: RM ? 'auto' : 'smooth' });
+      } else { renderThread(parent); toast(t('replyHeld')); }
+      store.set('eru_posted', true); loadMine(true);
+    } catch (e) { toast(errMsg(e)); }
+    finally { btn.disabled = false; }
+  }
+
+  /* ---------- reactions ---------- */
+  let picker = null;
+  function closePicker() { if (picker) { picker.remove(); picker = null; } }
+  function openPicker(anchor, id) {
+    closePicker();
+    const p = document.createElement('div'); p.className = 'vwPicker'; p.setAttribute('role', 'group'); p.dataset.id = id;
+    p.innerHTML = EMOJIS.map((e, i) => `<button type="button" style="--i:${i}" data-e="${e}" aria-label="${e}">${e}</button>`).join('');
+    document.body.appendChild(p);
+    const r = anchor.getBoundingClientRect(), pw = p.offsetWidth, ph = p.offsetHeight;
+    let top = r.top - ph - 10; if (top < 8) top = r.bottom + 10;
+    const left = Math.min(Math.max(8, r.left + r.width / 2 - pw / 2), innerWidth - pw - 8);
+    p.style.top = (top + scrollY) + 'px'; p.style.left = (left + scrollX) + 'px';
+    picker = p;
+  }
+  document.addEventListener('click', e => {
+    if (!picker) return;
+    const b = e.target.closest('.vwPicker button');
+    if (b) { const id = +picker.dataset.id, em = b.dataset.e; const r = b.getBoundingClientRect(); closePicker(); react(id, em, r.left + r.width / 2, r.top); }
+    else if (!e.target.closest('.vwPicker')) closePicker();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { closePicker(); closeSheet(); } });
+  window.addEventListener('scroll', () => { if (picker) closePicker(); }, { passive: true });
+  async function react(id, emoji, x, y) {
+    const m = find(id); if (!m) return;
+    const prev = { my: m.my, r: { ...m.reactions } };
+    const dec = e => { if (e) m.reactions[e] = Math.max(0, (m.reactions[e] || 0) - 1); };
+    if (m.my === emoji) { dec(emoji); m.my = null; }
+    else { dec(m.my); m.reactions[emoji] = (m.reactions[emoji] || 0) + 1; m.my = emoji; if (x != null) floatEmoji(emoji, x, y); }
+    refreshFoot(id, m.my);
+    try { const r = await api('/api/react', { method: 'POST', body: { id, emoji: m.my } }); m.reactions = r.reactions; m.my = r.my; refreshFoot(id); }
+    catch (e) { m.my = prev.my; m.reactions = prev.r; refreshFoot(id); toast(errMsg(e)); }
+  }
+  function fxLayer() { let f = document.querySelector('.vwFx'); if (!f) { f = document.createElement('div'); f.className = 'vwFx'; document.body.appendChild(f); } return f; }
+  function floatEmoji(emoji, x, y) {
+    if (RM) return;
+    const f = fxLayer();
+    for (let i = 0; i < 7; i++) {
+      const s = document.createElement('span'); s.textContent = emoji; s.style.left = x + 'px'; s.style.top = y + 'px'; f.appendChild(s);
+      const dx = (Math.random() - .5) * 120, dy = -(70 + Math.random() * 110), rot = (Math.random() - .5) * 90;
+      s.animate([{ transform: 'translate(-50%,0) scale(.4)', opacity: 1 }, { transform: `translate(calc(-50% + ${dx}px),${dy}px) scale(${1 + Math.random() * .8}) rotate(${rot}deg)`, opacity: 0 }],
+        { duration: 800 + Math.random() * 500, easing: 'cubic-bezier(.2,.7,.3,1)', delay: i * 30 }).onfinish = () => s.remove();
+    }
+  }
+  const COLORS = ['#c4121f', '#e23441', '#3b6df0', '#9db9ff', '#ffd35a', '#3ddc84', '#ffffff'];
+  function burst(el, n = 26) {
+    if (RM) return;
+    const r = el.getBoundingClientRect(), f = fxLayer();
+    for (let i = 0; i < n; i++) {
+      const s = document.createElement('span'); s.textContent = ['●', '■', '▲'][i % 3]; s.style.cssText = `left:${r.left + r.width / 2}px;top:${r.top + 30}px;font-size:${8 + rnd(10)}px;color:${COLORS[i % COLORS.length]}`; f.appendChild(s);
+      const a = Math.random() * Math.PI * 2, d = 90 + Math.random() * 220;
+      s.animate([{ transform: 'translate(-50%,0) rotate(0)', opacity: 1 }, { transform: `translate(calc(-50% + ${Math.cos(a) * d}px),${Math.sin(a) * d + 120}px) rotate(${Math.random() * 720}deg)`, opacity: 0 }],
+        { duration: 1100 + Math.random() * 700, easing: 'cubic-bezier(.15,.7,.3,1)' }).onfinish = () => s.remove();
+    }
+  }
+  let io = null;
+  function watchDone() {
+    const seen = store.get('eru_done_seen', []);
+    if (!('IntersectionObserver' in window)) return;
+    if (!io) io = new IntersectionObserver(es => es.forEach(en => {
+      if (!en.isIntersecting) return;
+      const id = +en.target.dataset.id, s = store.get('eru_done_seen', []);
+      io.unobserve(en.target);
+      if (!s.includes(id)) { s.push(id); store.set('eru_done_seen', s.slice(-200)); burst(en.target, 34); }
+    }), { threshold: .6 });
+    root.querySelectorAll('[data-done="1"]').forEach(el => { if (!seen.includes(+el.dataset.id)) io.observe(el); });
+  }
+
+  /* ---------- sheets: report + my messages ---------- */
+  let sheet = null;
+  function closeSheet() { if (sheet) { sheet.ov.remove(); sheet.el.remove(); sheet = null; } }
+  function openSheet(html) {
+    closeSheet();
+    const ov = document.createElement('div'); ov.className = 'vwOv'; ov.onclick = closeSheet;
+    const el = document.createElement('div'); el.className = 'vwSheet'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');
+    el.innerHTML = `<button type="button" class="vwX" aria-label="${esc(t('close'))}">✕</button>${html}`;
+    el.querySelector('.vwX').onclick = closeSheet;
+    document.body.append(ov, el); sheet = { ov, el }; el.querySelector('button:not(.vwX)') && el.querySelector('button:not(.vwX)').focus();
+    return el;
+  }
+  function openReport(id) {
+    const el = openSheet(`<h3>${t('reasonTitle')}</h3><div class="vwReasons">${REASONS.map(r => `<button type="button" data-r="${r}">${t('r_' + r)}</button>`).join('')}</div>`);
+    el.querySelector('.vwReasons').onclick = async e => {
+      const b = e.target.closest('[data-r]'); if (!b) return;
+      closeSheet();
+      try {
+        const r = await api('/api/report', { method: 'POST', body: { id, reason: b.dataset.r } });
+        toast(r.dup ? t('reportedDup') : t('reported'));
+        if (r.hidden) { const a = root.querySelector(`.vwm[data-id="${id}"]`); if (a) a.remove(); }
+      } catch (er) { toast(errMsg(er)); }
+    };
+  }
+  async function delOwn(id) {
+    if (!confirm(t('confirmDel'))) return;
+    try {
+      await api('/api/delete', { method: 'POST', body: { id } });
+      S.items = S.items.filter(m => m.id !== id); S.pinned = S.pinned.filter(m => m.id !== id);
+      for (const k in S.replies) S.replies[k] = S.replies[k].filter(m => m.id !== id);
+      renderList(); toast(t('deleted')); loadMine(true);
+    } catch (e) { toast(errMsg(e)); }
+  }
+  async function loadMine(quiet) {
+    if (!store.get('eru_posted', false)) return;
+    try { S.mine = (await api('/api/mine')).items; } catch (_) { return; }
+    const seen = store.get('eru_admin_seen', []);
+    const unseen = S.mine.reduce((n, m) => n + m.adminReplies.filter(a => !seen.includes(a.id)).length, 0);
+    const b = $('#vwBadge'); b.textContent = unseen; b.hidden = !unseen;
+    if (!quiet) renderMine();
+  }
+  function stLabel(m) {
+    if (m.visibility === 'private') return m.status === 'pending' ? t('st_priv') : t('st_privRead');
+    return t('st_' + m.status);
+  }
+  function renderMine() {
+    const body = S.mine.length ? S.mine.map(m => `<div class="vwMi"><div class="vwMiTop"><span class="vwSt">${stLabel(m)}</span>
+      <span>${TAG_ICON[m.tag] || ''} ${esc(t('tag_' + m.tag) || '')}</span><span>${ago(m.ts)}</span>${m.progress ? `<span class="vwSt">${t('prog_' + m.progress)}</span>` : ''}
+      <span class="vwSp"></span><button type="button" class="vwIco" data-a="delmine" data-id="${m.id}" aria-label="${esc(t('del'))}">🗑</button></div>
+      <p class="vwBody">${esc(m.body)}</p>
+      ${m.adminReplies.map(a => `<div class="vwAdm"><b>🛡️ ${t('adminReplied')} · ${ago(a.ts)}</b><p>${esc(a.body)}</p></div>`).join('')}</div>`).join('') : `<p class="vwEmpty">${t('mineEmpty')}</p>`;
+    const el = openSheet(`<h3>${t('mineTitle')}</h3>${body}`);
+    el.addEventListener('click', async e => {
+      const b = e.target.closest('[data-a="delmine"]'); if (!b) return;
+      closeSheet(); await delOwn(+b.dataset.id);
+    });
+    store.set('eru_admin_seen', S.mine.flatMap(m => m.adminReplies.map(a => a.id)));
+    const bd = $('#vwBadge'); bd.hidden = true;
+  }
+  $('#vwMineBtn').onclick = async () => { await loadMine(true); renderMine(); };
+
+  /* ---------- clicks inside the wall ---------- */
+  root.addEventListener('click', e => {
+    const b = e.target.closest('[data-a]'); if (!b) return;
+    const a = b.dataset.a, id = +b.dataset.id;
+    if (a === 'react') { const r = b.getBoundingClientRect(); react(id, b.dataset.e, r.left + r.width / 2, r.top); }
+    else if (a === 'pick') { e.stopPropagation(); if (picker && picker.dataset.id == id) closePicker(); else openPicker(b, id); }
+    else if (a === 'thread') toggleThread(id);
+    else if (a === 'replyto') {
+      const parent = +b.dataset.parent, m = find(id); if (!m) return;
+      S.replyTo = { parent, quote: id, nick: m.admin ? t('admin') : m.nick, snip: m.body.slice(0, 60) };
+      renderThread(parent); const ta = root.querySelector(`[data-rt="${parent}"]`); if (ta) ta.focus();
+    }
+    else if (a === 'cancelq') { const p = S.replyTo && S.replyTo.parent; S.replyTo = null; if (p) renderThread(p); }
+    else if (a === 'sendreply') sendReply(+b.dataset.parent, b);
+    else if (a === 'report') openReport(id);
+    else if (a === 'del') delOwn(id);
+    else if (a === 'quote') {
+      const t2 = root.querySelector(`.vwm[data-id="${id}"]`);
+      if (t2) { t2.scrollIntoView({ block: 'center', behavior: RM ? 'auto' : 'smooth' }); t2.classList.remove('vwFlash'); void t2.offsetWidth; t2.classList.add('vwFlash'); }
+    }
+  });
+  // long-press on a message (touch) opens the reaction bar, like WhatsApp / Telegram
+  let lp = null;
+  root.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'touch') return;
+    const body = e.target.closest('[data-a="body"]'); if (!body) return;
+    const art = body.closest('.vwm'), x = e.clientX, y = e.clientY;
+    lp = setTimeout(() => { lp = null; if (navigator.vibrate) try { navigator.vibrate(12); } catch (_) {} openPicker({ getBoundingClientRect: () => ({ top: y - 18, bottom: y + 18, left: x, width: 0 }) }, +art.dataset.id); }, 450);
+  });
+  ['pointerup', 'pointercancel', 'pointermove', 'scroll'].forEach(ev => root.addEventListener(ev, () => { if (lp) { clearTimeout(lp); lp = null; } }, { passive: true }));
+  root.addEventListener('contextmenu', e => { if (e.target.closest('[data-a="body"]')) e.preventDefault(); });
+
+  /* ---------- live bits ---------- */
+  setInterval(async () => {
+    if (document.visibilityState !== 'visible' || !S.since) return;
+    try {
+      const r = await api('/api/new?since=' + S.since);
+      const p = $('#vwNew'); if (r.n > 0 && S.tag === 'all') { p.textContent = t('newPill')(r.n); p.hidden = false; }
+    } catch (_) {}
+  }, 45000);
+  setInterval(() => { if (document.visibilityState === 'visible') loadMine(true); }, 90000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadMine(true); });
+  const langBtn = document.getElementById('lang');
+  if (langBtn) langBtn.addEventListener('click', () => setTimeout(() => { paintStatic(); renderList(); }, 0));
+
+  /* ---------- go ---------- */
+  paintStatic(); root.hidden = false; load(true); loadMine(true);
+})();
+</script>
 <script data-goatcounter="https://eru-ai-student-hub.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 <script>
 (() => {
@@ -586,7 +1239,5 @@ if ('serviceWorker' in navigator) {
   });
 }
 </script>
-<script src="voice-config.js"></script>
-<script src="voice.js"></script>
 </body>
 </html>

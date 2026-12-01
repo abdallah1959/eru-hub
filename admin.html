@@ -1,184 +1,172 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#0b1535">
-<title>إدارة حيط الأفكار · ERU Hub</title>
-<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<title>لوحة الإدارة · حيط الأفكار</title>
+<script src="voice-config.js"></script>
 <style>
-:root{--red:#c4121f;--red2:#e23441;--navy:#0b1535;--soft:#cbd6f3;--g:rgba(255,255,255,.10);--gb:rgba(255,255,255,.22)}
-*{box-sizing:border-box;margin:0}
-[hidden]{display:none!important}
-body{min-height:100vh;color:#fff;font-family:Cairo,"Segoe UI",Tahoma,Arial,sans-serif;line-height:1.6;background:radial-gradient(circle at 70% -10%,#1d3a8a 0,#0b1535 55%,#070d26 100%) fixed;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
-.wrap{max-width:860px;margin:0 auto;padding:18px 14px 60px}
-h1{font-size:1.5rem;font-weight:800}
-.top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
-.glass{border-radius:20px;background:var(--g);border:1.5px solid var(--gb);backdrop-filter:blur(14px)}
-.btn{font:inherit;font-weight:700;font-size:.88rem;color:#fff;cursor:pointer;border:1px solid var(--gb);border-radius:12px;padding:7px 13px;background:rgba(255,255,255,.13);transition:.15s}
-.btn:hover{background:rgba(255,255,255,.24)}
+:root{--bg:#0b1535;--g:rgba(255,255,255,.09);--gb:rgba(255,255,255,.22);--soft:#b9c6ea;--red:#c4121f;--red2:#e23441}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;background:radial-gradient(circle at 50% -10%,#1d3a8a,#0b1535 55%);color:#fff;min-height:100vh;padding:calc(14px + env(safe-area-inset-top,0px)) 14px 40px;line-height:1.55}
+.wrap{max-width:820px;margin:0 auto}
+h1{font-size:1.3rem;font-weight:800}
+button{font:inherit;color:#fff;cursor:pointer}
+.top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+.btn{border:0;border-radius:12px;padding:9px 16px;font-weight:700;background:var(--g);border:1px solid var(--gb)}
+.btn:hover{background:rgba(255,255,255,.18)}
 .btn.red{background:linear-gradient(135deg,var(--red),var(--red2));border-color:transparent}
-.btn.green{background:linear-gradient(135deg,#0f8a43,#27c46a);border-color:transparent}
-.btn.blue{background:linear-gradient(135deg,#1d3a8a,#3b6df0);border-color:transparent}
-.btn.warn{background:rgba(196,18,31,.28);border-color:rgba(255,120,130,.6)}
-.btn[disabled]{opacity:.5;cursor:wait}
-input,textarea,select{font:inherit;color:#fff;background:rgba(7,13,38,.55);border:1.5px solid var(--gb);border-radius:12px;padding:9px 12px;width:100%}
-select{width:auto;padding:7px 10px}
-option{color:#000}
-input:focus,textarea:focus{outline:none;border-color:#fff}
-.login{max-width:420px;margin:12vh auto 0;padding:24px;display:flex;flex-direction:column;gap:12px}
-.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
-.tab{position:relative;font:inherit;font-weight:800;color:#fff;cursor:pointer;padding:9px 16px;border-radius:99px;background:rgba(255,255,255,.1);border:1px solid var(--gb)}
-.tab.on{background:linear-gradient(135deg,var(--red),var(--red2));border-color:transparent}
-.tab b{display:inline-grid;place-items:center;min-width:20px;height:20px;border-radius:99px;background:#fff;color:var(--red);font-size:.72rem;padding:0 5px;margin-inline-start:6px}
-.tab b[hidden]{display:none}
-.item{padding:14px;margin-bottom:12px}
-.item.hidden{opacity:.65;border-style:dashed}
-.hd{display:flex;gap:10px;align-items:center}
-.av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-size:1.3rem;flex:none;border:1.5px solid rgba(255,255,255,.35)}
-.nm{font-weight:800}.mt{font-size:.76rem;color:#9fb0e0}
-.chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
-.chip{font-size:.74rem;font-weight:800;padding:1px 10px;border-radius:99px;background:rgba(255,255,255,.15)}
-.chip.bad{background:rgba(196,18,31,.35);color:#ffc2c7}.chip.ok{background:rgba(22,163,74,.3);color:#bbf7d0}.chip.wait{background:rgba(255,200,87,.22);color:#ffd88a}.chip.pr{background:rgba(109,40,217,.4)}
-.body{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;line-height:1.75;unicode-bidi:plaintext}
-.pv{font-size:.8rem;color:var(--soft);padding:5px 10px;border-radius:10px;background:rgba(7,13,38,.4);border-inline-start:3px solid #9db9ff;margin-top:8px}
-.acts{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin-top:8px}
-.rbox{margin-top:10px;display:flex;flex-direction:column;gap:8px}
-.thread{margin-top:10px;padding-inline-start:12px;border-inline-start:2px solid rgba(255,255,255,.22)}
-.thread .item{background:rgba(255,255,255,.05);margin-bottom:8px;padding:10px}
-.empty{text-align:center;color:var(--soft);padding:36px 10px}
-.compose{padding:14px;margin-bottom:16px;display:flex;flex-direction:column;gap:8px}
-.compose[hidden]{display:none}
-.err{color:#ffb3b9;font-weight:700;font-size:.9rem}
-.toast{position:fixed;bottom:22px;left:50%;transform:translate(-50%,24px);opacity:0;background:#fff;color:#0a1330;font-weight:700;padding:10px 20px;border-radius:99px;transition:.3s;z-index:99;pointer-events:none}
-.toast.show{opacity:1;transform:translate(-50%,0)}
+.btn.sm{padding:5px 11px;font-size:.85rem;border-radius:10px}
+.btn.warn{border-color:#ff7a85;color:#ffc2c8}
+.login{max-width:380px;margin:18vh auto 0;padding:22px;border-radius:22px;background:var(--g);border:1.5px solid var(--gb)}
+.login input,.box textarea,select{width:100%;font:inherit;color:#fff;background:rgba(7,13,38,.6);border:1.5px solid var(--gb);border-radius:12px;padding:10px 12px;outline:none}
+.login input:focus,.box textarea:focus{border-color:#9db9ff}
+.login p{color:var(--soft);font-size:.9rem;margin:6px 0 14px}
+.err{color:#ff9aa4;font-size:.9rem;margin-top:8px;min-height:1.3em}
+.tabs{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none}
+.tabs button{white-space:nowrap;border-radius:99px;padding:7px 15px;background:var(--g);border:1px solid var(--gb);font-weight:700;font-size:.9rem}
+.tabs button.on{background:linear-gradient(135deg,var(--red),var(--red2));border-color:transparent}
+.tabs b{display:inline-block;min-width:20px;padding:0 6px;margin-inline-start:6px;border-radius:99px;background:#fff;color:#0b1535;font-size:.75rem;text-align:center}
+.card{margin-top:10px;padding:14px;border-radius:18px;background:var(--g);border:1.5px solid var(--gb)}
+.card.flag{border-color:#ffb347}
+.card.rep{margin-inline-start:18px;background:rgba(255,255,255,.06);border-radius:14px}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.av{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-size:20px;background:linear-gradient(135deg,hsl(var(--h) 75% 55%),hsl(calc(var(--h) + 45) 75% 36%));flex:none}
+.av.adm{background:linear-gradient(135deg,#ffd35a,#c98a0a)}
+.nm{font-weight:800}
+.meta{color:#9fb0dd;font-size:.8rem}
+.chip{font-size:.76rem;font-weight:700;padding:2px 9px;border-radius:99px;background:rgba(255,255,255,.14)}
+.chip.w{background:rgba(255,179,71,.25);color:#ffd9a1}
+.chip.r{background:rgba(226,52,65,.3);color:#ffc2c8}
+.chip.g{background:rgba(61,220,132,.22);color:#b6f5d2}
+.body{margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.box{margin-top:10px;display:grid;gap:8px}
+.box textarea{min-height:70px;resize:vertical}
+.mine{margin-top:8px;padding:8px 12px;border-radius:12px;background:rgba(255,205,90,.14);border-inline-start:3px solid #ffd35a;font-size:.92rem}
+.empty{text-align:center;color:var(--soft);padding:50px 10px}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translate(-50%,30px);opacity:0;background:#fff;color:#0b1535;font-weight:700;padding:10px 20px;border-radius:12px;transition:.3s;pointer-events:none;z-index:9}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+select{width:auto;padding:5px 8px;font-size:.85rem}
 </style>
 </head>
 <body>
 <div class="wrap" id="app"></div>
 <div class="toast" id="toast" role="status"></div>
-<script src="voice-config.js"></script>
 <script>
 (() => {
   'use strict';
-  const CFG = Object.assign({ API: '' }, window.VOICE_CONFIG || {});
+  const API = String((window.ERU_VOICE || {}).api || '').replace(/\/+$/, '');
   const app = document.getElementById('app');
-  const st = { api: (CFG.API || localStorage.getItem('eru_adm_api') || '').replace(/\/+$/, ''), key: sessionStorage.getItem('eru_adm_key') || localStorage.getItem('eru_adm_key') || '', view: 'pending', timer: null };
-  const TAG = { idea: '💡 اقتراح', complaint: '😤 شكوى', question: '❓ سؤال', opinion: '💭 رأي' };
-  const PROG = { '': 'من غير حالة', review: '👀 بيتدرس', done: '✅ اتنفّذ', rejected: '❌ مرفوض' };
-  const ERR = { auth: 'المفتاح غلط', locked: 'محاولات كتير غلط، استنى 15 دقيقة', admin_off: 'ADMIN_KEY مش متظبط في الـ Worker', net: 'مفيش اتصال بالـ Worker، اتأكد من الرابط' };
-  const $ = (t, p, ...k) => { const e = document.createElement(t); if (p) for (const [a, v] of Object.entries(p)) { if (v == null || v === false) continue; if (a === 'class') e.className = v; else if (a === 'text') e.textContent = v; else if (a === 'style') e.style.cssText = v; else if (a.startsWith('on')) e.addEventListener(a.slice(2), v); else e.setAttribute(a, v === true ? '' : v); } for (const c of k.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(c)); return e; };
-  let tt; const toast = m => { const t = document.getElementById('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 2000); };
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const TAGS = { idea: '💡 اقتراح', complaint: '⚠️ شكوى', question: '❓ سؤال', opinion: '💬 رأي' };
+  const PROG = { '': 'من غير حالة', studying: '👀 بيتدرس', done: '✅ اتنفّذ', declined: '❌ مش هينفع' };
+  let key = sessionStorage.getItem('eru_admin_key') || '';
+  let view = 'pending', items = [], sum = { pending: 0, priv: 0, reported: 0 }, open = {}, threads = {}, timer = null;
 
-  async function call(method, path, body) {
-    let r, j = null;
-    try { r = await fetch(st.api + path, { method, headers: { Authorization: 'Bearer ' + st.key, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }); }
-    catch (_) { throw { code: 'net' }; }
-    try { j = await r.json(); } catch (_) {}
-    if (!r.ok) throw { code: (j && j.error) || 'server' };
+  const toast = m => { const t = document.getElementById('toast'); t.textContent = m; t.classList.add('on'); setTimeout(() => t.classList.remove('on'), 2600); };
+  function ago(ts) { const s = Math.max(0, (Date.now() - ts) / 1000 | 0); if (s < 60) return 'الآن'; const m = s / 60 | 0; if (m < 60) return `منذ ${m} د`; const h = m / 60 | 0; if (h < 24) return `منذ ${h} س`; return `منذ ${h / 24 | 0} يوم`; }
+  async function call(path, body, method) {
+    const r = await fetch(API + path, { method: method || 'POST', headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' }, body: method === 'GET' ? undefined : JSON.stringify(body || {}) });
+    let j = null; try { j = await r.json(); } catch (_) {}
+    if (!r.ok) { const e = new Error((j && j.error) || 'server'); e.code = e.message; throw e; }
     return j;
   }
 
-  /* ───── تسجيل الدخول ───── */
-  function login(msg) {
-    clearInterval(st.timer);
-    const api = $('input', { type: 'url', placeholder: 'https://eru-student-hub-api.xxxx.workers.dev', value: st.api, dir: 'ltr', autocomplete: 'off' });
-    const key = $('input', { type: 'password', placeholder: 'المفتاح السري (ADMIN_KEY)', dir: 'ltr', autocomplete: 'current-password' });
-    const rem = $('input', { type: 'checkbox', style: 'width:auto' });
-    const err = $('div', { class: 'err', text: msg || '' });
+  function loginScreen(msg) {
+    clearInterval(timer);
+    app.innerHTML = `<div class="login"><h1>🛡️ لوحة الإدارة</h1><p>اكتب مفتاح الإدارة (ADMIN_KEY).</p>
+      <input type="password" id="k" autocomplete="current-password" placeholder="المفتاح"><div class="err" id="e">${esc(msg || '')}</div>
+      <button class="btn red" id="go" style="width:100%;margin-top:6px">دخول</button></div>`;
     const go = async () => {
-      st.api = api.value.trim().replace(/\/+$/, ''); st.key = key.value.trim();
-      if (!st.api || !st.key) { err.textContent = 'اكتب الرابط والمفتاح'; return; }
-      try { await call('POST', '/api/admin/ping', {}); } catch (e) { err.textContent = ERR[e.code] || 'حصل خطأ'; return; }
-      sessionStorage.setItem('eru_adm_key', st.key); localStorage.setItem('eru_adm_api', st.api);
-      if (rem.checked) localStorage.setItem('eru_adm_key', st.key); else localStorage.removeItem('eru_adm_key');
-      home();
+      key = document.getElementById('k').value.trim();
+      try { await call('/api/admin/ping'); sessionStorage.setItem('eru_admin_key', key); start(); }
+      catch (e) { document.getElementById('e').textContent = e.code === 'locked' ? 'محاولات كتير غلط، استنى 10 دقايق.' : e.code === 'auth' ? 'المفتاح غلط.' : 'مش قادر أوصل للـ API. راجع voice-config.js.'; }
     };
-    key.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
-    app.replaceChildren($('div', { class: 'glass login' }, $('h1', { text: '🛡️ إدارة حيط الأفكار' }),
-      CFG.API ? null : api, key, $('label', { style: 'display:flex;gap:8px;align-items:center;font-size:.85rem;color:var(--soft)' }, rem, 'افتكرني على الجهاز ده'),
-      err, $('button', { class: 'btn red', text: 'دخول', onclick: go })));
-    if (CFG.API) api.value = CFG.API;
+    document.getElementById('go').onclick = go;
+    document.getElementById('k').onkeydown = e => { if (e.key === 'Enter') go(); };
   }
-
-  /* ───── الشاشة الرئيسية ───── */
-  const tabs = [['pending', '⏳ بانتظار الموافقة', 'pending'], ['private', '🔒 الخاصة', 'priv'], ['reported', '⚑ البلاغات', 'reported'], ['recent', '🗂 كل الرسايل', null]];
-  let tabEls = {}, listBox, composeBox;
-  function home() {
-    tabEls = {};
-    const bar = $('div', { class: 'tabs' }, tabs.map(([k, l]) => { const b = $('b', { hidden: true }); const t = $('button', { class: 'tab' + (st.view === k ? ' on' : ''), onclick: () => { st.view = k; home(); } }, l, b); tabEls[k] = b; return t; }));
-    listBox = $('div');
-    const nick = $('textarea', { rows: 3, maxlength: 1500, placeholder: 'اكتب إعلان أو منشور رسمي هيظهر باسم «الإدارة» ✔' });
-    const pin = $('input', { type: 'checkbox', style: 'width:auto' });
-    const tag = $('select', null, Object.entries(TAG).map(([k, v]) => $('option', { value: k, text: v })));
-    composeBox = $('div', { class: 'glass compose', hidden: true }, nick, $('div', { class: 'acts' }, tag, $('label', { style: 'display:flex;gap:6px;align-items:center;font-size:.88rem' }, pin, '📌 تثبيت'),
-      $('button', { class: 'btn blue', text: 'نشر', onclick: async e => { if (nick.value.trim().length < 3) return; e.target.disabled = true; try { await call('POST', '/api/admin/post', { body: nick.value, pin: pin.checked, tag: tag.value }); nick.value = ''; toast('✅ اتنشر'); composeBox.hidden = true; if (st.view === 'recent') load(); } catch (x) { toast(ERR[x.code] || 'خطأ'); } e.target.disabled = false; } })));
-    app.replaceChildren($('div', { class: 'top' }, $('h1', { text: '🛡️ إدارة حيط الأفكار' }), $('div', { class: 'acts', style: 'margin:0' },
-      $('button', { class: 'btn blue', text: '✍️ منشور رسمي', onclick: () => { composeBox.hidden = !composeBox.hidden; } }),
-      $('button', { class: 'btn', text: '🔄', 'aria-label': 'تحديث', onclick: () => { load(); summary(); } }),
-      $('button', { class: 'btn', text: 'خروج', onclick: () => { sessionStorage.removeItem('eru_adm_key'); localStorage.removeItem('eru_adm_key'); st.key = ''; login(); } }))),
-      bar, composeBox, listBox);
-    load(); summary(); clearInterval(st.timer); st.timer = setInterval(() => { if (document.visibilityState === 'visible') summary(); }, 45000);
+  function shell() {
+    const tab = (v, label, n) => `<button class="${view === v ? 'on' : ''}" data-v="${v}">${label}${n ? `<b>${n}</b>` : ''}</button>`;
+    app.innerHTML = `<div class="top"><h1>🛡️ حيط الأفكار · الإدارة</h1><div class="row"><button class="btn sm" id="newpost">📣 إعلان رسمي</button><button class="btn sm" id="out">خروج</button></div></div>
+      <div id="compose"></div>
+      <div class="tabs">${tab('pending', '⏳ قيد المراجعة', sum.pending)}${tab('private', '🔒 خاصة', sum.priv)}${tab('reported', '⚑ بلاغات', sum.reported)}${tab('published', '✅ منشورة', 0)}${tab('hidden', '🙈 مخفية', 0)}</div>
+      <div id="list"></div>`;
+    app.querySelector('.tabs').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { view = b.dataset.v; refresh(); } };
+    document.getElementById('out').onclick = () => { sessionStorage.removeItem('eru_admin_key'); key = ''; loginScreen(); };
+    document.getElementById('newpost').onclick = composeOfficial;
   }
-  async function summary() {
-    try { const s = await call('GET', '/api/admin/summary'); for (const [k, , f] of tabs) { const b = tabEls[k]; if (b && f) { b.hidden = !s[f]; b.textContent = s[f]; } } document.title = (s.pending + s.priv + s.reported ? `(${s.pending + s.priv + s.reported}) ` : '') + 'إدارة حيط الأفكار · ERU Hub'; }
-    catch (e) { if (e.code === 'auth' || e.code === 'locked') login(ERR[e.code]); }
+  function composeOfficial() {
+    const c = document.getElementById('compose');
+    if (c.innerHTML) { c.innerHTML = ''; return; }
+    c.innerHTML = `<div class="card box"><b>📣 إعلان رسمي (بيظهر فوراً باسم الإدارة)</b><textarea id="op" maxlength="600" placeholder="اكتب الإعلان…"></textarea>
+      <div class="row"><select id="ot">${Object.entries(TAGS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+      <label class="row"><input type="checkbox" id="opin" checked> تثبيت</label><button class="btn red sm" id="osend">نشر</button></div></div>`;
+    document.getElementById('osend').onclick = async () => {
+      const body = document.getElementById('op').value.trim(); if (!body) return;
+      try { await call('/api/admin/post', { body, tag: document.getElementById('ot').value, pin: document.getElementById('opin').checked }); toast('اتنشر ✅'); c.innerHTML = ''; if (view === 'published') refresh(); } catch (e) { toast('حصل خطأ: ' + e.code); }
+    };
   }
-  async function fetchView(view, id) { return (await call('POST', '/api/admin/list', { view, id })).items; }
-  async function load() {
-    listBox.replaceChildren($('p', { class: 'empty', text: '…' }));
+  function card(m, isRep) {
+    const av = m.admin ? '<span class="av adm">🛡️</span>' : `<span class="av" style="--h:${m.hue | 0}">${esc(m.avatar)}</span>`;
+    const chips = [
+      !isRep ? `<span class="chip">${TAGS[m.tag] || ''}</span>` : '',
+      m.visibility === 'private' ? '<span class="chip">🔒 خاصة</span>' : '',
+      m.flagged ? '<span class="chip w">🚩 فيها كلمة/رابط/رقم</span>' : '',
+      m.reports ? `<span class="chip r">⚑ ${m.reports} بلاغ</span>` : '',
+      m.pinned ? '<span class="chip">📌 مثبّتة</span>' : '',
+      m.progress ? `<span class="chip g">${PROG[m.progress]}</span>` : '',
+      m.status === 'hidden' ? '<span class="chip r">🙈 مخفية</span>' : m.status === 'pending' && m.visibility === 'public' ? '<span class="chip w">⏳ مستنية</span>' : ''
+    ].join(' ');
+    const why = (m.why || []).length ? `<div class="meta">أسباب البلاغ: ${m.why.map(esc).join('، ')}</div>` : '';
+    const mine = (m.mine || []).map(x => `<div class="mine">↩ ردك (${ago(x.ts)}): ${esc(x.body)}</div>`).join('');
+    const b = (a, label, cls = '') => `<button class="btn sm ${cls}" data-a="${a}" data-id="${m.id}">${label}</button>`;
+    let acts = '';
+    if (view === 'pending' || (isRep && m.status === 'pending')) acts = b('approve', '✅ نشر', 'red') + b('hide', '🙈 إخفاء') + b('delete', '🗑 حذف', 'warn') + b('ban', '🚫 حظر', 'warn');
+    else if (view === 'private' && !isRep) acts = b('reply', '↩ رد خاص', 'red') + (m.status === 'pending' ? b('approve', '✔ تمت القراءة') : '') + b('publish', '📢 نشر علناً') + b('delete', '🗑 حذف', 'warn') + b('ban', '🚫 حظر', 'warn');
+    else if (view === 'reported') acts = b('dismiss', '✔ سيبها', 'red') + b('hide', '🙈 إخفاء') + b('delete', '🗑 حذف', 'warn') + b('ban', '🚫 حظر', 'warn');
+    else if (view === 'hidden') acts = b('approve', '✅ رجّعها', 'red') + b('delete', '🗑 حذف', 'warn');
+    else if (view === 'published' && !isRep) acts = b('reply', '↩ رد رسمي', 'red') + b(m.pinned ? 'unpin' : 'pin', m.pinned ? '📌 إلغاء التثبيت' : '📌 تثبيت') + b('thread', `💬 الردود (${m.replies})`) + b('hide', '🙈 إخفاء') + b('delete', '🗑 حذف', 'warn') +
+      `<select data-a="progress" data-id="${m.id}">${Object.entries(PROG).map(([k, v]) => `<option value="${k}"${(m.progress || '') === k ? ' selected' : ''}>${v}</option>`).join('')}</select>`;
+    else if (isRep) acts = (m.status === 'approved' ? b('hide', '🙈 إخفاء') : b('approve', '✅ نشر')) + b('delete', '🗑 حذف', 'warn') + (m.admin ? '' : b('ban', '🚫 حظر', 'warn'));
+    const replyBox = open[m.id] === 'reply' ? `<div class="box"><textarea id="rb${m.id}" maxlength="600" placeholder="${m.visibility === 'private' ? 'ردك الخاص (هيشوفه صاحب الرسالة بس في «رسائلي»)…' : 'ردك الرسمي…'}"></textarea><div class="row"><button class="btn red sm" data-a="sendreply" data-id="${m.id}">إرسال</button></div></div>` : '';
+    const thread = open[m.id] === 'thread' ? (threads[m.id] ? threads[m.id].map(r => card(r, true)).join('') || '<div class="meta">مفيش ردود.</div>' : '<div class="meta">بنحمّل…</div>') : '';
+    return `<div class="card${m.flagged || m.reports ? ' flag' : ''}${isRep ? ' rep' : ''}"><div class="row">${av}<div><span class="nm">${m.admin ? 'الإدارة ✔' : esc(m.nick)}</span><div class="meta">${ago(m.ts)} · جهاز ${esc(m.dev)} · #${m.id}</div></div></div>
+      <div class="row" style="margin-top:8px">${chips}</div><div class="body">${esc(m.body)}</div>${why}${mine}<div class="acts">${acts}</div>${replyBox}${thread}</div>`;
+  }
+  function paintList() {
+    const el = document.getElementById('list');
+    el.innerHTML = items.length ? items.map(m => card(m, false)).join('') : '<div class="empty">مفيش حاجة هنا ✨</div>';
+  }
+  async function refresh() {
     try {
-      const items = await fetchView(st.view);
-      listBox.replaceChildren(...(items.length ? items.map(x => card(x)) : [$('p', { class: 'empty', text: 'مفيش حاجة هنا ✨' })]));
-    } catch (e) { if (e.code === 'auth' || e.code === 'locked') return login(ERR[e.code]); listBox.replaceChildren($('p', { class: 'empty err', text: ERR[e.code] || 'تعذّر التحميل' })); }
+      const [l, s] = await Promise.all([call('/api/admin/list', { view }), call('/api/admin/summary', null, 'GET')]);
+      items = l.items; sum = s; shell(); paintList();
+    } catch (e) { if (e.code === 'auth' || e.code === 'locked') loginScreen('الجلسة خلصت، ادخل تاني.'); else toast('مشكلة في الاتصال'); }
   }
-
-  /* ───── كارت رسالة ───── */
-  function card(x, inThread) {
-    const box = $('div', { class: 'glass item' + (x.status === 'hidden' ? ' hidden' : '') });
-    const chips = $('div', { class: 'chips' },
-      !x.parent ? $('span', { class: 'chip', text: TAG[x.tag] || x.tag }) : $('span', { class: 'chip', text: '↩ رد' }),
-      $('span', { class: 'chip ' + (x.status === 'approved' ? 'ok' : x.status === 'pending' ? 'wait' : 'bad'), text: { approved: '✅ ظاهرة', pending: '⏳ منتظرة', hidden: '🙈 مخفية' }[x.status] }),
-      x.visibility === 'private' ? $('span', { class: 'chip pr', text: '🔒 خاصة' }) : null, x.admin ? $('span', { class: 'chip ok', text: '✔ الإدارة' }) : null,
-      x.pinned ? $('span', { class: 'chip', text: '📌 مثبتة' }) : null, x.progress ? $('span', { class: 'chip', text: PROG[x.progress] }) : null,
-      x.why.map(w => $('span', { class: 'chip bad', text: '⚠ ' + w })), x.replies ? $('span', { class: 'chip', text: '💬 ' + x.replies }) : null);
-    box.append(...[$('div', { class: 'hd' }, $('span', { class: 'av', style: `background:hsl(${x.hue} 65% 40%)`, text: x.avatar }), $('div', null, $('div', { class: 'nm', text: x.nick }), $('div', { class: 'mt', text: `${new Date(x.at).toLocaleString('ar-EG')} · جهاز #${x.dev}` }))),
-      chips, x.parentBody ? $('div', { class: 'pv', text: '↩ على: ' + x.parentBody }) : null, $('p', { class: 'body', dir: 'auto', text: x.body })].filter(Boolean));
-
-    const act = (label, cls, fn, confirmMsg) => $('button', { class: 'btn ' + (cls || ''), text: label, onclick: async e => {
-      if (confirmMsg && !confirm(confirmMsg)) return; e.target.disabled = true;
-      try { await fn(); } catch (err) { toast(ERR[err.code] || 'حصل خطأ'); } e.target.disabled = false; } });
-    const doAct = (action, value) => async () => { await call('POST', '/api/admin/act', { id: x.id, action, value }); toast('تم'); inThread ? inThread() : (load(), summary()); };
-    const a = $('div', { class: 'acts' });
-    if (x.status === 'pending') a.append(act('✅ موافقة', 'green', doAct('approve')));
-    if (x.status === 'hidden') a.append(act('↩ استرجاع', 'green', doAct('dismiss')));
-    if (x.status === 'approved' && x.reports) a.append(act('👍 سليمة', 'green', doAct('dismiss')));
-    if (x.visibility === 'private' && !x.parent) a.append(act('🌐 نشر للكل', 'blue', doAct('publish'), 'تنشر الرسالة دي علناً؟'));
-    if (x.status === 'approved' && !x.admin) a.append(act('🙈 إخفاء', '', doAct('hide')));
-    if (!x.parent && x.status === 'approved' && x.visibility === 'public') {
-      a.append(act(x.pinned ? '📌 فك التثبيت' : '📌 تثبيت', '', doAct(x.pinned ? 'unpin' : 'pin')));
-      const sel = $('select', { onchange: async () => { try { await call('POST', '/api/admin/act', { id: x.id, action: 'progress', value: sel.value || 'none' }); toast('✅ اتحدّثت الحالة'); inThread ? inThread() : load(); } catch (err) { toast(ERR[err.code] || 'خطأ'); } } }, Object.entries(PROG).map(([k, v]) => $('option', { value: k, text: v, selected: (x.progress || '') === k })));
-      a.append(sel);
-    }
-    if (!x.parent && x.status !== 'hidden') {
-      const rbox = $('div', { class: 'rbox', hidden: true }), ta = $('textarea', { rows: 3, maxlength: 1500, placeholder: x.visibility === 'private' ? 'رد خاص: هيظهر للطالب بس في «رسايلي»' : 'رد رسمي علني باسم الإدارة ✔' });
-      rbox.append(ta, $('div', { class: 'acts' }, act('إرسال الرد', 'red', async () => { if (ta.value.trim().length < 1) return; await call('POST', '/api/admin/reply', { parent: x.id, body: ta.value }); toast('✅ اتبعت'); ta.value = ''; rbox.hidden = true; inThread ? inThread() : (load(), summary()); })));
-      a.append($('button', { class: 'btn blue', text: '↩ رد رسمي', onclick: () => { rbox.hidden = !rbox.hidden; if (!rbox.hidden) ta.focus(); } }));
-      box.append(a, rbox);
-    } else box.append(a);
-    if (!x.parent && x.visibility === 'public') {
-      const th = $('div', { class: 'thread', hidden: true });
-      const loadThread = async () => { const items = (await fetchView('thread', x.id)).filter(i => i.id !== x.id); th.replaceChildren(...(items.length ? items.map(i => card(i, loadThread)) : [$('p', { class: 'empty', text: 'مفيش ردود' })])); };
-      a.append($('button', { class: 'btn', text: '💬 الردود', onclick: async () => { th.hidden = !th.hidden; if (!th.hidden) { try { await loadThread(); } catch (_) { toast('تعذّر التحميل'); } } } }));
-      box.append(th);
-    }
-    if (!x.admin) { a.append(act('🚫 حظر الجهاز', 'warn', doAct('ban'), 'تحظر الجهاز ده من الكتابة؟ (الرسالة هتتخفي كمان)')); }
-    a.append(act('🗑 حذف', 'warn', doAct('delete'), 'تمسح الرسالة (وردودها) نهائياً؟'));
-    return box;
+  async function act(id, action, value) {
+    if ((action === 'delete' || action === 'ban') && !confirm(action === 'delete' ? 'تمسح الرسالة نهائياً؟' : 'تحظر الجهاز ده؟')) return;
+    try { await call('/api/admin/act', { id, action, value }); toast('تمام ✅'); await refresh(); for (const k in open) if (open[k] === 'thread') await loadThread(+k); }
+    catch (e) { toast('حصل خطأ: ' + e.code); }
   }
-
-  st.key && st.api ? call('POST', '/api/admin/ping', {}).then(home, e => login(e.code === 'auth' ? '' : ERR[e.code])) : login();
+  async function loadThread(id) { try { threads[id] = (await call('/api/admin/thread', { id })).items; } catch (_) { threads[id] = []; } paintList(); }
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('button[data-a]'); if (!b) return;
+    const id = +b.dataset.id, a = b.dataset.a;
+    if (a === 'reply') { open[id] = open[id] === 'reply' ? '' : 'reply'; paintList(); const t = document.getElementById('rb' + id); if (t) t.focus(); }
+    else if (a === 'thread') { if (open[id] === 'thread') { open[id] = ''; paintList(); } else { open[id] = 'thread'; paintList(); loadThread(id); } }
+    else if (a === 'sendreply') {
+      const t = document.getElementById('rb' + id), body = t.value.trim(); if (!body) return;
+      try { await call('/api/admin/reply', { parent: id, body }); toast('اتبعت ✅'); open[id] = ''; await refresh(); } catch (er) { toast('حصل خطأ: ' + er.code); }
+    }
+    else act(id, a);
+  });
+  document.addEventListener('change', e => { const s = e.target.closest('select[data-a="progress"]'); if (s) act(+s.dataset.id, 'progress', s.value || null); });
+  function start() { shell(); refresh(); clearInterval(timer); timer = setInterval(() => { if (document.visibilityState === 'visible' && !document.activeElement.matches('textarea')) refresh(); }, 30000); }
+  if (!API) app.innerHTML = '<div class="login"><h1>⚙️ لسه مفيش API</h1><p>حط رابط الـ Worker في ملف voice-config.js الأول.</p></div>';
+  else if (key) start(); else loginScreen();
 })();
 </script>
 </body>
