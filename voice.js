@@ -9,7 +9,7 @@
   /* ───────── نصوص ───────── */
   const V = {
     ar: {
-      title: 'حيط الأفكار', lead: 'اكتب اقتراح أو شكوى أو سؤال أو رأي. زمايلك بيتفاعلوا وبيردوا، والإدارة بتتابع كل حاجة.',
+      title: 'صوت طلاب ERU', lead: 'اكتب اقتراح أو شكوى أو سؤال أو رأي. زمايلك بيتفاعلوا وبيردوا، والإدارة بتتابع كل حاجة.',
       ph: 'اكتب هنا… وانت مجهول تماماً', idea: '💡 اقتراح', complaint: '😤 شكوى', question: '❓ سؤال', opinion: '💭 رأي',
       priv: '🔒 خاصة: تتبعت للإدارة بس', send: 'إرسال', rules: 'كل رسالة بتتراجع قبل ما تظهر. ممنوع الإساءة والروابط وأرقام التليفونات، والمسؤولية على اللي بينشر.',
       sortNew: '🕒 الأحدث', sortTop: '🔥 الأكثر تفاعلاً', all: 'الكل', inbox: '📬 رسايلي', empty: 'لسه مفيش رسايل هنا. كن أول واحد يكتب ✨',
@@ -25,7 +25,7 @@
       tags: { idea: 'اقتراح', complaint: 'شكوى', question: 'سؤال', opinion: 'رأي' }, loc: 'ar-EG',
     },
     en: {
-      title: 'Voice Wall', lead: 'Write a suggestion, complaint, question or opinion. Classmates react and reply, and the admins read everything.',
+      title: 'ERU Student Voice', lead: 'Write a suggestion, complaint, question or opinion. Classmates react and reply, and the admins read everything.',
       ph: 'Write here… you stay fully anonymous', idea: '💡 Suggestion', complaint: '😤 Complaint', question: '❓ Question', opinion: '💭 Opinion',
       priv: '🔒 Private: sent to the admins only', send: 'Send', rules: 'Every message is reviewed before it appears. No abuse, links or phone numbers. You are responsible for what you post.',
       sortNew: '🕒 Latest', sortTop: '🔥 Most active', all: 'All', inbox: '📬 My messages', empty: 'Nothing here yet. Be the first to write ✨',
