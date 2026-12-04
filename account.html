@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="ar" dir="rtl" class="e-html">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1535">
+<meta name="robots" content="noindex">
+<title>الدخول · ERU Hub</title>
+<link rel="icon" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.json">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="eru.css">
+<style>
+.acct{position:relative;margin-top:8px;padding:26px 22px 22px;overflow:hidden;animation:eModal .6s var(--sp) both}
+.drift{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden}
+.drift i{position:absolute;color:rgba(255,255,255,.16);font-style:normal;animation:drift linear infinite}
+@keyframes drift{from{transform:translateY(110vh) rotate(0)}to{transform:translateY(-20vh) rotate(360deg)}}
+.emblem{text-align:center;margin-bottom:14px}
+.emblem .orb{position:relative;width:92px;height:92px;margin:0 auto 8px;display:grid;place-items:center;border-radius:50%;background:radial-gradient(circle,rgba(226,52,65,.28),transparent 68%)}
+.emblem .orb::before{content:"";position:absolute;inset:-6px;border-radius:50%;background:conic-gradient(from var(--a,0deg),#c4121f,#3b6df0,#9db9ff,#c4121f);-webkit-mask:radial-gradient(circle,transparent 60%,#000 62%);mask:radial-gradient(circle,transparent 60%,#000 62%);animation:eRing2 5s linear infinite}
+@property --a{syntax:"<angle>";initial-value:0deg;inherits:false}
+@keyframes eRing2{to{--a:360deg}}
+.emblem .e-star{width:58px;height:58px;filter:drop-shadow(0 0 14px rgba(226,52,65,.75));animation:eStar 9s linear infinite}
+.emblem h1{font-size:1.5rem;font-weight:800;margin:0;line-height:1.3}
+.emblem p{margin:2px 0 0;color:var(--soft);font-size:.95rem}
+.seg{position:relative;display:grid;grid-template-columns:1fr 1fr;padding:4px;margin:6px 0 4px;border-radius:16px;background:rgba(7,13,38,.55);border:1px solid var(--gb)}
+.seg button{position:relative;z-index:1;padding:10px 6px;border:0;background:none;color:var(--soft);font:inherit;font-weight:800;cursor:pointer;border-radius:12px;transition:color .25s}
+.seg button.on{color:#fff}
+.seg::before{content:"";position:absolute;inset:4px;width:calc(50% - 4px);border-radius:12px;background:linear-gradient(135deg,var(--red),var(--red2));box-shadow:0 6px 16px rgba(196,18,31,.4);transition:transform .45s var(--sp);inset-inline-start:4px}
+.seg.r::before{transform:translateX(100%)}
+[dir=rtl] .seg.r::before{transform:translateX(-100%)}
+.view{animation:eRise .45s var(--sp) both}
+.oauth{display:grid;gap:10px}
+.oauth a{display:flex;align-items:center;justify-content:center;gap:10px;min-height:48px;border-radius:14px;border:1.5px solid var(--gb);background:rgba(255,255,255,.07);color:#fff;font-weight:800;text-decoration:none;transition:transform .25s var(--sp),background .2s}
+.oauth a:hover{transform:translateY(-2px);background:rgba(255,255,255,.14)}
+.oauth svg{width:22px;height:22px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (max-width:420px){.row2{grid-template-columns:1fr}}
+.meter{display:flex;gap:5px;margin-top:8px}
+.meter i{flex:1;height:5px;border-radius:9px;background:rgba(255,255,255,.14);transition:background .3s}
+.meter.s1 i:nth-child(-n+1){background:#ff6b78}.meter.s2 i:nth-child(-n+2){background:#ffb347}.meter.s3 i:nth-child(-n+3){background:#c7e36a}.meter.s4 i{background:var(--ok)}
+.mlab{font-size:.8rem;color:#9fb0dd;margin-top:4px;min-height:1.2em}
+.otp{display:flex;gap:8px;justify-content:center;direction:ltr;margin:16px 0 4px}
+.otp input{width:46px;height:56px;text-align:center;font:inherit;font-size:1.5rem;font-weight:800;color:#fff;background:rgba(7,13,38,.6);border:1.5px solid var(--gb);border-radius:14px;outline:none;transition:border-color .2s,transform .25s var(--sp),box-shadow .2s}
+.otp input:focus{border-color:var(--sky);transform:translateY(-3px);box-shadow:0 0 0 4px rgba(157,185,255,.18)}
+.otp input.f{border-color:var(--ok)}
+.otp.bad input{border-color:#ff7a85;animation:shake .4s}
+@keyframes shake{0%,100%{transform:none}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+@media (max-width:380px){.otp input{width:40px;height:50px}}
+.center{text-align:center}
+.mail{display:inline-block;direction:ltr;padding:3px 12px;border-radius:99px;background:var(--g);border:1px solid var(--gb);font-weight:700;font-size:.92rem}
+.me{display:flex;align-items:center;gap:12px;margin:8px 0 4px;padding:10px;border-radius:16px;background:rgba(255,255,255,.07);border:1px solid var(--gb)}
+.big{font-size:3rem;animation:eModal .6s var(--sp) both}
+.done svg{width:96px;height:96px;display:block;margin:6px auto}
+.done circle{fill:none;stroke:var(--ok);stroke-width:4;stroke-dasharray:226;stroke-dashoffset:226;animation:dr .7s .1s ease forwards}
+.done path{fill:none;stroke:var(--ok);stroke-width:5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:50;stroke-dashoffset:50;animation:dr .45s .65s ease forwards}
+@keyframes dr{to{stroke-dashoffset:0}}
+#cap{display:flex;justify-content:center;margin-top:12px;min-height:0}
+.legal{margin-top:14px;text-align:center;color:#8fa0d0;font-size:.78rem}
+</style>
+</head>
+<body class="e-page">
+<div class="drift" id="drift" aria-hidden="true"></div>
+<div class="e-wrap e-narrow">
+  <div class="e-bar bar"><button class="e-lang" id="lang" aria-label="Change language"></button></div>
+  <main class="acct e-card" id="card">
+    <div class="emblem"><div class="orb" id="orb"></div><h1 id="h1"></h1><p id="sub"></p></div>
+    <div class="seg" id="seg" role="tablist"><button type="button" role="tab" data-m="login"></button><button type="button" role="tab" data-m="register"></button></div>
+    <div id="view" class="view" aria-live="polite"></div>
+  </main>
+  <p class="legal" id="legal"></p>
+</div>
+<script src="voice-config.js"></script>
+<script src="core.js"></script>
+<script>
+(() => {
+  'use strict';
+  const E = window.ERU, $ = id => document.getElementById(id), esc = E.esc;
+  const D = {
+    ar: {
+      t_login: 'أهلاً بيك تاني 👋', s_login: 'سجّل دخولك عشان تكتب وتتفاعل وتوصلك الإشعارات', t_register: 'انضم لمجتمع ERU ✨', s_register: 'حساب واحد لكل حاجة في الموقع',
+      login: 'دخول', register: 'إنشاء حساب', id: 'البريد أو اسم المستخدم', pw: 'كلمة المرور', name: 'الاسم', uni: 'رقم الجامعة (ID)', email: 'البريد الإلكتروني', forgot: 'نسيت كلمة المرور؟',
+      or: 'أو كمّل بـ', google: 'المتابعة بجوجل', github: 'المتابعة بجيت هب', create: 'إنشاء الحساب', uniHint: 'بيظهر للإدارة بس، ومبيظهرش لحد تاني.', pwHint: '8 حروف على الأقل.',
+      m0: 'ضعيفة', m1: 'ضعيفة', m2: 'متوسطة', m3: 'قوية', m4: 'ممتازة 💪', show: 'إظهار', hide: 'إخفاء',
+      t_verify: 'اكتب الرمز اللي وصلك 📬', s_verify: 'بعتنا رمز من 6 أرقام على', resend: 'إعادة إرسال الرمز', resendIn: n => `إعادة الإرسال بعد ${n} ثانية`, change: 'غيّر البريد', verify: 'تأكيد', checking: 'بنتأكد…',
+      t_forgot: 'نسيت كلمة المرور؟ 🔑', s_forgot: 'اكتب بريدك وهنبعتلك رمز لتغيير كلمة المرور', send: 'ابعتلي الرمز', back: '← رجوع للدخول',
+      t_reset: 'كلمة مرور جديدة 🔐', s_reset: 'اكتب الرمز واختار كلمة مرور جديدة', newpw: 'كلمة المرور الجديدة', save: 'حفظ ودخول', code: 'الرمز',
+      t_complete: 'خطوة أخيرة 🎓', s_complete: 'محتاجين رقم الجامعة بتاعك عشان نكمّل حسابك', go: 'كمّل',
+      welcome: n => `أهلاً ${n}!`, going: 'بنوديك للموقع…', already: 'إنت داخل بالفعل', home: 'الرئيسية', mine: 'حسابي', out: 'تسجيل خروج',
+      legal: 'بالمتابعة إنت موافق على قواعد المجتمع: ممنوع الإساءة وانتحال الشخصيات.',
+      e_bad: 'البريد/اسم المستخدم أو كلمة المرور غلط.', e_oauth_only: 'الحساب ده متسجّل بجوجل/جيت هب. ادخل منهم، أو اضغط «نسيت كلمة المرور» عشان تعمل كلمة مرور.',
+      e_unverified: 'لازم تأكد بريدك الأول، بعتنالك رمز جديد.', e_banned: 'الحساب ده موقوف.', e_exists: 'البريد ده متسجّل قبل كده. جرّب تدخل.', e_pw_short: 'كلمة المرور لازم 8 حروف على الأقل.',
+      e_pw_long: 'كلمة المرور طويلة أوي.', e_pw_weak: 'كلمة المرور سهلة التخمين، اختار أقوى.', e_email: 'اكتب بريد صحيح.', e_name: 'اكتب اسمك (حرفين على الأقل).', e_name_reserved: 'الاسم ده محجوز، اختار اسم تاني.',
+      e_uni: 'رقم الجامعة غلط (4–20 حرف/رقم).', e_otp: 'الرمز غلط أو انتهت صلاحيته.', e_otp_locked: 'محاولات كتير غلط. اطلب رمز جديد.', e_otp_wait: 'استنى شوية قبل ما تطلب رمز جديد.',
+      e_otp_slow: 'طلبت رموز كتير، جرّب بعد ساعة.', e_login_slow: 'محاولات كتير، استنى 10 دقايق.', e_captcha: 'أكّد إنك مش روبوت وجرّب تاني.', e_mail: 'مقدرناش نبعت الإيميل دلوقتي، جرّب بعد شوية.',
+      e_mail_unconfigured: 'التسجيل بالإيميل لسه مش متفعّل. استخدم جوجل أو جيت هب.', e_slow: 'استنى شوية وجرّب تاني.', e_net: 'مشكلة في الاتصال، جرّب تاني.', e_server: 'حصلت مشكلة عندنا، جرّب بعد شوية.',
+      e_noapi: 'الموقع لسه مش متوصّل بالسيرفر.', e_denied: 'اتلغى الدخول.', e_state: 'الجلسة انتهت، حاول تاني.', e_noemail: 'الحساب ده مفيهوش بريد متأكد منه.', e_oauth: 'حصلت مشكلة في الدخول، حاول تاني.', e_oauth_off: 'الدخول ده مش متفعّل.', e_token: 'حصلت مشكلة في الدخول، حاول تاني.', e_exchange: 'الرابط انتهت صلاحيته، حاول تاني.'
+    },
+    en: {
+      t_login: 'Welcome back 👋', s_login: 'Sign in to write, react and get notifications', t_register: 'Join the ERU community ✨', s_register: 'One account for everything on the site',
+      login: 'Sign in', register: 'Create account', id: 'E-mail or username', pw: 'Password', name: 'Name', uni: 'University ID', email: 'E-mail', forgot: 'Forgot password?',
+      or: 'or continue with', google: 'Continue with Google', github: 'Continue with GitHub', create: 'Create account', uniHint: 'Only admins can see it, nobody else.', pwHint: 'At least 8 characters.',
+      m0: 'Weak', m1: 'Weak', m2: 'Okay', m3: 'Strong', m4: 'Excellent 💪', show: 'Show', hide: 'Hide',
+      t_verify: 'Enter the code we sent 📬', s_verify: 'We sent a 6-digit code to', resend: 'Resend code', resendIn: n => `Resend in ${n}s`, change: 'Change e-mail', verify: 'Verify', checking: 'Checking…',
+      t_forgot: 'Forgot your password? 🔑', s_forgot: 'Enter your e-mail and we will send you a code', send: 'Send me the code', back: '← Back to sign in',
+      t_reset: 'New password 🔐', s_reset: 'Enter the code and choose a new password', newpw: 'New password', save: 'Save & sign in', code: 'Code',
+      t_complete: 'One last step 🎓', s_complete: 'We need your university ID to finish your account', go: 'Continue',
+      welcome: n => `Welcome ${n}!`, going: 'Taking you to the site…', already: 'You are already signed in', home: 'Home', mine: 'My account', out: 'Sign out',
+      legal: 'By continuing you accept the community rules: no abuse and no impersonation.',
+      e_bad: 'Wrong e-mail/username or password.', e_oauth_only: 'This account uses Google/GitHub. Sign in with it, or use “Forgot password” to create a password.',
+      e_unverified: 'Please verify your e-mail first; we sent you a new code.', e_banned: 'This account is suspended.', e_exists: 'This e-mail is already registered. Try signing in.', e_pw_short: 'Password must be at least 8 characters.',
+      e_pw_long: 'Password is too long.', e_pw_weak: 'That password is too easy to guess.', e_email: 'Enter a valid e-mail.', e_name: 'Enter your name (2+ characters).', e_name_reserved: 'That name is reserved, pick another.',
+      e_uni: 'Invalid university ID (4–20 letters/digits).', e_otp: 'Wrong or expired code.', e_otp_locked: 'Too many wrong tries. Request a new code.', e_otp_wait: 'Wait a moment before asking for a new code.',
+      e_otp_slow: 'Too many codes requested, try again in an hour.', e_login_slow: 'Too many attempts, wait 10 minutes.', e_captcha: 'Please confirm you are human and try again.', e_mail: 'We could not send the e-mail right now, try later.',
+      e_mail_unconfigured: 'E-mail sign-up is not enabled yet. Use Google or GitHub.', e_slow: 'Slow down and try again.', e_net: 'Connection problem, try again.', e_server: 'Something went wrong, try again later.',
+      e_noapi: 'The site is not connected to the server yet.', e_denied: 'Sign-in was cancelled.', e_state: 'Session expired, try again.', e_noemail: 'This account has no verified e-mail.', e_oauth: 'Sign-in failed, try again.', e_oauth_off: 'This sign-in method is not enabled.', e_token: 'Sign-in failed, try again.', e_exchange: 'This link expired, try again.'
+    }
+  };
+  const d = k => D[E.L()][k];
+  const G_SVG = '<svg viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.5 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 010-9.4l-7.9-6.1a24 24 0 000 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.2-13.5-9.9l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>';
+  const H_SVG = '<svg viewBox="0 0 24 24" fill="#fff"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>';
+
+  const S = { mode: 'login', email: '', cfg: {}, cf: '', capId: null, resendAt: 0, tick: null, next: E.nextParam(), user: null };
+  $('orb').innerHTML = E.starSvg('a');
+  // floating stars in the background
+  (() => { const dr = $('drift'); for (let i = 0; i < 14; i++) { const s = document.createElement('i'); s.textContent = '★'; s.style.cssText = `left:${Math.random() * 100}%;font-size:${10 + Math.random() * 22}px;animation-duration:${14 + Math.random() * 22}s;animation-delay:${-Math.random() * 30}s`; dr.appendChild(s); } })();
+
+  const view = $('view');
+  const err = (e, k) => { const el = $('err'); if (el) el.textContent = typeof e === 'string' ? e : (d('e_' + e.code) || d('e_server')); };
+  const eye = () => `<button type="button" class="e-eye" tabindex="-1" aria-label="${d('show')}">👁</button>`;
+  function bindEyes(root) { root.querySelectorAll('.e-eye').forEach(b => b.onclick = () => { const i = b.parentElement.querySelector('input'); const show = i.type === 'password'; i.type = show ? 'text' : 'password'; b.textContent = show ? '🙈' : '👁'; b.setAttribute('aria-label', show ? d('hide') : d('show')); i.focus(); }); }
+  const busy = (btn, on, label) => { btn.disabled = on; btn.classList.toggle('load', on); if (label) btn.firstChild.nodeValue = label; };
+  const setHead = (t, s) => { $('h1').textContent = t; $('sub').textContent = s; document.title = t.replace(/[^\p{L}\p{N} ·]/gu, '').trim() + ' · ERU Hub'; };
+
+  function strength(pw) { let n = 0; if (pw.length >= 8) n++; if (pw.length >= 12) n++; if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) n++; if (/\d/.test(pw) && /[^A-Za-z0-9]/.test(pw)) n++; if (pw.length < 8) n = Math.min(n, 1); return Math.min(4, n); }
+  function bindMeter(inp) { const m = document.querySelector('.meter'), l = document.querySelector('.mlab'); if (!m) return; inp.addEventListener('input', () => { const s = inp.value ? Math.max(1, strength(inp.value)) : 0; m.className = 'meter' + (s ? ' s' + s : ''); l.textContent = s ? d('m' + s) : ''; }); }
+
+  /* ----- captcha (Cloudflare Turnstile) ----- */
+  const siteKey = () => S.cfg.captcha || (window.ERU_VOICE || {}).turnstileSiteKey || '';
+  function mountCaptcha() {
+    const box = $('cap'); if (!box || !siteKey()) return; S.cf = '';
+    const render = () => { try { S.capId = turnstile.render(box, { sitekey: siteKey(), theme: 'dark', callback: t => { S.cf = t; }, 'expired-callback': () => { S.cf = ''; }, 'error-callback': () => { S.cf = ''; } }); } catch (_) {} };
+    if (window.turnstile) render(); else { const s = document.createElement('script'); s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; s.async = true; s.onload = render; document.head.appendChild(s); }
+  }
+  const resetCaptcha = () => { S.cf = ''; try { if (S.capId !== null) turnstile.reset(S.capId); } catch (_) {} };
+
+  /* ----- views ----- */
+  function oauthHTML() {
+    const nx = S.next ? '&next=' + encodeURIComponent(S.next) : '', base = E.API + '/api/auth/';
+    const g = S.cfg.google ? `<a href="${base}google/start?x=1${nx}">${G_SVG}<span>${d('google')}</span></a>` : '', h = S.cfg.github ? `<a href="${base}github/start?x=1${nx}">${H_SVG}<span>${d('github')}</span></a>` : '';
+    return g || h ? `<div class="e-divider">${d('or')}</div><div class="oauth">${g}${h}</div>` : '';
+  }
+  function go(mode, data) {
+    clearInterval(S.tick); Object.assign(S, data || {}); S.mode = mode;
+    const seg = $('seg'); seg.hidden = !(mode === 'login' || mode === 'register'); seg.classList.toggle('r', mode === 'register');
+    seg.querySelectorAll('button').forEach(b => { b.textContent = d(b.dataset.m); b.classList.toggle('on', b.dataset.m === mode); });
+    view.classList.remove('view'); void view.offsetWidth; view.classList.add('view');
+    ({ login: vLogin, register: vRegister, verify: vVerify, forgot: vForgot, reset: vReset, complete: vComplete, welcome: vWelcome, already: vAlready })[mode]();
+    const f = view.querySelector('input'); if (f && mode !== 'verify') setTimeout(() => f.focus({ preventScroll: true }), 80);
+    $('legal').textContent = (mode === 'login' || mode === 'register') ? d('legal') : '';
+  }
+  function vLogin() {
+    setHead(d('t_login'), d('s_login'));
+    view.innerHTML = `<form id="f" novalidate><label class="e-field"><span>${d('id')}</span><div class="e-in"><input id="id" autocomplete="username" autocapitalize="off" spellcheck="false" dir="ltr"></div></label>
+      <label class="e-field"><span>${d('pw')}</span><div class="e-in"><input id="pw" type="password" class="hasEye" autocomplete="current-password" dir="ltr">${eye()}</div></label>
+      <div style="text-align:end;margin-top:4px"><button type="button" class="e-link" id="fg">${d('forgot')}</button></div>
+      <div class="e-err" id="err" role="alert"></div><button class="e-btn block" id="go">${d('login')}</button></form>${oauthHTML()}`;
+    bindEyes(view); $('fg').onclick = () => go('forgot');
+    $('f').onsubmit = async ev => {
+      ev.preventDefault(); const b = $('go'); err(''); const id = $('id').value.trim(), pw = $('pw').value; if (!id || !pw) return err(d('e_bad'));
+      busy(b, true);
+      try { const r = await E.api('/api/auth/login', { id, password: pw }); finish(r); }
+      catch (e) { busy(b, false); if (e.code === 'unverified') { go('verify', { email: e.data.email || id }); err(d('e_unverified')); } else err(e); }
+    };
+  }
+  function vRegister() {
+    setHead(d('t_register'), d('s_register'));
+    view.innerHTML = `<form id="f" novalidate><label class="e-field"><span>${d('name')}</span><div class="e-in"><input id="name" autocomplete="name" maxlength="40"></div></label>
+      <label class="e-field"><span>${d('uni')}</span><div class="e-in"><input id="uni" inputmode="text" autocomplete="off" maxlength="20" dir="ltr" placeholder="2021001"></div><div class="e-hint">🔒 ${d('uniHint')}</div></label>
+      <label class="e-field"><span>${d('email')}</span><div class="e-in"><input id="em" type="email" autocomplete="email" autocapitalize="off" dir="ltr" placeholder="name@example.com"></div></label>
+      <label class="e-field"><span>${d('pw')}</span><div class="e-in"><input id="pw" type="password" class="hasEye" autocomplete="new-password" dir="ltr">${eye()}</div><div class="meter"><i></i><i></i><i></i><i></i></div><div class="mlab">${d('pwHint')}</div></label>
+      <div id="cap"></div><div class="e-err" id="err" role="alert"></div><button class="e-btn block" id="go">${d('create')}</button></form>${oauthHTML()}`;
+    bindEyes(view); bindMeter($('pw')); mountCaptcha();
+    $('f').onsubmit = async ev => {
+      ev.preventDefault(); const b = $('go'); err('');
+      const body = { name: $('name').value.trim(), uniId: $('uni').value.trim(), email: $('em').value.trim(), password: $('pw').value, cf: S.cf };
+      if (body.name.length < 2) return err(d('e_name')); if (!/^[A-Za-z0-9\-\/]{4,20}$/.test(body.uniId)) return err(d('e_uni')); if (!/^\S+@\S+\.\S+$/.test(body.email)) return err(d('e_email')); if (body.password.length < 8) return err(d('e_pw_short'));
+      busy(b, true);
+      try { await E.api('/api/auth/register', body); go('verify', { email: body.email.toLowerCase() }); }
+      catch (e) { busy(b, false); resetCaptcha(); err(e); }
+    };
+  }
+  function startCountdown(sec) {
+    S.resendAt = Date.now() + sec * 1000; const btn = $('rs'); if (!btn) return; btn.disabled = true; clearInterval(S.tick);
+    const paint = () => { const left = Math.ceil((S.resendAt - Date.now()) / 1000); if (left <= 0) { btn.disabled = false; btn.textContent = d('resend'); clearInterval(S.tick); } else btn.textContent = d('resendIn')(left); };
+    paint(); S.tick = setInterval(paint, 500);
+  }
+  function otpBoxes(onDone) {
+    const wrap = $('otp'), ins = [...wrap.querySelectorAll('input')];
+    const val = () => ins.map(i => i.value).join('');
+    const check = () => { ins.forEach(i => i.classList.toggle('f', !!i.value)); if (val().length === 6) onDone(val()); };
+    ins.forEach((inp, i) => {
+      inp.addEventListener('input', () => { inp.value = inp.value.replace(/\D/g, '').slice(-1); if (inp.value && ins[i + 1]) ins[i + 1].focus(); check(); });
+      inp.addEventListener('keydown', e => { if (e.key === 'Backspace' && !inp.value && ins[i - 1]) { ins[i - 1].focus(); ins[i - 1].value = ''; check(); } if (e.key === 'ArrowLeft' && ins[i - 1]) ins[i - 1].focus(); if (e.key === 'ArrowRight' && ins[i + 1]) ins[i + 1].focus(); });
+      inp.addEventListener('paste', e => { const t = (e.clipboardData.getData('text') || '').replace(/\D/g, '').slice(0, 6); if (!t) return; e.preventDefault(); [...t].forEach((c, k) => { if (ins[k]) ins[k].value = c; }); (ins[Math.min(t.length, 5)]).focus(); check(); });
+    });
+    return { ins, clear() { ins.forEach(i => { i.value = ''; i.classList.remove('f'); }); ins[0].focus(); }, val };
+  }
+  const otpHTML = () => `<div class="otp" id="otp">${[0, 1, 2, 3, 4, 5].map(i => `<input inputmode="numeric" maxlength="1" ${i === 0 ? 'autocomplete="one-time-code"' : ''} aria-label="${d('code')} ${i + 1}">`).join('')}</div>`;
+  function vVerify() {
+    setHead(d('t_verify'), d('s_verify'));
+    view.innerHTML = `<div class="center"><span class="mail">${esc(S.email)}</span></div>${otpHTML()}<div class="e-err" id="err" role="alert"></div>
+      <button class="e-btn block" id="go" style="margin-top:6px">${d('verify')}</button>
+      <div class="center" style="margin-top:12px"><button type="button" class="e-link" id="rs"></button> · <button type="button" class="e-link" id="chg">${d('change')}</button></div>`;
+    const ob = otpBoxes(submit); ob.ins[0].focus();
+    async function submit(code) {
+      err(''); const b = $('go'); busy(b, true);
+      try { const r = await E.api('/api/auth/verify', { email: S.email, code }); finish(r); }
+      catch (e) { busy(b, false); $('otp').classList.add('bad'); setTimeout(() => $('otp') && $('otp').classList.remove('bad'), 500); ob.clear(); err(e); }
+    }
+    $('go').onclick = () => ob.val().length === 6 ? submit(ob.val()) : err(d('e_otp'));
+    $('chg').onclick = () => go('register');
+    $('rs').onclick = async () => { err(''); try { await E.api('/api/auth/resend', { email: S.email, purpose: 'verify' }); startCountdown(45); ob.clear(); } catch (e) { err(e); if (e.code === 'otp_wait' && e.data.wait) startCountdown(e.data.wait); } };
+    startCountdown(45);
+  }
+  function vForgot() {
+    setHead(d('t_forgot'), d('s_forgot'));
+    view.innerHTML = `<form id="f" novalidate><label class="e-field"><span>${d('email')}</span><div class="e-in"><input id="em" type="email" autocomplete="email" dir="ltr" value="${esc(S.email || '')}"></div></label>
+      <div id="cap"></div><div class="e-err" id="err" role="alert"></div><button class="e-btn block" id="go">${d('send')}</button>
+      <div class="center" style="margin-top:12px"><button type="button" class="e-link" id="bk">${d('back')}</button></div></form>`;
+    mountCaptcha(); $('bk').onclick = () => go('login');
+    $('f').onsubmit = async ev => {
+      ev.preventDefault(); err(''); const em = $('em').value.trim().toLowerCase(); if (!/^\S+@\S+\.\S+$/.test(em)) return err(d('e_email')); const b = $('go'); busy(b, true);
+      try { await E.api('/api/auth/forgot', { email: em, cf: S.cf }); go('reset', { email: em }); } catch (e) { busy(b, false); resetCaptcha(); err(e); }
+    };
+  }
+  function vReset() {
+    setHead(d('t_reset'), d('s_reset'));
+    view.innerHTML = `<div class="center"><span class="mail">${esc(S.email)}</span></div>${otpHTML()}
+      <label class="e-field"><span>${d('newpw')}</span><div class="e-in"><input id="pw" type="password" class="hasEye" autocomplete="new-password" dir="ltr">${eye()}</div><div class="meter"><i></i><i></i><i></i><i></i></div><div class="mlab">${d('pwHint')}</div></label>
+      <div class="e-err" id="err" role="alert"></div><button class="e-btn block" id="go">${d('save')}</button>
+      <div class="center" style="margin-top:12px"><button type="button" class="e-link" id="rs"></button> · <button type="button" class="e-link" id="bk">${d('back')}</button></div>`;
+    bindEyes(view); bindMeter($('pw')); const ob = otpBoxes(() => $('pw').focus()); ob.ins[0].focus();
+    $('bk').onclick = () => go('login');
+    $('rs').onclick = async () => { err(''); try { await E.api('/api/auth/resend', { email: S.email, purpose: 'reset' }); startCountdown(45); } catch (e) { err(e); if (e.code === 'otp_wait' && e.data.wait) startCountdown(e.data.wait); } };
+    $('go').onclick = async () => {
+      err(''); const code = ob.val(), pw = $('pw').value; if (code.length !== 6) return err(d('e_otp')); if (pw.length < 8) return err(d('e_pw_short'));
+      const b = $('go'); busy(b, true);
+      try { const r = await E.api('/api/auth/reset', { email: S.email, code, password: pw }); finish(r); } catch (e) { busy(b, false); err(e); }
+    };
+    startCountdown(45);
+  }
+  function vComplete() {
+    const u = S.user; setHead(d('t_complete'), d('s_complete'));
+    view.innerHTML = `<div class="me">${E.avatar(u, 52)}<div><b>${esc(u.name)}</b><div class="e-hint" dir="ltr">${esc(u.email)}</div></div></div>
+      <form id="f" novalidate><label class="e-field"><span>${d('uni')}</span><div class="e-in"><input id="uni" autocomplete="off" maxlength="20" dir="ltr" placeholder="2021001"></div><div class="e-hint">🔒 ${d('uniHint')}</div></label>
+      <div class="e-err" id="err" role="alert"></div><button class="e-btn block" id="go">${d('go')}</button></form>`;
+    $('f').onsubmit = async ev => {
+      ev.preventDefault(); err(''); const v = $('uni').value.trim(); if (!/^[A-Za-z0-9\-\/]{4,20}$/.test(v)) return err(d('e_uni')); const b = $('go'); busy(b, true);
+      try { const r = await E.api('/api/auth/complete', { uniId: v }); E.setUser(r.user); S.user = r.user; go('welcome'); } catch (e) { busy(b, false); err(e); }
+    };
+  }
+  function vWelcome() {
+    const u = S.user; setHead(d('welcome')(u.name.split(' ')[0]), d('going'));
+    view.innerHTML = `<div class="done"><svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="36"/><path d="M24 41l11 11 21-24"/></svg></div>`;
+    setTimeout(() => { location.href = S.next || 'index.html'; }, 1100);
+  }
+  function vAlready() {
+    const u = S.user; setHead(d('already'), '');
+    view.innerHTML = `<div class="me">${E.avatar(u, 52)}<div><b>${esc(u.name)}</b> ${E.badge(u)}<div class="e-hint">@${esc(u.username)}</div></div></div>
+      <div style="display:grid;gap:10px;margin-top:14px"><a class="e-btn" href="${esc(S.next || 'index.html')}">${d('home')}</a><a class="e-btn ghost" href="me.html">${d('mine')}</a><button class="e-btn ghost" id="out">${d('out')}</button></div>`;
+    $('out').onclick = async () => { try { await E.api('/api/auth/logout'); } catch (_) {} E.clearSession(); go('login'); };
+  }
+  function finish(r) {
+    E.setSession(r.token, r.user); S.user = r.user;
+    if (!r.user.profileDone) return go('complete');
+    go('welcome');
+  }
+
+  /* ----- start ----- */
+  $('seg').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b && b.dataset.m !== S.mode) go(b.dataset.m); });
+  $('lang').textContent = '🌐 ' + (E.L() === 'ar' ? 'English' : 'العربية');
+  $('lang').onclick = () => { try { localStorage.setItem('eru_lang', E.L() === 'ar' ? 'en' : 'ar'); } catch (_) {} applyLang(); go(S.mode, {}); };
+  function applyLang() { const l = E.L(); document.documentElement.lang = l; document.documentElement.dir = l === 'ar' ? 'rtl' : 'ltr'; $('lang').textContent = '🌐 ' + (l === 'ar' ? 'English' : 'العربية'); }
+  (async () => {
+    E.mountBar(); applyLang();
+    S.cfg = await E.config();
+    if (!E.API) { setHead(d('t_login'), ''); view.innerHTML = `<div class="e-err">${d('e_noapi')}</div>`; return; }
+    const h = new URLSearchParams(location.hash.slice(1)); history.replaceState(null, '', location.pathname + location.search);
+    if (h.get('next')) S.next = E.nextParam() || (/^[A-Za-z0-9_\-./?=&%]{0,200}$/.test(h.get('next')) && !h.get('next').startsWith('//') ? h.get('next') : '');
+    if (h.get('code')) {
+      setHead(d('t_login'), d('going')); view.innerHTML = `<div class="e-loader" style="min-height:160px">${E.starSvg('l')}</div>`;
+      try { const r = await E.api('/api/auth/exchange', { code: h.get('code') }); return finish(r); } catch (e) { go('login'); return err(d('e_exchange')); }
+    }
+    const mode = new URLSearchParams(location.search).get('mode');
+    if (E.token() && !h.get('error')) { const u = await E.refreshMe(); if (u) { S.user = u; return u.profileDone ? go('already') : go('complete'); } }
+    go(mode === 'register' ? 'register' : 'login');
+    if (h.get('error')) err(d('e_' + h.get('error')));
+  })();
+})();
+</script>
+</body>
+</html>

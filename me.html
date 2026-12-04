@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="ar" dir="rtl" class="e-html">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1535">
+<meta name="robots" content="noindex">
+<title>حسابي · ERU Hub</title>
+<link rel="icon" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.json">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="eru.css">
+<style>
+.hero{position:relative;text-align:center;padding:26px 18px 20px;overflow:hidden}
+.hero::before{content:"";position:absolute;inset:0 0 auto 0;height:96px;background:conic-gradient(from 210deg at 50% 130%,#c4121f,#3b6df0,#9db9ff,#c4121f);opacity:.9}
+.hero.adm::before{background:conic-gradient(from 210deg at 50% 130%,#c98a0a,#ffd35a,#fff3c4,#c98a0a)}
+.hero::after{content:"★";position:absolute;inset-inline-end:-10px;top:-34px;font-size:140px;color:rgba(255,255,255,.14);transform:rotate(14deg)}
+.hero>*{position:relative;z-index:1}
+.pic{position:relative;display:inline-block;width:124px;height:124px;margin-top:20px;border-radius:50%;padding:4px;background:conic-gradient(from var(--a,0deg),#c4121f,#e23441,#3b6df0,#9db9ff,#c4121f);animation:ring 4s linear infinite;cursor:pointer;border:0}
+.hero.adm .pic{background:conic-gradient(from var(--a,0deg),#ffd35a,#fff3c4,#c98a0a,#ffd35a)}
+@property --a{syntax:"<angle>";initial-value:0deg;inherits:false}
+@keyframes ring{to{--a:360deg}}
+.pic .e-av{--s:116px;width:116px;height:116px;border:4px solid #0b1535;box-shadow:none;font-size:3rem}
+.pic .cam{position:absolute;inset-inline-end:-2px;bottom:2px;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:#fff;color:#0b1535;font-size:1.1rem;box-shadow:0 6px 16px rgba(0,0,0,.5);transition:transform .3s var(--sp)}
+.pic:hover .cam{transform:scale(1.18) rotate(-10deg)}
+.hero h1{font-size:1.45rem;font-weight:800;margin:10px 0 0;line-height:1.3}
+.hero .un{direction:ltr;color:#cbd6f3}
+.hero .em{margin-top:6px;font-size:.88rem;color:#cbd6f3;direction:ltr}
+.sec{margin-top:16px}
+.sec h2{font-size:1.1rem;font-weight:800;margin:0 0 4px;display:flex;align-items:center;gap:8px}
+.sec>p{margin:0 0 6px;color:var(--soft);font-size:.9rem}
+.cnt{font-size:.8rem;color:#9fb0dd;text-align:end;margin-top:3px;direction:ltr}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:560px){.row2{grid-template-columns:1fr}}
+.topic{display:flex;align-items:center;gap:10px;padding:10px 12px;margin-top:8px;border-radius:14px;background:rgba(255,255,255,.06);border:1px solid var(--gb);cursor:pointer}
+.topic input{width:20px;height:20px;accent-color:var(--red2)}
+.topic b{display:block}
+.topic small{color:#9fb0dd}
+.state{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:14px;background:rgba(255,255,255,.07);border:1px solid var(--gb);font-weight:700}
+.state i{width:12px;height:12px;border-radius:50%;background:#7f90c2;flex:none}
+.state.on i{background:var(--ok);box-shadow:0 0 0 5px rgba(61,220,132,.2)}
+.btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.prev{display:grid;place-items:center;margin-top:10px;padding:10px 0}
+.prev .e-idcard{animation:none}
+.prev .e-idcard .e-x{display:none}
+/* ----- cropper ----- */
+.crop{width:min(380px,100%)}
+.stage{position:relative;width:min(300px,76vw);height:min(300px,76vw);margin:12px auto 6px;border-radius:20px;overflow:hidden;background:#05091a;touch-action:none;cursor:grab;user-select:none}
+.stage:active{cursor:grabbing}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%}
+.stage .mask{position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 50% 50%,transparent 0,transparent 69.5%,rgba(5,9,26,.72) 70.5%)}
+.stage .circle{position:absolute;inset:0;pointer-events:none;border-radius:50%;box-shadow:inset 0 0 0 2px rgba(255,255,255,.9)}
+.stage .grid{position:absolute;inset:0;pointer-events:none;border-radius:50%;opacity:0;transition:opacity .25s;background:linear-gradient(90deg,transparent 33%,rgba(255,255,255,.35) 33%,rgba(255,255,255,.35) calc(33% + 1px),transparent calc(33% + 1px),transparent 66%,rgba(255,255,255,.35) 66%,rgba(255,255,255,.35) calc(66% + 1px),transparent calc(66% + 1px)),linear-gradient(0deg,transparent 33%,rgba(255,255,255,.35) 33%,rgba(255,255,255,.35) calc(33% + 1px),transparent calc(33% + 1px),transparent 66%,rgba(255,255,255,.35) 66%,rgba(255,255,255,.35) calc(66% + 1px),transparent calc(66% + 1px))}
+.stage.drag .grid{opacity:1}
+.zoomrow{display:flex;align-items:center;gap:10px;margin:10px 4px 2px}
+.zoomrow input[type=range]{flex:1;accent-color:var(--red2);height:30px}
+.zoomrow span{font-size:1.15rem;opacity:.8}
+.tools{display:flex;justify-content:center;gap:10px;margin:6px 0 4px}
+</style>
+</head>
+<body class="e-page">
+<div class="e-wrap e-narrow">
+  <div class="e-bar bar"><button class="e-lang" id="lang" aria-label="Change language"></button></div>
+  <div id="root"><div class="e-loader"></div></div>
+</div>
+<input type="file" id="file" accept="image/*" hidden>
+<script src="voice-config.js"></script>
+<script src="core.js"></script>
+<script>
+(() => {
+  'use strict';
+  const E = window.ERU, $ = id => document.getElementById(id), esc = E.esc;
+  const D = {
+    ar: { title: 'حسابي', name: 'الاسم', username: 'اسم المستخدم', bio: 'نبذة عنك', bioPh: 'اكتب سطر عن نفسك… (بيظهر لما حد يدوس على صورتك)', uni: 'رقم الجامعة (ID)', uniNote: '🔒 بيظهر للإدارة بس.', save: 'حفظ التغييرات', saved: 'اتحفظ ✅',
+      secProfile: 'بياناتك', secPrev: 'كده بيشوفك الناس 👀', secPrevS: 'ده الكارت اللي بيظهر لما حد يدوس على صورتك.', secNotif: 'الإشعارات 🔔', secNotifS: 'اختار إيه اللي توصلك على الجهاز ده.',
+      nOn: 'مفعّلة على الجهاز ده', nOff: 'مقفولة على الجهاز ده', nDenied: 'مقفولة من إعدادات المتصفح', nIos: 'ثبّت الموقع كتطبيق الأول (الآيفون بيشترط كده)', nNo: 'مش مدعومة هنا', nEnable: 'فعّل الإشعارات', nDisable: 'قفل الإشعارات', nTest: 'جرّب إشعار',
+      tNews: 'الأخبار المهمة', tNewsS: 'إعلانات الإدارة', tDrive: 'ملفات الدرايف', tDriveS: 'لما يتضاف ملف أو فولدر جديد', tReplies: 'الردود', tRepliesS: 'لما حد يرد على رسالتك',
+      secSec: 'الأمان', outAll: 'خروج من كل الأجهزة', del: 'حذف الحساب', delTitle: 'حذف الحساب نهائياً؟', delText: 'هنمسح بياناتك ورسايلك الخاصة، ورسايلك العامة هتفضل باسم «حساب محذوف». ده مش بيترجع.', delPw: 'اكتب كلمة المرور للتأكيد', delType: 'اكتب DELETE للتأكيد', cancel: 'إلغاء', confirm: 'احذف حسابي',
+      admin: 'لوحة الإدارة', cropTitle: 'اضبط صورتك', cropHint: 'اسحب الصورة وكبّر/صغّر عشان تظبط الكادر', rotate: 'لف', reset: 'من الأول', useIt: 'استخدم الصورة', remove: 'شيل الصورة', tooBig: 'الصورة كبيرة، جرّب صورة تانية.', badImg: 'مقدرناش نقرا الصورة دي.',
+      joined: 'انضميت', login: 'سجّل دخولك الأول', e_username: 'اسم المستخدم 3–20 حرف إنجليزي/رقم/_/.', e_username_taken: 'اسم المستخدم ده مستخدم.', e_name: 'اكتب اسمك (حرفين على الأقل).', e_name_reserved: 'الاسم ده محجوز.', e_uni: 'رقم الجامعة غلط.', e_image: 'الصورة مش مقبولة.', e_image_big: 'الصورة كبيرة، جرّب صورة تانية.', e_bad: 'كلمة المرور غلط.', e_confirm: 'اكتب DELETE بالظبط.', e_slow: 'استنى شوية.', e_owner_cannot_delete: 'حساب المالك مينفعش يتحذف.', e_net: 'مشكلة في الاتصال.', e_server: 'حصلت مشكلة، جرّب بعد شوية.' },
+    en: { title: 'My account', name: 'Name', username: 'Username', bio: 'Bio', bioPh: 'Write a line about yourself… (shown when someone taps your photo)', uni: 'University ID', uniNote: '🔒 Only admins can see it.', save: 'Save changes', saved: 'Saved ✅',
+      secProfile: 'Your details', secPrev: 'This is how others see you 👀', secPrevS: 'This is the card shown when someone taps your photo.', secNotif: 'Notifications 🔔', secNotifS: 'Choose what reaches this device.',
+      nOn: 'On for this device', nOff: 'Off for this device', nDenied: 'Blocked in browser settings', nIos: 'Install the site as an app first (required on iPhone)', nNo: 'Not supported here', nEnable: 'Turn on notifications', nDisable: 'Turn off notifications', nTest: 'Send a test',
+      tNews: 'Important news', tNewsS: 'Admin announcements', tDrive: 'Drive files', tDriveS: 'When a new file or folder is added', tReplies: 'Replies', tRepliesS: 'When someone replies to your message',
+      secSec: 'Security', outAll: 'Sign out of all devices', del: 'Delete account', delTitle: 'Delete your account for good?', delText: 'Your data and private messages are erased; public messages stay as “Deleted account”. This cannot be undone.', delPw: 'Type your password to confirm', delType: 'Type DELETE to confirm', cancel: 'Cancel', confirm: 'Delete my account',
+      admin: 'Admin panel', cropTitle: 'Adjust your photo', cropHint: 'Drag the photo and zoom to frame it', rotate: 'Rotate', reset: 'Reset', useIt: 'Use photo', remove: 'Remove photo', tooBig: 'That photo is too big, try another.', badImg: 'We could not read that image.',
+      joined: 'Joined', login: 'Please sign in first', e_username: 'Username: 3–20 letters/digits/_/.', e_username_taken: 'That username is taken.', e_name: 'Enter your name (2+ characters).', e_name_reserved: 'That name is reserved.', e_uni: 'Invalid university ID.', e_image: 'Image not accepted.', e_image_big: 'Image is too big, try another.', e_bad: 'Wrong password.', e_confirm: 'Type DELETE exactly.', e_slow: 'Slow down.', e_owner_cannot_delete: 'The owner account cannot be deleted.', e_net: 'Connection problem.', e_server: 'Something went wrong, try again later.' }
+  };
+  const d = k => D[E.L()][k];
+  const err = e => E.toast(d('e_' + e.code) || d('e_server'), true);
+  let U = null;
+
+  function applyLang() { const l = E.L(); document.documentElement.lang = l; document.documentElement.dir = l === 'ar' ? 'rtl' : 'ltr'; $('lang').textContent = '🌐 ' + (l === 'ar' ? 'English' : 'العربية'); }
+  $('lang').onclick = () => { try { localStorage.setItem('eru_lang', E.L() === 'ar' ? 'en' : 'ar'); } catch (_) {} applyLang(); E.mountBar(); if (U) render(); };
+
+  async function start() {
+    applyLang(); E.mountBar();
+    if (!E.token()) return E.goLogin('me.html');
+    U = await E.refreshMe();
+    if (!U) return E.goLogin('me.html');
+    if (!U.profileDone) { location.href = 'account.html?next=me.html'; return; }
+    render();
+  }
+
+  /* ---------- page ---------- */
+  function render() {
+    const adm = U.role === 'admin' || U.role === 'owner';
+    document.title = d('title') + ' · ERU Hub';
+    $('root').innerHTML = `
+    <section class="e-card hero${adm ? ' adm' : ''}" style="padding-bottom:20px">
+      <button class="pic" id="pic" aria-label="${esc(d('cropTitle'))}">${E.avatar(U, 116)}<span class="cam">📷</span></button>
+      <h1 id="hName">${esc(U.name)}</h1><div class="un">@<span id="hUn">${esc(U.username)}</span></div>
+      <div style="margin-top:6px">${E.badge(U)}</div><div class="em">${esc(U.email)} ✔</div>
+      ${U.avatar ? `<div class="btns" style="justify-content:center"><button class="e-btn ghost sm" id="rmPic">🗑 ${d('remove')}</button></div>` : ''}
+      ${adm ? `<div class="btns" style="justify-content:center"><a class="e-btn sm" href="admin.html">🛡️ ${d('admin')}</a></div>` : ''}
+    </section>
+    <section class="e-card sec"><h2>✏️ ${d('secProfile')}</h2>
+      <form id="pf" novalidate>
+        <div class="row2"><label class="e-field"><span>${d('name')}</span><div class="e-in"><input id="fName" maxlength="40" value="${esc(U.name)}"></div></label>
+        <label class="e-field"><span>${d('username')}</span><div class="e-in"><input id="fUn" maxlength="20" dir="ltr" autocapitalize="off" value="${esc(U.username)}"></div></label></div>
+        <label class="e-field"><span>${d('bio')}</span><div class="e-in"><textarea id="fBio" maxlength="160" rows="3" placeholder="${esc(d('bioPh'))}">${esc(U.bio)}</textarea></div><div class="cnt"><span id="bc">${[...U.bio].length}</span>/160</div></label>
+        <label class="e-field"><span>${d('uni')}</span><div class="e-in"><input id="fUni" maxlength="20" dir="ltr" value="${esc(U.uniId)}"></div><div class="e-hint">${d('uniNote')}</div></label>
+        <div class="btns"><button class="e-btn" id="sv">${d('save')}</button></div>
+      </form></section>
+    <section class="e-card sec"><h2>${d('secPrev')}</h2><p>${d('secPrevS')}</p><div class="prev" id="prev"></div></section>
+    <section class="e-card sec"><h2>${d('secNotif')}</h2><p>${d('secNotifS')}</p><div class="state" id="nst"><i></i><span></span></div><div id="ntopics"></div><div class="btns" id="nbtns"></div></section>
+    <section class="e-card sec"><h2>🔐 ${d('secSec')}</h2><div class="btns"><button class="e-btn ghost" id="outAll">🚪 ${d('outAll')}</button><button class="e-btn danger" id="delAcc">🗑 ${d('del')}</button></div></section>`;
+    $('pic').onclick = () => $('file').click();
+    if ($('rmPic')) $('rmPic').onclick = async () => { try { const r = await E.api('/api/me/avatar/remove'); U = r.user; E.setUser(U); render(); E.toast(d('saved')); } catch (e) { err(e); } };
+    $('fBio').oninput = () => { $('bc').textContent = [...$('fBio').value].length; paintPreview(); };
+    $('fName').oninput = $('fUn').oninput = paintPreview; paintPreview();
+    $('pf').onsubmit = async ev => {
+      ev.preventDefault(); const b = $('sv'); b.disabled = true; b.classList.add('load');
+      try { const r = await E.api('/api/me/update', { name: $('fName').value.trim(), username: $('fUn').value.trim().toLowerCase(), bio: $('fBio').value, uniId: $('fUni').value.trim() }); U = r.user; E.setUser(U); render(); E.toast(d('saved')); }
+      catch (e) { b.disabled = false; b.classList.remove('load'); err(e); }
+    };
+    $('outAll').onclick = async () => { try { await E.api('/api/auth/logout-all'); } catch (_) {} E.clearSession(); location.href = 'index.html'; };
+    $('delAcc').onclick = openDelete;
+    paintNotif();
+  }
+  function paintPreview() {
+    const u = { ...U, name: $('fName').value.trim() || U.name, username: $('fUn').value.trim() || U.username, bio: $('fBio').value.trim(), posts: null };
+    $('prev').innerHTML = E.idCardHTML(u);
+  }
+  document.addEventListener('click', e => { const a = e.target.closest('#prev [data-photo]'); if (a && a.dataset.photo) E.photoViewer(a.dataset.photo); });
+
+  /* ---------- notifications ---------- */
+  async function paintNotif() {
+    const st = await E.push.state(), box = $('nst'), tp = $('ntopics'), bt = $('nbtns');
+    const label = { on: 'nOn', granted: 'nOff', default: 'nOff', denied: 'nDenied', 'needs-install': 'nIos', unsupported: 'nNo', off: 'nNo' }[st];
+    box.classList.toggle('on', st === 'on'); box.querySelector('span').textContent = d(label); tp.innerHTML = ''; bt.innerHTML = '';
+    if (st === 'default' || st === 'granted') { bt.innerHTML = `<button class="e-btn" id="nOn">🔔 ${d('nEnable')}</button>`; $('nOn').onclick = async ev => { ev.target.classList.add('load'); try { await E.push.enable(); } catch (e) { err(e); } paintNotif(); }; }
+    if (st === 'on') {
+      const ep = await E.push.endpoint(); let topics = ['news', 'drive', 'replies'];
+      try { const r = await E.api('/api/push/topics', { endpoint: ep }); topics = r.topics; } catch (_) {}
+      const T = [['news', 'tNews', 'tNewsS', '📢'], ['drive', 'tDrive', 'tDriveS', '📁'], ['replies', 'tReplies', 'tRepliesS', '💬']];
+      tp.innerHTML = T.map(([k, a, b, i]) => `<label class="topic"><input type="checkbox" data-t="${k}" ${topics.includes(k) ? 'checked' : ''}><span style="font-size:1.4rem">${i}</span><span><b>${d(a)}</b><small>${d(b)}</small></span></label>`).join('');
+      tp.onchange = async () => { const sel = [...tp.querySelectorAll('input:checked')].map(i => i.dataset.t); try { await E.api('/api/push/topics', { endpoint: ep, topics: sel }); E.toast(d('saved')); } catch (e) { err(e); } };
+      bt.innerHTML = `<button class="e-btn ghost" id="nTest">🔔 ${d('nTest')}</button><button class="e-btn danger" id="nOff">${d('nDisable')}</button>`;
+      $('nTest').onclick = async () => { try { await E.api('/api/push/test'); } catch (e) { err(e); } };
+      $('nOff').onclick = async () => { await E.push.disable(); paintNotif(); };
+    }
+  }
+
+  /* ---------- delete account ---------- */
+  function openDelete() {
+    const ov = document.createElement('div'); ov.className = 'e-ov';
+    ov.innerHTML = `<div class="e-modal"><button class="e-x" aria-label="x">✕</button><h3>⚠️ ${d('delTitle')}</h3><p style="color:var(--soft)">${d('delText')}</p>
+      <label class="e-field"><span>${U.hasPassword ? d('delPw') : d('delType')}</span><div class="e-in"><input id="dpw" ${U.hasPassword ? 'type="password"' : ''} dir="ltr" autocomplete="off"></div></label>
+      <div class="btns"><button class="e-btn danger" id="dgo">${d('confirm')}</button><button class="e-btn ghost" id="dno">${d('cancel')}</button></div></div>`;
+    document.body.appendChild(ov); const kill = () => ov.remove();
+    ov.querySelector('.e-x').onclick = ov.querySelector('#dno').onclick = kill; ov.onclick = e => { if (e.target === ov) kill(); };
+    ov.querySelector('#dgo').onclick = async () => { try { await E.api('/api/me/delete', U.hasPassword ? { password: ov.querySelector('#dpw').value } : { confirm: ov.querySelector('#dpw').value }); E.clearSession(); location.href = 'index.html'; } catch (e) { err(e); } };
+  }
+
+  /* ---------- photo cropper (Instagram / Facebook style) ---------- */
+  $('file').onchange = ev => { const f = ev.target.files[0]; ev.target.value = ''; if (!f) return; if (!/^image\//.test(f.type)) return E.toast(d('badImg'), true); if (f.size > 25 * 1024 * 1024) return E.toast(d('tooBig'), true); openCropper(f); };
+  function openCropper(file) {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onerror = () => { URL.revokeObjectURL(url); E.toast(d('badImg'), true); };
+    img.onload = () => {
+      const ov = document.createElement('div'); ov.className = 'e-ov';
+      ov.innerHTML = `<div class="e-modal crop"><button class="e-x" aria-label="x">✕</button><h3>📷 ${d('cropTitle')}</h3><div class="e-hint" style="margin:0">${d('cropHint')}</div>
+        <div class="stage" id="stage"><canvas id="cv"></canvas><div class="mask"></div><div class="grid"></div><div class="circle"></div></div>
+        <div class="zoomrow"><span>🔍</span><input type="range" id="zm" min="0" max="100" value="0" aria-label="zoom"><span style="font-size:1.5rem">🔍</span></div>
+        <div class="tools"><button class="e-btn ghost sm" id="rot">↻ ${d('rotate')}</button><button class="e-btn ghost sm" id="rst">⟲ ${d('reset')}</button></div>
+        <div class="btns" style="justify-content:center"><button class="e-btn" id="ok">✔ ${d('useIt')}</button><button class="e-btn ghost" id="no">${d('cancel')}</button></div></div>`;
+      document.body.appendChild(ov);
+      const stage = ov.querySelector('#stage'), cv = ov.querySelector('#cv'), ctx = cv.getContext('2d'), zm = ov.querySelector('#zm');
+      let S = stage.clientWidth, dpr = Math.min(2, window.devicePixelRatio || 1);
+      cv.width = cv.height = Math.round(S * dpr);
+      const st = { rot: 0, scale: 1, tx: 0, ty: 0 };
+      const dims = () => (st.rot % 2 ? [img.naturalHeight, img.naturalWidth] : [img.naturalWidth, img.naturalHeight]);
+      const minScale = () => { const [w, h] = dims(); return Math.max(S / w, S / h); };
+      const maxScale = () => minScale() * 5;
+      const clamp = () => { const [w, h] = dims(), sw = w * st.scale, sh = h * st.scale, mx = Math.max(0, (sw - S) / 2), my = Math.max(0, (sh - S) / 2); st.tx = Math.min(mx, Math.max(-mx, st.tx)); st.ty = Math.min(my, Math.max(-my, st.ty)); };
+      function draw(c, size) { const k = size / S; c.save(); c.fillStyle = '#05091a'; c.fillRect(0, 0, size, size); c.translate(size / 2 + st.tx * k, size / 2 + st.ty * k); c.rotate(st.rot * Math.PI / 2); c.scale(st.scale * k, st.scale * k); c.imageSmoothingQuality = 'high'; c.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2); c.restore(); }
+      const paint = () => { clamp(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); draw(ctx, cv.width); zm.value = Math.round((st.scale - minScale()) / (maxScale() - minScale()) * 100); };
+      const setScale = (s, cx = 0, cy = 0) => { const old = st.scale; st.scale = Math.min(maxScale(), Math.max(minScale(), s)); const r = st.scale / old; st.tx = cx - (cx - st.tx) * r; st.ty = cy - (cy - st.ty) * r; paint(); };
+      const reset = () => { st.rot = 0; st.tx = st.ty = 0; st.scale = minScale(); paint(); };
+      reset();
+      zm.oninput = () => setScale(minScale() + (maxScale() - minScale()) * zm.value / 100);
+      ov.querySelector('#rot').onclick = () => { st.rot = (st.rot + 1) % 4; st.scale = Math.max(st.scale, minScale()); paint(); };
+      ov.querySelector('#rst').onclick = reset;
+      stage.addEventListener('wheel', e => { e.preventDefault(); const r = stage.getBoundingClientRect(); setScale(st.scale * (e.deltaY < 0 ? 1.08 : 1 / 1.08), e.clientX - r.left - S / 2, e.clientY - r.top - S / 2); }, { passive: false });
+      const ptr = new Map(); let pinch = 0;
+      stage.addEventListener('pointerdown', e => { stage.setPointerCapture(e.pointerId); ptr.set(e.pointerId, { x: e.clientX, y: e.clientY }); stage.classList.add('drag'); if (ptr.size === 2) { const [a, b] = [...ptr.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); } });
+      stage.addEventListener('pointermove', e => {
+        if (!ptr.has(e.pointerId)) return; const p = ptr.get(e.pointerId), dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+        if (ptr.size === 2) { const [a, b] = [...ptr.values()], dist = Math.hypot(a.x - b.x, a.y - b.y); if (pinch) setScale(st.scale * dist / pinch); pinch = dist; }
+        else { st.tx += dx; st.ty += dy; paint(); }
+      });
+      const up = e => { ptr.delete(e.pointerId); pinch = 0; if (!ptr.size) stage.classList.remove('drag'); };
+      stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+      const kill = () => { ov.remove(); URL.revokeObjectURL(url); };
+      ov.querySelector('.e-x').onclick = ov.querySelector('#no').onclick = kill; ov.addEventListener('keydown', e => { if (e.key === 'Escape') kill(); });
+      ov.querySelector('#ok').onclick = async ev => {
+        const b = ev.target; b.disabled = true; b.classList.add('load');
+        try {
+          let size = 320, q = 0.9, data;
+          for (let i = 0; i < 8; i++) { const out = document.createElement('canvas'); out.width = out.height = size; draw(out.getContext('2d'), size); data = out.toDataURL('image/jpeg', q); if (data.length * 0.75 <= 84 * 1024) break; if (q > 0.62) q -= 0.08; else size = Math.round(size * 0.85); }
+          const r = await E.api('/api/me/avatar', { data }); U = r.user; E.setUser(U); kill(); render(); E.toast(d('saved'));
+        } catch (e) { b.disabled = false; b.classList.remove('load'); err(e); }
+      };
+    };
+    img.src = url;
+  }
+  start();
+})();
+</script>
+</body>
+</html>
