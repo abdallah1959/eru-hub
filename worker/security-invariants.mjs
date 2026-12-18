@@ -374,5 +374,21 @@ check('Expired DM cleanup removes associated message notifications atomically', 
   assert.match(reports, /snapshot_json TEXT NOT NULL/);
 });
 
+
+check('DM lifecycle removes obsolete alerts when requests end, users block, or accounts are deleted', () => {
+  const respond = section(worker, 'async function dmRespond(c)', 'async function dmConversations(c)');
+  assert.ok(respond.includes("kind='dm_request'"));
+  assert.ok(respond.includes("json_extract(payload_json,'$.conversationId')"));
+  const block = section(worker, 'async function dmBlock(c)', 'async function dmReport(c)');
+  assert.ok(block.includes("kind IN ('dm_request','dm_accepted','dm_rejected','dm_message')"));
+  assert.ok(block.includes("DELETE FROM notifications"));
+  const selfDelete = section(worker, 'async function meDelete(c)', 'async function userCard(c)');
+  const ownerDelete = section(worker, 'async function adminDeleteUser(c)', 'async function adminAdmins(c)');
+  assert.ok(selfDelete.includes('surviving participants'));
+  assert.ok(ownerDelete.includes('surviving participants'));
+  assert.ok(selfDelete.includes("json_extract(payload_json,'$.conversationId')"));
+  assert.ok(ownerDelete.includes("json_extract(payload_json,'$.conversationId')"));
+});
+
 console.log(`Security invariant checks passed: ${checks.length}`);
 for (const name of checks) console.log(`- ${name}`);
