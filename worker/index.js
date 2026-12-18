@@ -3005,7 +3005,9 @@ async function dmRespond(c) {
 }
 async function dmConversations(c) {
   const me=await authUser(c),t=Date.now();
-  const rows=await c.env.DB.prepare("SELECT dc.id,dc.status,dc.created_at,dc.accepted_at,dc.last_message_at,mine.state AS my_state,other.id AS other_id,other.username AS other_username,other.name AS other_name,other.avatar_ver AS av,other.avatar_ext AS ae,(SELECT COUNT(*) FROM dm_messages m WHERE m.conversation_id=dc.id AND m.sender_id<>? AND m.read_at IS NULL AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>?)) AS unread FROM dm_conversations dc JOIN dm_members mine ON mine.conversation_id=dc.id AND mine.user_id=? JOIN dm_members om ON om.conversation_id=dc.id AND om.user_id<>mine.user_id JOIN users other ON other.id=om.user_id WHERE dc.status IN ('request','accepted') AND mine.state IN ('accepted','pending') ORDER BY COALESCE(dc.last_message_at,dc.created_at) DESC LIMIT 100")
+  const rows=await c.env.DB.prepare("SELECT dc.id,dc.status,dc.created_at,dc.accepted_at,dc.last_message_at,mine.state AS my_state,other.id AS other_id,other.username AS other_username,other.name AS other_name,other.avatar_ver AS av,other.avatar_ext AS ae,(SELECT COUNT(*) FROM dm_messages m WHERE m.conversation_id=dc.id AND m.sender_id<>? AND m.read_at IS NULL AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>?)) AS unread FROM dm_conversations dc JOIN dm_members mine ON mine.conversation_id=dc.id AND mine.user_id=? JOIN dm_members om ON om.conversation_id=dc.id AND om.user_id<>mine.user_id JOIN users other ON other.id=om.user_id WHERE dc.status IN ('request','accepted') AND mine.state IN ('accepted','pending')
+      AND NOT EXISTS (SELECT 1 FROM user_blocks ub WHERE (ub.blocker_user_id=mine.user_id AND ub.blocked_user_id=om.user_id) OR (ub.blocker_user_id=om.user_id AND ub.blocked_user_id=mine.user_id))
+    ORDER BY COALESCE(dc.last_message_at,dc.created_at) DESC LIMIT 100")
     .bind(me.id,t,me.id).all();
   return c.send({ok:true,conversations:(rows.results||[]).map(r=>({id:r.id,status:r.status,myState:r.my_state,createdAt:r.created_at,acceptedAt:r.accepted_at,lastMessageAt:r.last_message_at,unread:r.unread,other:{id:r.other_id,username:r.other_username,name:r.other_name,avatar:r.av>0?'/api/avatar?u='+r.other_id+'&v='+r.av:r.ae||null}}))});
 }
@@ -3052,7 +3054,11 @@ async function dmMessages(c) {
     FROM dm_messages m
     WHERE m.conversation_id=? AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>?) AND (?=0 OR m.id<?)
       AND EXISTS (SELECT 1 FROM dm_conversations dc JOIN dm_members dm ON dm.conversation_id=dc.id
-        WHERE dc.id=m.conversation_id AND dc.status='accepted' AND dm.user_id=? AND dm.state='accepted')
+        WHERE dc.id=m.conversation_id AND dc.status='accepted' AND dm.user_id=? AND dm.state='accepted'
+          AND NOT EXISTS (SELECT 1 FROM dm_members other JOIN user_blocks ub
+            ON (ub.blocker_user_id=dm.user_id AND ub.blocked_user_id=other.user_id)
+            OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=dm.user_id)
+            WHERE other.conversation_id=dc.id AND other.user_id<>dm.user_id))
     ORDER BY m.id DESC LIMIT 50`).bind(me.id,id,t,before,before,me.id).all();
   return c.send({ok:true,conversationId:id,messages:(rows.results||[]).reverse().map(m=>({id:m.id,senderId:m.sender_id,body:m.body,createdAt:m.created_at,deliveredAt:m.delivered_at,readAt:m.read_at,reactionCount:m.reaction_count,myReaction:m.my_reaction||null}))});
 }
