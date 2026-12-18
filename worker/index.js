@@ -899,7 +899,7 @@ const OAUTH = {
   google: { auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', scope: 'openid email profile', id: 'GOOGLE_CLIENT_ID', secret: 'GOOGLE_CLIENT_SECRET' },
   github: { auth: 'https://github.com/login/oauth/authorize', token: 'https://github.com/login/oauth/access_token', scope: 'read:user user:email', id: 'GITHUB_CLIENT_ID', secret: 'GITHUB_CLIENT_SECRET' }
 };
-const safeNext = n => (typeof n === 'string' && /^[A-Za-z0-9_\\-./?=&%]{0,200}$/.test(n) && !n.startsWith('//') && !n.includes('..')) ? n : '';
+const safeNext = n => (typeof n === 'string' && /^[A-Za-z0-9_\-./?=&%]{0,200}$/.test(n) && !n.startsWith('//') && !n.includes('..')) ? n : '';
 const oauthCookieName = provider => 'eru_oauth_state_' + provider;
 const oauthCookieValue = (c, provider) => {
   const name = oauthCookieName(provider) + '=';
