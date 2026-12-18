@@ -2844,9 +2844,9 @@ async function dmAdminReports(c) {
 async function dmAdminReviewReport(c) {
   const me=await requireAdmin(c),b=await bodyOf(c),id=toInt(b.reportId),status=String(b.status||'');
   if(!id||!['reviewing','resolved','dismissed'].includes(status)) throw new HttpError(400,'report_status');
-  // Reports may move pending -> reviewing/resolved/dismissed or reviewing -> resolved/dismissed.
-  // Terminal decisions cannot be reopened or overwritten by a later reviewer.
-  const allowedFrom=status==='reviewing' ? "status='pending'" : "status IN ('pending','reviewing')";
+  // dm_reports uses 'open' as its schema default; reports may move open -> reviewing/resolved/dismissed
+  // or reviewing -> resolved/dismissed. Terminal decisions cannot be reopened or overwritten.
+  const allowedFrom=status==='reviewing' ? "status='open'" : "status IN ('open','reviewing')";
   const r=await c.env.DB.prepare("UPDATE dm_reports SET status=?,reviewed_at=?,reviewed_by=? WHERE id=? AND "+allowedFrom)
     .bind(status,Date.now(),me.id,id).run();
   if(!r.meta||!r.meta.changes) {
