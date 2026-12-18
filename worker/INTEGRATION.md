@@ -586,3 +586,15 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - CI run `50372448785` passed Worker ES-module parsing, shared browser JS parsing, and all 29 structural security invariants, including the new stale-response, guarded-401, token-authority and cross-tab reload checks.
 - This change is frontend-only (`core.js` plus regression tests). It remains on the feature branch; no static frontend publication or Worker deployment was performed.
 - Remaining validation: authenticated two-account browser E2E with deliberately delayed API responses, plus cross-tab logout/login and role-change scenarios. Structural CI does not substitute for those browser tests.
+
+
+## Moderation API identity masking — 2026-12-18
+
+- Found that the shared moderation serializer `adminRow` returned full author email and university ID to every Admin role, even though the account-management endpoints already masked those fields for regular Admins.
+- Updated `adminList` and `adminThread` to pass the authenticated actor's Owner status into the serializer. Owner retains full identity visibility; regular Admin receives `maskEmail(...)` and a university ID suffix only (last two digits).
+- The server response is now masked at source; this is not dependent on frontend hiding.
+- Added a regression invariant covering both moderation endpoints and both identity fields.
+- CI run `50372788002` passed Worker ES-module parsing, shared browser JS parsing, and all 30 security invariants.
+- Deployed to isolated staging Worker `eru-student-hub-api-staging-qa`: deployment `d338070a-1736-468e-9c9d-f86dfd61f044`, version `1a43972d-74cc-496d-87d7-d93ff991e119`, 100% traffic. Verified D1 binding still points to staging database `eru-voice-staging-qa` and the expected secret/plain-text binding names remain present.
+- No schema migration, static frontend publish, production deployment, or PR merge.
+- Remaining validation: authenticated Owner-vs-Admin HTTP test accounts are not configured in staging, so the actual response payload comparison remains unverified at runtime. CI verifies the serializer and route wiring structurally.
