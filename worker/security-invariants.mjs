@@ -664,6 +664,14 @@ check('Owner admin promotion and invite lifecycle are audited in the same D1 bat
   assert.ok(remove.includes('WHERE changes()=1'));
   assert.ok(remove.includes("throw new HttpError(500,'audit_failed')"));
 });
+check('Moderation-triggered account bans persist their audit entry with the ban transition', () => {
+  const act = section(worker, 'async function adminAct(c)', 'async function adminReply(c)');
+  const ban = act.slice(act.indexOf("case 'ban':"), act.indexOf('default:'));
+  assert.ok(ban.includes("UPDATE users SET banned=1"));
+  assert.ok(ban.includes("'user.ban'"));
+  assert.ok(ban.includes('WHERE changes()=1'));
+  assert.ok(ban.includes('results[1]?.meta.changes!==1'));
+});
 check('Account deletion and audit insertion are part of the same guarded D1 batch', () => {
   const del = section(worker, 'async function adminDeleteUser(c)', 'async function adminAdmins(c)');
   assert.ok(del.includes("DELETE FROM users WHERE id=? AND role<>'owner'"));
