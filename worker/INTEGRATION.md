@@ -280,3 +280,10 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Review updates are conditional on the report still being pending or reviewing. Once a report is resolved or dismissed, later requests cannot overwrite or reopen that decision; a stale/concurrent reviewer receives a conflict response.
 - This is a source-level privacy and state-transition fix. Runtime tests for participant-only report creation, no-message snapshots, bounded message snapshots, admin authorization, audit events, and competing review requests remain pending because the staging Worker still exposes only read-only health/schema endpoints.
 - No production deployment, migration, data change, or PR merge was performed.
+
+
+## Fail-closed audit for private report access (2026-12-18)
+
+- The general audit helper remains best-effort for ordinary actions, but viewing a DM report detail now uses a strict audit insert. If the audit row cannot be persisted, the endpoint fails rather than returning the private reported-message snapshot without an access record.
+- The report-state guard now allows `pending -> reviewing` only once; terminal decisions may be made from pending or reviewing. A repeated/concurrent attempt to enter reviewing no longer counts as a successful state transition.
+- Source-level change only. Verify audit-table failure behavior, authorized/unauthorized detail access, and concurrent status transitions against a full staging Worker before release.
