@@ -417,7 +417,9 @@ async function sendOtp(c, email, purpose, name) {
     ? { subject: 'تأكيد البريد الإلكتروني — ERU Hub', title: 'أكّد بريدك الإلكتروني', body: `أهلاً ${name || ''}، اكتب الرمز ده في الموقع عشان نأكد إن البريد بتاعك.` }
     : purpose === 'new_device'
       ? { subject: 'تسجيل دخول من جهاز جديد — ERU Hub', title: 'تأكيد جهاز جديد', body: `أهلاً ${name || ''}، فيه محاولة تسجيل دخول لحسابك من متصفح أو جهاز جديد. استخدم الرمز داخل ERU Hub لو إنت صاحب المحاولة.` }
-      : { subject: 'استعادة كلمة المرور — ERU Hub', title: 'استعادة كلمة المرور', body: 'اكتب الرمز ده في الموقع عشان تختار كلمة مرور جديدة.' };
+      : purpose === 'appeal'
+        ? { subject: 'طلب مراجعة إيقاف الحساب — ERU Hub', title: 'تأكيد طلب المراجعة', body: 'استخدم الرمز ده لتأكيد ملكيتك للبريد وإرسال طلب مراجعة إيقاف الحساب.' }
+        : { subject: 'استعادة كلمة المرور — ERU Hub', title: 'استعادة كلمة المرور', body: 'اكتب الرمز ده في الموقع عشان تختار كلمة مرور جديدة.' };
   try {
     await sendMail(c, email, copy.subject, mailHtml(copy.title, copy.body, code, 'الرمز صالح 10 دقايق. لا تشاركه مع أي شخص، حتى لو ادّعى إنه من إدارة ERU Hub.'), `${code}\\nالرمز صالح 10 دقايق.`);
   } catch (e) {
@@ -1898,6 +1900,59 @@ async function adminExamsSave(c) {
 const DM_TTL = 86400000;
 const DM_REACTIONS = new Set(['👍','❤️','😂','😮','😢','🙏']);
 
+async function appealRequest(c) {
+  const b=await bodyOf(c),email=oneLine(b.email).toLowerCase();
+  if(!isEmail(email)) throw new HttpError(400,'email');
+  const key=await hmacHex(c.env.HASH_SALT||'eru-appeal-rate',email);
+  await rate(c,'appeal-ip:'+clientIp(c),5,3600000,'slow');
+  await rate(c,'appeal-email:'+key,3,3600000,'slow');
+  const u=await byEmail(c,email);
+  if(u&&u.banned) {
+    try { await sendOtp(c,email,'appeal',u.name); }
+    catch(e) {
+      if(e instanceof HttpError && ['otp_wait','otp_slow'].includes(e.code)) throw e;
+      if(e instanceof HttpError && ['mail','mail_unconfigured'].includes(e.code)) throw e;
+      console.error('appeal otp',String(e&&e.message||e));
+    }
+  }
+  return c.send({ok:true});
+}
+async function appealSubmit(c) {
+  const b=await bodyOf(c),email=oneLine(b.email).toLowerCase(),reason=clean(b.reason||'');
+  if(!isEmail(email)||!/^[0-9]{6}$/.test(String(b.code||''))||reason.length<20||reason.length>1000)
+    throw new HttpError(400,'appeal_data');
+  await rate(c,'appeal-submit-ip:'+clientIp(c),5,3600000,'slow');
+  await checkOtp(c,email,'appeal',b.code);
+  const u=await byEmail(c,email);
+  if(!u||!u.banned) return c.send({ok:true});
+  const t=Date.now();
+  const pending=await c.env.DB.prepare("SELECT id FROM ban_appeals WHERE user_id=? AND status='pending' ORDER BY id DESC LIMIT 1").bind(u.id).first();
+  if(pending) {
+    await c.env.DB.prepare("UPDATE ban_appeals SET reason=?,email=?,updated_at=? WHERE id=? AND status='pending'").bind(reason,email,t,pending.id).run();
+  } else {
+    await c.env.DB.prepare("INSERT INTO ban_appeals (user_id,email,reason,status,created_at,updated_at) VALUES (?,?,?,'pending',?,?)").bind(u.id,email,reason,t,t).run();
+  }
+  return c.send({ok:true});
+}
+async function adminAppeals(c) {
+  await requireAdmin(c);
+  const b=await bodyOf(c),limit=Math.max(1,Math.min(toInt(b.limit)||50,100)),before=toInt(b.before);
+  const r=await c.env.DB.prepare("SELECT id,user_id,email,reason,status,admin_note,created_at,updated_at,reviewed_by,reviewed_at FROM ban_appeals WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT ?").bind(before,before,limit).all();
+  return c.send({ok:true,appeals:r.results||[]});
+}
+async function adminAppealReview(c) {
+  const me=await requireAdmin(c),b=await bodyOf(c),id=toInt(b.appealId),status=String(b.status||''),note=clean(b.adminNote||'');
+  if(!id||!['approved','rejected'].includes(status)||note.length>500) throw new HttpError(400,'appeal_review');
+  const row=await c.env.DB.prepare("SELECT id,user_id FROM ban_appeals WHERE id=?").bind(id).first();
+  if(!row) throw new HttpError(404,'appeal_not_found');
+  const t=Date.now();
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE ban_appeals SET status=?,admin_note=?,updated_at=?,reviewed_by=?,reviewed_at=? WHERE id=?").bind(status,note,t,me.id,t,id),
+    ...(status==='approved'&&row.user_id?[c.env.DB.prepare("UPDATE users SET banned=0 WHERE id=?").bind(row.user_id)]:[])
+  ]);
+  await audit(c,me,'ban.appeal.'+status,String(id),{userId:row.user_id});
+  return c.send({ok:true,status});
+}
 async function notificationsList(c) {
   const me=await authUser(c),b=await bodyOf(c),limit=Math.max(1,Math.min(toInt(b.limit)||40,60)),before=toInt(b.before);
   const r=await c.env.DB.prepare("SELECT id,kind,title,body,url,created_at,read_at FROM notifications WHERE user_id=? AND (?=0 OR id<?) ORDER BY id DESC LIMIT ?")
@@ -2144,6 +2199,8 @@ const ROUTES = {
   'POST /api/auth/device-verify': authDeviceVerify, 'POST /api/auth/device-resend': authDeviceResend,
   'POST /api/auth/devices': authDevices, 'POST /api/auth/device-revoke': authDeviceRevoke,
   'POST /api/auth/logout': authLogout, 'POST /api/auth/logout-all': authLogoutAll, 'POST /api/auth/exchange': authExchange, 'POST /api/auth/complete': authComplete,
+  'POST /api/appeals/request': appealRequest, 'POST /api/appeals/submit': appealSubmit,
+  'POST /api/admin/appeals': adminAppeals, 'POST /api/admin/appeals/review': adminAppealReview,
   'POST /api/notifications': notificationsList, 'POST /api/notifications/read': notificationsRead,
   'POST /api/me': meGet, 'GET /api/me/privacy': dmPrivacyGet, 'POST /api/me/privacy': dmPrivacy,
   'POST /api/dm/request': dmRequest, 'POST /api/dm/respond': dmRespond,
