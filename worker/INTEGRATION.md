@@ -69,3 +69,14 @@ The current branch now includes a first private-messaging backend and UI:
 8. Test Arabic/English UI, narrow screens, and session expiry.
 
 No production D1 migration or Worker deployment has been performed. The code has compile-only validation at this stage.
+
+
+### Persistent notification history
+
+- Added `POST /api/notifications` for the authenticated user's own notification history and `POST /api/notifications/read` to mark one item or all items as read.
+- The header bell combines public announcements with personal notification history. DM notifications use generic copy and do not include message previews or message bodies.
+- Notification listing never returns internal payload JSON; read updates are scoped by the authenticated user ID.
+
+### Profile visibility enforcement
+
+Private profiles are hidden by the user-card endpoint and their public wall posts/quoted author labels no longer reveal the account name to other students. The account owner and administrators retain visibility. Public posts themselves remain public; only the author identity is masked when profile visibility is private.
