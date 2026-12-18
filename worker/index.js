@@ -2320,29 +2320,40 @@ async function adminReply(c) {
   let quoteId = null; const qid = toInt(b.quote);
   if (qid) { const qm = await DB.prepare('SELECT id FROM messages WHERE id=? AND parent_id=?').bind(qid, par.id).first(); if (qm) quoteId = qm.id; }
   const live = par.status === 'approved' && par.visibility === 'public', t = Date.now();
-  const ins = await DB.prepare(
-    `INSERT INTO messages (parent_id,quote_id,tag,body,nick,avatar,hue,device_hash,ip_hash,is_admin,visibility,status,created_at,pub_at,user_id,anon)
-     VALUES (?,?,?,?,?,?,?,?,?,1,?,'approved',?,?,?,0)`
-  ).bind(par.id, quoteId, par.tag, body, me.name, '🛡️', 45, 'u' + me.id, 'admin', par.visibility, t, t, me.id).run();
-  if (live) await DB.prepare('UPDATE messages SET reply_count=reply_count+1, score=score+2 WHERE id=?').bind(par.id).run();
+  const statements=[
+    DB.prepare(`INSERT INTO messages (parent_id,quote_id,tag,body,nick,avatar,hue,device_hash,ip_hash,is_admin,visibility,status,created_at,pub_at,user_id,anon)
+     SELECT ?,?,?,?,?,?,?,?,?,1,?,'approved',?,?,?,0
+     WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)`)
+      .bind(par.id,quoteId,par.tag,body,me.name,'🛡️',45,'u'+me.id,'admin',par.visibility,t,t,me.id,me.id),
+    DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'msg.reply',CAST(last_insert_rowid() AS TEXT),NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(me.id,Date.now(),me.id)
+  ];
+  if(live) statements.push(DB.prepare("UPDATE messages SET reply_count=reply_count+1,score=score+2 WHERE id=? AND changes()=1 AND status='approved' AND visibility='public'").bind(par.id));
+  const results=await DB.batch(statements);
+  if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(403,'forbidden');
+  if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+  const replyId=results[0].meta.last_row_id;
   if (par.user_id) await notifyUser(c, par.user_id, `🛡️ رد من ${me.name}`, body.slice(0, 90), siteUrl(c.env) + '#vw', 'replies');
-  await audit(c, me, 'msg.reply', par.id);
-  return c.send({ ok: true, id: ins.meta.last_row_id });
+  return c.send({ ok: true, id: replyId });
 }
 async function adminPost(c) {
   const me = await requireAdmin(c);
-  const b = await bodyOf(c);
+  const b = await bodyOf(c), DB=c.env.DB;
   const body = clean(b.body);
   if (body.length < 2 || body.length > LIM.body) throw new HttpError(400, 'short');
   const tag = TAGS.includes(b.tag) ? b.tag : 'opinion', t = Date.now();
-  const ins = await c.env.DB.prepare(
-    `INSERT INTO messages (tag,body,nick,avatar,hue,device_hash,ip_hash,is_admin,visibility,status,pinned,created_at,pub_at,user_id,anon)
-     VALUES (?,?,?,?,?,?,?,1,'public','approved',?,?,?,?,0)`
-  ).bind(tag, body, me.name, '🛡️', 45, 'u' + me.id, 'admin', b.pin ? 1 : 0, t, t, me.id).run();
-  await audit(c, me, 'msg.post', ins.meta.last_row_id);
-  return c.send({ ok: true, id: ins.meta.last_row_id });
+  const results=await DB.batch([
+    DB.prepare(`INSERT INTO messages (tag,body,nick,avatar,hue,device_hash,ip_hash,is_admin,visibility,status,pinned,created_at,pub_at,user_id,anon)
+     SELECT ?,?,?,?,?,?,?,1,'public','approved',?,?,?,?,0
+     WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)`)
+      .bind(tag,body,me.name,'🛡️',45,'u'+me.id,'admin',b.pin?1:0,t,t,me.id,me.id),
+    DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'msg.post',CAST(last_insert_rowid() AS TEXT),NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(me.id,Date.now(),me.id)
+  ]);
+  if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(403,'forbidden');
+  if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+  return c.send({ ok: true, id: results[0].meta.last_row_id });
 }
-
 /* ---------- people ---------- */
 function userRow(u, extra) {
   return { id: u.id, name: u.name, username: u.username, email: u.email, uniId: u.uni_id || '', role: u.role, banned: !!u.banned, verified: !!u.email_verified,
