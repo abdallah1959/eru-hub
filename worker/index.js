@@ -1820,15 +1820,18 @@ async function adminAct(c) {
     case 'delete': await deleteMessage(c, m); break;
     case 'ban': {
       if (!m.user_id) throw new HttpError(400, 'bad');
-      const t = await DB.prepare('SELECT role FROM users WHERE id=?').bind(m.user_id).first();
-      if (t && isAdminRole(t.role)) throw new HttpError(403, 'forbidden');
+      const target = await DB.prepare('SELECT * FROM users WHERE id=?').bind(m.user_id).first();
+      if (!target) throw new HttpError(404, 'notfound');
+      if (isAdminRole(target.role)) throw new HttpError(403, 'forbidden');
+      const identityStatements=await identityBanSetStatements(c,target,me);
       const revokedAt=Date.now();
       await DB.batch([
         DB.prepare('UPDATE users SET banned=1 WHERE id=?').bind(m.user_id),
         DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(m.user_id),
         DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(revokedAt,m.user_id),
         DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL').bind(revokedAt,m.user_id),
-        DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(m.user_id)
+        DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(m.user_id),
+        ...identityStatements
       ]);
       if (m.status !== 'hidden') await setStatus(c, m, 'hidden');
       break;
