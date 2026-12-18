@@ -363,3 +363,11 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - DM source behavior matches the requested lifecycle: pending request preview does not write a read receipt; accepted conversation reads mark each unread incoming message and set that message's expiry to 24 hours from that read; the conversation itself has no 24-hour expiry. This is source review, not a two-account runtime test.
 - The duplicate-ID UI message tells the student to contact/report to administration, but a dedicated university-ID ownership dispute/report submission flow is not yet implemented. Add a private support/report route and owner/admin review workflow before describing that option as available.
 - Required next tests: Facebook verified-email/linking behavior, duplicate ID across pending and registered accounts, concurrent ID claim, ID recovery privacy/rate limits, owner-vs-admin deletion authorization, and two-account DM request/accept/read/expiry checks.
+
+## University ID ownership dispute workflow (2026-12-18)
+
+- Added a public dispute request flow. A student provides a six-digit university ID, contact e-mail, name, and a bounded explanation; an OTP is sent to the supplied contact e-mail and must be verified before the dispute is stored.
+- OTP purpose is isolated as `uni_dispute`; IP, university-ID HMAC, and e-mail HMAC rate limits apply. The open-dispute partial unique index prevents multiple simultaneous pending/reviewing disputes for the same ID.
+- `uni_id_disputes` stores the disputed ID for authorized investigation plus an HMAC lookup key. The Worker returns the full ID and e-mail only to the owner; regular admins receive a masked ID and masked e-mail. Review is available to admins, with actor role checked in the conditional status update; terminal states cannot be overwritten.
+- Added `uni-id-dispute.html`, linked from registration, and an admin panel tab. The new table is additive and is included in `schema-upgrade.sql`; it has not been applied to production or staging.
+- Before release, verify the Turnstile secret/site key pairing, OTP delivery and replay resistance, rate limits, duplicate submissions under concurrency, owner/admin field masking, status transition races, and the end-to-end form in an isolated staging deployment.
