@@ -148,11 +148,16 @@ check('Drive sync audit is persisted before external work and finalized with its
   const finish = drive.indexOf("UPDATE audit SET meta=?");
   assert.ok(start >= 0 && sync > start && finish > sync);
   assert.ok(drive.includes("state:'started'"));
-  assert.ok(drive.includes("state:'completed'"));
   assert.ok(drive.includes("state:'failed'"));
+  assert.ok(drive.includes("const outcome=result?.skipped?'skipped':result?.init?'initialized':'completed'"));
   assert.ok(drive.includes("started.meta.last_row_id"));
   assert.ok(drive.includes("WHERE rowid=? AND user_id=? AND action='drive.check'"));
+  assert.ok(drive.includes("error:'drive_sync_failed'"));
   assert.ok(!drive.includes("await audit(c, me, 'drive.check'"));
+  const tick = section(worker, 'async function driveTick(env, ctxObj)', 'async function announceDriveBatch');
+  assert.ok(tick.includes("await kvSet(env, 'drive_error', `${Date.now()}|sync_failed`)"));
+  assert.match(tick, /catch\s*\(e\)\s*\{[\s\S]*?throw e;\s*\}/);
+  assert.ok(!tick.includes('return { found: fresh.length, announced: made, known: seenCount }') || tick.indexOf('throw e;') < tick.indexOf('return { found: fresh.length, announced: made, known: seenCount }'));
 });
 check('University-ID password recovery has per-ID throttling and ban-safe session creation', () => {
   const reset = section(worker, 'async function authResetByUni(', 'async function authReset(');
