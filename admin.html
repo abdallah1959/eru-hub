@@ -88,7 +88,7 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
     timer = setInterval(() => { if (document.visibilityState === 'visible' && !document.activeElement.matches('textarea,input')) refresh(true); }, 30000);
   }
   function shell() {
-    const T = [['exams', '🗓️ الامتحانات', 0], ['msgs', '📥 الرسائل', (sum.pending || 0) + (sum.priv || 0) + (sum.reported || 0)], ['appeals', '🧾 التظلمات', 0], ['dmreports', '🔒 بلاغات الخاص', 0], ['users', '👥 الأعضاء', 0], ['push', '📣 الإشعارات', 0], ['drive', '📁 الدرايف', 0], ['admins', '🛡️ المشرفين', 0], ['status', '⚙️ الحالة', 0]];
+    const T = [['exams', '🗓️ الامتحانات', 0], ['msgs', '📥 الرسائل', (sum.pending || 0) + (sum.priv || 0) + (sum.reported || 0)], ['appeals', '🧾 التظلمات', 0], ['dmreports', '🔒 بلاغات الخاص', 0], ['id-disputes', '🎓 بلاغات أرقام الجامعة', 0], ['users', '👥 الأعضاء', 0], ['push', '📣 الإشعارات', 0], ['drive', '📁 الدرايف', 0], ['admins', '🛡️ المشرفين', 0], ['status', '⚙️ الحالة', 0]];
     if (isOwner()) T.push(['security', '🛡️ مركز الأمان', 0]);
     $('app').innerHTML = `<div class="tabs" id="tabs">${T.map(([k, l, n]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<b>${n}</b>` : ''}</button>`).join('')}</div><div id="pane"></div>`;
     $('tabs').onclick = e => { const b = e.target.closest('[data-t]'); if (b) { tab = b.dataset.t; open = {}; shell(); refresh(); } };
@@ -97,7 +97,7 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
     try {
       sum = await call('/api/admin/summary');
       const old = $('tabs'); const keep = old ? old.scrollLeft : 0; shell(); $('tabs').scrollLeft = keep;
-      const renderers = { msgs: tMsgs, appeals: tAppeals, dmreports: tDmReports, users: tUsers, exams: tExams, push: tPush, drive: tDrive, admins: tAdmins, status: tStatus, security: tSecurity };
+      const renderers = { msgs: tMsgs, appeals: tAppeals, dmreports: tDmReports, 'id-disputes': tUniIdDisputes, users: tUsers, exams: tExams, push: tPush, drive: tDrive, admins: tAdmins, status: tStatus, security: tSecurity };
       if (!renderers[tab] || (tab === 'security' && !isOwner())) tab = 'msgs';
       await renderers[tab]();
     } catch (e) { if (!quiet) bad(e); }
@@ -137,6 +137,33 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
     };
     $('appeals-refresh').onclick = () => load().catch(bad);
     await load();
+  }
+
+  /* ================= university ID ownership disputes ================= */
+  async function tUniIdDisputes() {
+    $('pane').innerHTML = '<div class="card2"><div class="row"><b>🎓 بلاغات ملكية رقم الجامعة</b><button class="e-btn sm" id="uni-disputes-refresh">تحديث</button></div><p class="meta">الطالب أكد بريده الإلكتروني قبل الإرسال. بيانات رقم الجامعة والبريد الكامل متاحة للـ Owner فقط؛ المشرفون العاديون يرون بيانات مخفية جزئيًا.</p><div id="uni-disputes-list"><div class="empty">جارٍ تحميل البلاغات…</div></div></div>';
+    const load=async()=>{
+      const result=await call('/api/admin/uni-id/disputes',{limit:50}),rows=result.disputes||[];
+      const labels={pending:'جديد',reviewing:'قيد المراجعة',resolved:'تمت المعالجة',dismissed:'مرفوض'};
+      $('uni-disputes-list').innerHTML=rows.length?rows.map(r=>{
+        const open=['pending','reviewing'].includes(r.status);
+        const choices=r.status==='pending'?[['reviewing','بدء المراجعة'],['resolved','تمت المعالجة'],['dismissed','رفض البلاغ']]:r.status==='reviewing'?[['resolved','تمت المعالجة'],['dismissed','رفض البلاغ']]:[];
+        const opts=choices.map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('');
+        return '<article class="card2"><div class="row"><b>بلاغ #'+Number(r.id)+'</b><span class="chip">'+(labels[r.status]||esc(r.status))+'</span><span class="meta">'+ago(r.created_at)+'</span></div>'+
+          '<div class="meta">رقم الجامعة: <b class="mono">'+esc(r.uniId||'—')+'</b> · بريد التواصل: <span class="mono">'+esc(r.email||'')+'</span></div>'+
+          '<div class="meta">مقدم البلاغ: '+esc(r.reporter_name||'')+'</div><p class="body">'+esc(r.reason||'')+'</p>'+
+          (r.admin_note?'<div class="meta">ملاحظة الإدارة: '+esc(r.admin_note)+'</div>':'')+
+          (open?'<div class="box"><textarea data-uni-note="'+Number(r.id)+'" maxlength="500" placeholder="ملاحظة إدارية اختيارية...">'+esc(r.admin_note||'')+'</textarea><div class="row"><select data-uni-status="'+Number(r.id)+'"><option value="">اختار الإجراء</option>'+opts+'</select><button class="e-btn sm" data-uni-save="'+Number(r.id)+'">حفظ</button></div></div>':'')+'</article>';
+      }).join(''):'<div class="empty">لا توجد بلاغات أرقام جامعة.</div>';
+      $('uni-disputes-list').querySelectorAll('[data-uni-save]').forEach(btn=>btn.onclick=async()=>{
+        const card=btn.closest('article'),id=Number(btn.dataset.uniSave),status=card.querySelector('[data-uni-status]').value;
+        if(!status){E.toast('اختار الإجراء الأول.',true);return;}
+        const adminNote=card.querySelector('[data-uni-note]').value.trim();btn.disabled=true;
+        try{await call('/api/admin/uni-id/dispute/review',{disputeId:id,status,adminNote});E.toast('تم تحديث البلاغ.');await load();}
+        catch(e){bad(e);}finally{btn.disabled=false;}
+      });
+    };
+    $('uni-disputes-refresh').onclick=()=>load().catch(bad);await load();
   }
 
   /* ================= private message reports ================= */
