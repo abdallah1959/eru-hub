@@ -261,7 +261,7 @@
     bar.innerHTML = brand + '<span class="e-sp"></span><button type="button" class="e-iconbtn" id="e-bell" data-pop aria-label="' + esc(t('news')) + '">🔔</button><span id="e-slot" style="display:contents"></span>';
     if (lg) bar.appendChild(lg);                  // the home page already owns the language button: move it in, keep its behaviour
     bellBtn = bar.querySelector('#e-bell'); bellBtn.onclick = () => (openPop ? closePop() : openNews());
-    const staff = document.getElementById('staffLink'); const paintStaff = () => { if (staff) staff.textContent = '🛡️ ' + (L() === 'ar' ? 'الإدارة' : 'Staff'); };
+    const staff = document.getElementById('staffLink'); const paintStaff = () => { if (staff) staff.textContent = '🛡️ ' + (L() === 'ar' ? 'فريق الإدارة' : 'Our team'); };
     paintStaff(); if (lg) lg.addEventListener('click', () => setTimeout(() => { paintStaff(); paintBar(); }, 0));
     paintBar(); paintBell();
     document.addEventListener('eru:auth', paintBar);
