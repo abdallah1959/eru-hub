@@ -524,7 +524,9 @@ check('DM account deletion cascades erase linked report evidence', () => {
   assert.match(messages, /sender_id INTEGER NOT NULL REFERENCES users\(id\) ON DELETE CASCADE/);
   const selfDelete = section(worker, 'async function meDelete(c)', 'async function userCard(c)');
   const ownerDelete = section(worker, 'async function adminDeleteUser(c)', 'async function adminAdmins(c)');
-  assert.ok(selfDelete.includes('DELETE FROM users WHERE id=?'));
+  assert.ok(selfDelete.includes("DELETE FROM users WHERE id=? AND role<>'owner' AND banned=0"));
+  assert.ok(selfDelete.includes("const deleted=results[results.length-1]"));
+  assert.ok(selfDelete.includes("deleted.meta.changes!==1"));
   assert.ok(ownerDelete.includes("DELETE FROM users WHERE id=? AND role<>'owner'"));
   assert.ok(!selfDelete.includes('INSERT INTO dm_reports') && !ownerDelete.includes('INSERT INTO dm_reports'));
 });
