@@ -2499,9 +2499,18 @@ async function adminPushSend(c) {
   if (title.length < 2 || body.length < 2) throw new HttpError(400, 'short');
   const url = typeof b.url === 'string' && /^https?:\/\//.test(b.url) ? b.url.slice(0, 400) : null;
   await rate(c, 'pushsend:' + me.id, 20, 3600e3);
-  const r = await announce(c, { kind: 'news', title, body, url, by: me.id, push: true });
-  await audit(c, me, 'push.send', r.id, { title });
-  return c.send({ ok: true, announcement: r.id, job: r.job, pushEnabled: pushReady(c.env) });
+  const createdAt=Date.now(), DB=c.env.DB;
+  const results=await DB.batch([
+    DB.prepare('INSERT INTO announcements (kind,title,body,url,created_at,created_by) VALUES (?,?,?,?,?,?)')
+      .bind('news',title,body,url,createdAt,me.id),
+    DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'push.send',CAST(id AS TEXT),?,?,? FROM announcements WHERE changes()=1 AND created_by=? AND created_at=? AND kind='news' ORDER BY id DESC LIMIT 1")
+      .bind(me.id,JSON.stringify({title}).slice(0,500),createdAt,me.id,createdAt)
+  ]);
+  if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(500,'announcement_failed');
+  if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+  const announcementId=results[0].meta.last_row_id;
+  const job=pushReady(c.env)?await enqueuePush(c,{title,body,url,topic:'news',by:me.id}):null;
+  return c.send({ ok: true, announcement: announcementId, job, pushEnabled: pushReady(c.env) });
 }
 async function adminPushJobs(c) {
   await requireAdmin(c);
@@ -2513,9 +2522,15 @@ async function adminPushJobs(c) {
 async function adminAnnounceDelete(c) {
   const me = await requireAdmin(c);
   const b = await bodyOf(c);
-  await c.env.DB.prepare('DELETE FROM announcements WHERE id=?').bind(toInt(b.id)).run();
-  await audit(c, me, 'announce.delete', b.id);
-  return c.send({ ok: true });
+  const id=toInt(b.id);
+  const results=await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM announcements WHERE id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(id,me.id),
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'announce.delete',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(me.id,String(id),Date.now(),me.id)
+  ]);
+  if(!results[0]?.meta) throw new HttpError(409,'announcement_changed');
+  if(Number(results[0].meta.changes)>0&&(!results[1]?.meta||results[1].meta.changes!==1)) throw new HttpError(500,'audit_failed');
+  return c.send({ ok: true, removed: !!results[0].meta.changes });
 }
 
 /* ---------- drive + health ---------- */
@@ -2599,11 +2614,16 @@ async function adminExamsSave(c) {
   if (incoming.size !== DEFAULT_EXAMS.length) throw new HttpError(400, 'exam_data');
   const exams = DEFAULT_EXAMS.map(base => ({ ...base, ...incoming.get(base.id) }));
   const updatedAt = Date.now();
-  await c.env.DB.prepare(
-    `INSERT INTO exam_settings (id,data,updated_at,updated_by) VALUES (1,?,?,?)
-     ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at, updated_by=excluded.updated_by`
-  ).bind(JSON.stringify(exams), updatedAt, me.id).run();
-  await audit(c, me, 'exams.update', null, { count: exams.length });
+  const results=await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO exam_settings (id,data,updated_at,updated_by) VALUES (1,?,?,?)
+       ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at, updated_by=excluded.updated_by`
+    ).bind(JSON.stringify(exams), updatedAt, me.id),
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'exams.update',NULL,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM exam_settings WHERE id=1 AND updated_at=? AND updated_by=?)")
+      .bind(me.id,JSON.stringify({count:exams.length}),updatedAt,updatedAt,me.id)
+  ]);
+  if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'exam_update_failed');
+  if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
   return c.send({ ok: true, exams, updatedAt });
 }
 
