@@ -230,6 +230,15 @@ check('DM message reads and sends recheck active membership at the SQL boundary'
   assert.ok(send.includes('FROM user_blocks ub'));
   assert.ok(send.includes("ins.meta&&ins.meta.changes)!==1"));
 });
+check('DM conversation list and accepted message reads recheck blocks in their SELECT', () => {
+  const list = section(worker, 'async function dmConversations(c)', 'async function dmActiveConversation(');
+  assert.ok(list.includes('NOT EXISTS (SELECT 1 FROM user_blocks ub'));
+  assert.ok(list.includes('ub.blocked_user_id=om.user_id'));
+  const messages = section(worker, 'async function dmMessages(c)', 'async function dmSend(c)');
+  assert.ok(messages.includes('other.conversation_id=dc.id AND other.user_id<>dm.user_id'));
+  assert.ok(messages.includes('ub.blocked_user_id=other.user_id'));
+  assert.ok(messages.includes("dc.status='accepted' AND dm.user_id=? AND dm.state='accepted'"));
+});
 check('DM reactions recheck active conversation membership when writing', () => {
   const react = section(worker, 'async function dmReact(c)', 'async function dmBlock(c)');
   assert.ok(react.includes("dc.status='accepted'"));
