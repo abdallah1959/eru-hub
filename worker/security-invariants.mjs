@@ -40,6 +40,13 @@ check('OTP resend cooldown uses conditional upsert', () => {
   assert.match(s, /RETURNING created_at/);
 });
 
+check('OTP verification is single-use under concurrent requests', () => {
+  const s = section(worker, 'async function checkOtp(', 'async function sessionReply(');
+  assert.match(s, /DELETE FROM otps WHERE email=\\? AND purpose=\\? AND code_hash=\\? AND expires_at>\\?/);
+  assert.match(s, /deleted\\.meta\\.changes !== 1/);
+  assert.match(s, /UPDATE otps SET attempts=attempts\\+1 WHERE email=\\? AND purpose=\\? AND code_hash=\\?/);
+});
+
 // Pending requests are preview-only; accepted message reads start each message TTL.
 check('Pending DM previews do not create read receipts', () => {
   const s = section(worker, 'async function dmMessages(', 'async function dmSend(');
@@ -114,6 +121,15 @@ check('Facebook email is independently verified before identity linking', () => 
   assert.match(account, /facebook_verify/);
   assert.match(account, /\/api\/auth\/facebook\/verify/);
 });
+  assert.match(account, /\\/api\\/auth\\/facebook\\/resend/);
+  const start = account.indexOf("const h = new URLSearchParams(location.hash.slice(1))");
+  const clean = account.indexOf("history.replaceState(null, '', location.pathname + location.search)", start);
+  const next = account.indexOf("if (h.get('next')) S.next", start);
+  const verifyMode = account.indexOf("if (h.get('facebook_verify'))", start);
+  assert.ok(start !== -1 && clean > start && next > clean && verifyMode > next, 'OAuth fragment must be cleaned and next validated before showing Facebook OTP');
+  assert.match(account, /if \\(e\\.code === 'otp_wait' && e\\.data\\.wait\\) startCountdown\\(e\\.data\\.wait\\)/);
+  assert.match(account, /location\\.href = S\\.next \\|\\| 'index\\.html'/);
+
 check('All inline scripts in edited HTML pages parse', () => {
   for (const [name, html] of Object.entries({ chat, account, admin, disputePage })) {
     const blocks = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)];
