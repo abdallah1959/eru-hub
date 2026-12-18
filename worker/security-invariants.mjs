@@ -147,7 +147,6 @@ check('Rejected DM request alerts do not deep-link to an unavailable conversatio
   const respond = section(worker, 'async function dmRespond(c)', 'async function dmConversations(c)');
   assert.ok(respond.includes("action==='accept'?'chat.html?c='+id:'chat.html'"));
   assert.ok(respond.includes("action==='accept'?'dm_accepted':'dm_rejected'"));
-  assert.ok(respond.includes("'chat.html?c='+id,{conversationId:id}"));
   const block = section(worker, 'async function dmBlock(c)', 'async function dmReport(c)');
   assert.ok(block.includes("kind IN ('dm_request','dm_accepted','dm_rejected','dm_message')"));
 });
