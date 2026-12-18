@@ -145,3 +145,12 @@ These are configuration and compatibility gates identified by source inspection,
 - `checkOtp()` now consumes OTPs with a compare-and-delete predicate on email, purpose, hash, and expiry, and requires exactly one affected row. Concurrent password-reset submissions therefore cannot both consume the same OTP after reading it.
 - Failed-code attempt increments are conditional on the same OTP hash still being current and below the configured attempt limit.
 - The change was syntax-checked in isolation with Node.js. Full Worker runtime and concurrent D1 integration tests remain pending; do not treat this as end-to-end verification.
+
+
+## Private messaging authorization review — 2026-12-18
+
+- Static route review found no general admin endpoint for listing or reading private-message bodies. The admin report list returns metadata only; the report-detail endpoint requires an admin session and returns only the bounded snapshot attached to an explicitly submitted report.
+- Report creation requires the caller to be a conversation member. Its snapshot excludes deleted and expired messages and is limited to the latest 10 messages with each body truncated to 300 characters.
+- Normal conversation reads require an accepted membership, an accepted conversation still within its 24-hour window, and no active block between participants.
+- Found and fixed a privacy-settings update issue: omitted fields in a partial update previously reverted other settings to defaults. Updates now preserve existing values for fields not supplied.
+- These findings are source-level checks. Full authenticated runtime tests for participant/admin access and concurrent requests remain pending.
