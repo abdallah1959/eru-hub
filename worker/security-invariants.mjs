@@ -218,6 +218,28 @@ check('Pending DM previews do not create read receipts', () => {
   assert.match(s.slice(pending, acceptedRead), /readAt:null/);
   assert.match(s.slice(pending, acceptedRead), /expires_at IS NULL/);
 });
+check('DM message reads and sends recheck active membership at the SQL boundary', () => {
+  const messages = section(worker, 'async function dmMessages(', 'async function dmSend(');
+  assert.ok(messages.includes("dc.status='request' AND dm.user_id=? AND dm.state='pending'"));
+  assert.ok(messages.includes("dc.status='accepted' AND dm.user_id=? AND dm.state='accepted'"));
+  const send = section(worker, 'async function dmSend(', 'async function dmReact(');
+  assert.ok(send.includes('INSERT INTO dm_messages'));
+  assert.ok(send.includes('SELECT ?,?,?,?,NULL WHERE EXISTS'));
+  assert.ok(send.includes("dc.status='accepted'"));
+  assert.ok(send.includes("recipient.banned=0"));
+  assert.ok(send.includes('JOIN user_blocks ub'));
+  assert.ok(send.includes("ins.meta&&ins.meta.changes)!==1"));
+});
+check('DM notification insertion is conditional on current conversation and member state', () => {
+  const notify = section(worker, 'async function dmNotify(', 'async function dmRequest(');
+  assert.ok(notify.includes('INSERT OR IGNORE INTO notifications'));
+  assert.ok(notify.includes('SELECT ?,?,?'));
+  assert.ok(notify.includes("dc.status='request' AND mine.state='pending'"));
+  assert.ok(notify.includes("dc.status='accepted' AND mine.state='accepted'"));
+  assert.ok(notify.includes("dc.status='rejected' AND mine.state='rejected'"));
+  assert.ok(notify.includes('JOIN user_blocks ub'));
+  assert.ok(notify.includes('m.id=? AND m.conversation_id=dc.id'));
+});
 check('Accepted DM messages expire 24 hours after their own read', () => {
   const s = section(worker, 'async function dmMessages(', 'async function dmSend(');
   assert.match(s, /UPDATE dm_messages SET read_at=\?,expires_at=\?[^\n]*|UPDATE dm_messages SET read_at=\?,expires_at=\?/);
