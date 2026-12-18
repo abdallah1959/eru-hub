@@ -222,3 +222,12 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - The existing `users.email` UNIQUE constraint is confirmed in the isolated staging schema. Concurrent callbacks for the same verified email therefore converge on one user row; callbacks from a second verified provider can claim the same canonical account rather than creating a duplicate.
 - Username uniqueness collisions are retried. Provider-ID conflicts are re-read and verified against the canonical account email; a provider identity already mapped to a different email fails closed. A stale identity mapping also fails closed.
 - The batch uses `INSERT OR IGNORE` for unique-key races and verifies the resulting identity-to-user mapping before returning. This is source-level hardening; a D1 concurrent callback test and full OAuth provider tests remain outstanding.
+
+
+## OAuth code exchange and trusted-session binding — 2026-12-18
+
+- OAuth `login_codes` are now consumed and their owning user ID returned by one conditional `DELETE ... RETURNING` statement. Expired or already-consumed codes return the same generic invalid-code response; parallel exchange requests cannot both obtain the user ID.
+- Session creation and trusted-device linkage now run in one D1 batch. For trusted sessions, the session insert is conditional on the device still belonging to the user, remaining unrevoked, and not being expired; the link insert is conditional on the session row and active device existing in the same batch. The response is not returned unless both inserts report exactly one changed row.
+- This closes the gap where a session could be created but its device link fail separately, leaving a valid session outside per-device revocation tracking. The old standalone session helper was removed to avoid an alternate non-atomic path.
+- Staging schema inspection confirmed `session_device_links.session_hash` references `sessions.token_hash` with ON DELETE CASCADE and `device_id` references `trusted_devices.id` with ON DELETE CASCADE.
+- Required runtime tests: parallel exchange of one code (exactly one success), expired code rejection, trusted-device revoke racing session creation, session/device-link creation and cascade on logout, and cross-account device-ID attempts. No full Worker auth API is deployed to the staging harness yet; these remain untested at runtime.
