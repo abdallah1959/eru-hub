@@ -1958,7 +1958,9 @@ const DM_REACTIONS = new Set(['👍','❤️','😂','😮','😢','🙏']);
 async function appealRequest(c) {
   const b=await bodyOf(c),email=oneLine(b.email).toLowerCase();
   if(!isEmail(email)) throw new HttpError(400,'email');
-  const key=await hmacHex(c.env.HASH_SALT||'eru-appeal-rate',email);
+  const appealSalt=c.env.HASH_SALT||c.env.OTP_SECRET;
+  if(!appealSalt) throw new HttpError(503,'server');
+  const key=await hmacHex(appealSalt,email);
   await rate(c,'appeal-ip:'+clientIp(c),5,3600000,'slow');
   await rate(c,'appeal-email:'+key,3,3600000,'slow');
   const u=await byEmail(c,email);
