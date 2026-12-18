@@ -167,7 +167,7 @@
         try { await E.api('/api/auth/device-revoke', { deviceId: id }); E.toast(d('saved')); paintDevices(); }
         catch (e) { btn.disabled = false; err(e); }
       });
-    } catch (e) { box.textContent = d('e_server'); }
+    } catch (e) { if (!E.token()) { location.href = 'account.html?next=me.html'; return; } box.textContent = d('e_server'); }
   }
 
   /* ---------- notifications ---------- */
