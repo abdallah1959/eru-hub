@@ -1453,9 +1453,19 @@ async function meAvatarRemove(c) {
 }
 async function avatarGet(c) {
   const id = toInt(c.url.searchParams.get('u'));
-  const row = id && await c.env.DB.prepare('SELECT mime,data FROM avatars WHERE user_id=?').bind(id).first();
-  if (!row) return new Response('', { status: 404, headers: { ...c.cors, 'Cache-Control': 'public, max-age=300' } });
-  return new Response(unb64(row.data), { headers: { ...c.cors, 'Content-Type': row.mime, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'cross-origin' } });
+  if (!id) return new Response('', { status: 404, headers: { ...c.cors, 'Cache-Control': 'private, no-store' } });
+  const owner = await c.env.DB.prepare('SELECT id,banned FROM users WHERE id=?').bind(id).first();
+  if (!owner || owner.banned) return new Response('', { status: 404, headers: { ...c.cors, 'Cache-Control': 'private, no-store' } });
+  const privacy = await c.env.DB.prepare('SELECT profile_visibility FROM user_privacy_settings WHERE user_id=?').bind(id).first();
+  if (privacy && privacy.profile_visibility === 'private') {
+    const viewer = await authUser(c, false);
+    if (!viewer || (viewer.id !== id && !isAdminRole(viewer.role)))
+      return new Response('', { status: 404, headers: { ...c.cors, 'Cache-Control': 'private, no-store' } });
+  }
+  const row = await c.env.DB.prepare('SELECT mime,data FROM avatars WHERE user_id=?').bind(id).first();
+  if (!row) return new Response('', { status: 404, headers: { ...c.cors, 'Cache-Control': 'private, no-store' } });
+  // Do not let a shared cache retain an avatar after its owner switches the profile to private.
+  return new Response(unb64(row.data), { headers: { ...c.cors, 'Content-Type': row.mime, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'cross-origin' } });
 }
 async function meDelete(c) {
   const u = await authUser(c);
