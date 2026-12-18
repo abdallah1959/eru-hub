@@ -946,18 +946,20 @@ async function oauthProfile(provider, access) {
   if (provider === 'google') {
     const r = await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { Authorization: 'Bearer ' + access } });
     const j = await r.json();
-    if (!j.sub || !j.email || j.email_verified === false) return null;
-    return { id: String(j.sub), email: String(j.email).toLowerCase(), name: j.name || '', login: '', picture: j.picture ? String(j.picture).replace(/=s\d+(-c)?$/, '=s256-c') : '' };
+    if (!j.sub || typeof j.email !== 'string' || !j.email.trim() || j.email_verified !== true) return null;
+    return { id: String(j.sub), email: String(j.email).trim().toLowerCase(), emailVerified: true, name: j.name || '', login: '', picture: j.picture ? String(j.picture).replace(/=s\d+(-c)?$/, '=s256-c') : '' };
   }
   const h = { Authorization: 'Bearer ' + access, 'User-Agent': 'eru-hub', Accept: 'application/vnd.github+json' };
   const [ur, er] = await Promise.all([fetch('https://api.github.com/user', { headers: h }), fetch('https://api.github.com/user/emails', { headers: h })]);
   const u = await ur.json(), emails = await er.json().catch(() => []);
   const primary = Array.isArray(emails) ? (emails.find(e => e.primary && e.verified) || emails.find(e => e.verified)) : null;
   if (!u.id || !primary) return null;
-  return { id: String(u.id), email: String(primary.email).toLowerCase(), name: u.name || u.login || '', login: u.login || '', picture: u.avatar_url ? u.avatar_url + (u.avatar_url.includes('?') ? '&' : '?') + 's=256' : '' };
+  return { id: String(u.id), email: String(primary.email).trim().toLowerCase(), emailVerified: true, name: u.name || u.login || '', login: u.login || '', picture: u.avatar_url ? u.avatar_url + (u.avatar_url.includes('?') ? '&' : '?') + 's=256' : '' };
 }
 
 async function oauthUser(c, provider, p) {
+  // Never auto-link an existing account unless the provider explicitly verified this email.
+  if (!p || p.emailVerified !== true || typeof p.email !== 'string' || !p.email.trim()) throw new HttpError(403, 'noemail');
   const DB = c.env.DB;
   const ident = await DB.prepare('SELECT user_id FROM identities WHERE provider=? AND provider_id=?').bind(provider, p.id).first();
   let u = ident ? await DB.prepare('SELECT * FROM users WHERE id=?').bind(ident.user_id).first() : null;
