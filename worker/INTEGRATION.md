@@ -574,3 +574,15 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - CI run `50371930575` passed Worker ES-module parsing, shared browser JS parsing, and the security regression invariant suite, including the new failed-login and Owner-only checks.
 - Staging Worker deployment: `1cd8a4eb71fe4114aa51697ac718cce1`, 100% traffic. No database migration was needed.
 - Authenticated HTTP validation of real failed-login event creation and Owner/Admin/Student access remains pending because staging has no disposable accounts configured. The Sentinel list and review UI remain Owner-only; regular Admin and Student requests are denied by the Worker.
+
+
+## Browser account-switch isolation — 2026-12-18
+
+- Shared `core.js` now snapshots the active session token and auth revision when each API request starts. If the account/session changes before the response arrives, the response is rejected as `stale_session` and cannot be returned to page code for rendering or caching.
+- A late `401` from an old request cannot clear a newer account's session; the clear is conditional on the exact token and revision still matching.
+- The shared API wrapper now always writes its captured token after spreading caller data, so a request payload cannot override the authenticated session token.
+- Cross-tab token changes trigger a page reload. This clears page-local private state such as open DM threads, profile forms and admin views rather than leaving the previous account's content mounted under the new session.
+- A current-session `401` clears the session and reloads the page so stale private UI is not left visible after server-side expiry/revocation.
+- CI run `50372448785` passed Worker ES-module parsing, shared browser JS parsing, and all 29 structural security invariants, including the new stale-response, guarded-401, token-authority and cross-tab reload checks.
+- This change is frontend-only (`core.js` plus regression tests). It remains on the feature branch; no static frontend publication or Worker deployment was performed.
+- Remaining validation: authenticated two-account browser E2E with deliberately delayed API responses, plus cross-tab logout/login and role-change scenarios. Structural CI does not substitute for those browser tests.
