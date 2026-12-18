@@ -68,6 +68,13 @@ function needsReview(body) {
   return BAD.test(body) || LINK.test(body) || /(?:\d[\s.\-]?){9,}/.test(n);
 }
 const isEmail = s => /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/.test(s) && s.length <= 254;
+function maskEmail(email) {
+  const value=String(email||''),at=value.indexOf('@');
+  if(at<1) return '***';
+  const local=value.slice(0,1)+'***',domain=value.slice(at+1),dot=domain.lastIndexOf('.');
+  const host=dot>0?domain.slice(0,1)+'***'+domain.slice(dot):domain.slice(0,1)+'***';
+  return local+'@'+host;
+}
 function slug(s) { return String(s).toLowerCase().normalize('NFKD').replace(/[^a-z0-9_.]+/g, '').replace(/^[._]+|[._]+$/g, ''); }
 const isAdminRole = r => r === 'admin' || r === 'owner';
 const escHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -767,6 +774,38 @@ async function authForgot(c) {
     catch (e) { if (!(e instanceof HttpError) || e.code === 'mail' || e.code === 'mail_unconfigured') throw e; }
   }
   return c.send({ ok: true });   // same answer whether or not the account exists
+}
+async function authForgotByUni(c) {
+  const b=await bodyOf(c);
+  await captcha(c,b.cf);
+  const uni=validUni(b.uniId),key=await identityHash(c,'university_id',uni);
+  await rate(c,'forgot-uni-ip:'+clientIp(c),5,3600000);
+  await rate(c,'forgot-uni:'+key,3,3600000);
+  const u=await c.env.DB.prepare("SELECT id,email,name,banned,email_verified FROM users WHERE uni_id=? LIMIT 1").bind(uni).first();
+  if(u&&!u.banned&&u.email_verified) {
+    try { await sendOtp(c,u.email,'uni_reset',u.name); }
+    catch(e) { if(!(e instanceof HttpError)||e.code==='mail'||e.code==='mail_unconfigured') throw e; }
+  }
+  return c.send({ok:true,emailHint:u&&!u.banned&&u.email_verified?maskEmail(u.email):null});
+}
+async function authResetByUni(c) {
+  const b=await bodyOf(c),uni=validUni(b.uniId);
+  await rate(c,'reset-uni-ip:'+clientIp(c),20,3600000);
+  const u=await c.env.DB.prepare("SELECT * FROM users WHERE uni_id=? LIMIT 1").bind(uni).first();
+  if(!u||u.banned||!u.email_verified) throw new HttpError(400,'otp');
+  checkPasswordPolicy(b.password,u.email);
+  await checkOtp(c,u.email,'uni_reset',b.code);
+  const current=await c.env.DB.prepare("SELECT * FROM users WHERE id=? AND uni_id=?").bind(u.id,uni).first();
+  if(!current||current.banned) throw new HttpError(400,'otp');
+  const hash=await hashPassword(b.password,c.env),resetAt=Date.now();
+  await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE users SET pass_hash=? WHERE id=? AND uni_id=?').bind(hash,u.id,uni),
+    c.env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id),
+    c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(resetAt,u.id),
+    c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND purpose='new_device' AND consumed_at IS NULL").bind(resetAt,u.id),
+    c.env.DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(u.id)
+  ]);
+  return sessionReply(c,current);
 }
 async function authReset(c) {
   const b = await bodyOf(c);
@@ -2556,7 +2595,7 @@ const ROUTES = {
   'GET /api/avatar': avatarGet,
   'GET /api/news': newsList, 'POST /api/news': newsList,
   'POST /api/auth/register': authRegister, 'POST /api/auth/verify': authVerify, 'POST /api/auth/resend': authResend,
-  'POST /api/auth/login': authLogin, 'POST /api/auth/forgot': authForgot, 'POST /api/auth/reset': authReset,
+  'POST /api/auth/login': authLogin, 'POST /api/auth/forgot': authForgot, 'POST /api/auth/reset': authReset, 'POST /api/auth/forgot-id': authForgotByUni, 'POST /api/auth/reset-by-id': authResetByUni,
   'POST /api/auth/device-verify': authDeviceVerify, 'POST /api/auth/device-resend': authDeviceResend,
   'POST /api/auth/devices': authDevices, 'POST /api/auth/device-revoke': authDeviceRevoke,
   'POST /api/auth/logout': authLogout, 'POST /api/auth/logout-all': authLogoutAll, 'POST /api/auth/exchange': authExchange, 'POST /api/auth/complete': authComplete,
