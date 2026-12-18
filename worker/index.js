@@ -880,7 +880,9 @@ async function authResetByUni(c) {
 async function authReset(c) {
   const b = await bodyOf(c);
   const email = oneLine(b.email).toLowerCase();
+  const emailKey = await identityHash(c, 'email', email);
   await rate(c, 'resetip:' + clientIp(c), 30, 3600e3);
+  await rate(c, 'reset-email:' + emailKey, 5, 3600e3);
   checkPasswordPolicy(b.password, email);
   await checkOtp(c, email, 'reset', b.code);
   const u = await byEmail(c, email);
@@ -888,13 +890,14 @@ async function authReset(c) {
   if (u.banned) throw new HttpError(403, 'banned');
   const hash = await hashPassword(b.password, c.env);
   const resetAt = Date.now();
-  await c.env.DB.batch([
-    c.env.DB.prepare('UPDATE users SET pass_hash=?, email_verified=1 WHERE id=?').bind(hash, u.id),
+  const resetResults = await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE users SET pass_hash=?, email_verified=1 WHERE id=? AND banned=0').bind(hash, u.id),
     c.env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id),
     c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(resetAt, u.id),
     c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND purpose='new_device' AND consumed_at IS NULL").bind(resetAt, u.id),
     c.env.DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(u.id)
   ]);
+  if (!resetResults[0]?.meta || resetResults[0].meta.changes !== 1) throw new HttpError(400, 'otp');
   u.email_verified = 1;
   return sessionReply(c, u);
 }
