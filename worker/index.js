@@ -441,10 +441,13 @@ async function checkOtp(c, email, purpose, code, consume = true) {
   return row.code_hash;
 }
 
-async function sessionReply(c, u, extra) {
+async function sessionReply(c, u, extra, trustedToken, trustedDeviceId) {
   await applyRole(c, u);
   const token = await createSession(c, u.id);
-  return c.send({ ok: true, token, user: selfUser(c, u), ...extra });
+  if (trustedDeviceId) await c.env.DB.prepare('INSERT OR REPLACE INTO session_device_links (session_hash,device_id,created_at) VALUES (?,?,?)').bind(await sha256hex(token), trustedDeviceId, Date.now()).run();
+  const result = { ok: true, token, user: selfUser(c, u), ...extra };
+  if (trustedToken) result.trustedDeviceToken = trustedToken;
+  return c.send(result);
 }
 
 /* ---------- endpoints ---------- */
@@ -573,21 +576,43 @@ async function authLogin(c) {
   if (!u || !u.pass_hash) {
     DUMMY_HASH = DUMMY_HASH || await hashPassword('dummy-password-for-timing', c.env);
     await verifyPassword(pw, DUMMY_HASH, c.env);
-    await sentinelEvent(c, 'login_failed', 'medium', u ? u.id : null, { reason: 'bad_credentials' });
     throw new HttpError(401, u && !u.pass_hash ? 'oauth_only' : 'bad');
   }
   const v = await verifyPassword(pw, u.pass_hash, c.env);
-  if (!v.ok) {
-    await sentinelEvent(c, 'login_failed', 'medium', u.id, { reason: 'bad_credentials' });
-    throw new HttpError(401, 'bad');
-  }
+  if (!v.ok) throw new HttpError(401, 'bad');
   if (u.banned) throw new HttpError(403, 'banned');
   if (!u.email_verified) {
     try { await sendOtp(c, u.email, 'verify', u.name); } catch (e) { if (!(e instanceof HttpError)) throw e; }
     throw new HttpError(403, 'unverified', { email: u.email });
   }
-  return sessionReply(c, u);
+
+  const known = await trustedDevice(c, u.id, b.deviceToken);
+  if (known) return sessionReply(c, u, { deviceTrusted: true }, null, known.id);
+  return beginDeviceChallenge(c, u);
 }
+async function beginDeviceChallenge(c, u) {
+  await rate(c, 'newdevice:' + u.id, 8, 3600e3, 'login_slow');
+  const challengeId = randomToken(24);
+  const deviceTicket = randomToken(32);
+  const challengeHash = await sha256hex(challengeId);
+  const ticketHash = await sha256hex(deviceTicket);
+  const signals = await clientSignalHashes(c);
+  const t = Date.now();
+  await c.env.DB.prepare(`INSERT INTO auth_challenges
+    (challenge_hash,user_id,device_token_hash,ip_hash,ua_hash,purpose,attempts,expires_at,created_at)
+    VALUES (?,?,?,?,?,'new_device',0,?,?)`)
+    .bind(challengeHash, u.id, ticketHash, signals.ipHash, signals.uaHash, t + 10 * 60e3, t).run();
+  try {
+    await sendOtp(c, u.email, 'new_device', u.name);
+  } catch (e) {
+    await c.env.DB.prepare('DELETE FROM auth_challenges WHERE challenge_hash=?').bind(challengeHash).run();
+    throw e;
+  }
+  const at = u.email.indexOf('@');
+  const emailHint = at > 1 ? u.email.slice(0, 2) + '***' + u.email.slice(at) : '***';
+  return c.send({ ok: true, step: 'device_verification', challengeId, deviceTicket, emailHint }, 202);
+}
+
 async function authForgot(c) {
   const b = await bodyOf(c);
   await captcha(c, b.cf);
@@ -624,9 +649,13 @@ async function authLogout(c) {
 }
 async function authLogoutAll(c) {
   const u = await authUser(c);
-  await c.env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id).run();
+  await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id),
+    c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(Date.now(), u.id)
+  ]);
   return c.send({ ok: true });
 }
+
 async function authExchange(c) {
   const b = await bodyOf(c);
   const code = typeof b.code === 'string' ? b.code : '';
@@ -634,13 +663,94 @@ async function authExchange(c) {
   const h = await sha256hex(code);
   const row = await c.env.DB.prepare('SELECT * FROM login_codes WHERE code_hash=?').bind(h).first();
   if (!row) throw new HttpError(400, 'bad');
-  await c.env.DB.prepare('DELETE FROM login_codes WHERE code_hash=?').bind(h).run();
-  if (row.expires_at < Date.now()) throw new HttpError(400, 'bad');
+  const del = await c.env.DB.prepare('DELETE FROM login_codes WHERE code_hash=? AND expires_at>?').bind(h, Date.now()).run();
+  if (!del.meta || del.meta.changes !== 1) throw new HttpError(400, 'bad');
   const u = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(row.user_id).first();
-  if (!u || u.banned) throw new HttpError(403, 'banned');
-  return sessionReply(c, u);
+  if (!u || u.banned || !u.email_verified) throw new HttpError(403, 'banned');
+  const known = await trustedDevice(c, u.id, b.deviceToken);
+  if (known) return sessionReply(c, u, { deviceTrusted: true }, null, known.id);
+  return beginDeviceChallenge(c, u);
 }
+
+
+
 /* first login with Google / GitHub: ask for the university id */
+async function authDeviceVerify(c) {
+  const b = await bodyOf(c);
+  const challengeId = typeof b.challengeId === 'string' ? b.challengeId : '';
+  if (challengeId.length < 20 || challengeId.length > 100) throw new HttpError(400, 'bad');
+  await rate(c, 'deviceverify:' + clientIp(c), 30, 3600e3, 'otp_slow');
+  const challengeHash = await sha256hex(challengeId);
+  const ch = await c.env.DB.prepare(`SELECT * FROM auth_challenges
+    WHERE challenge_hash=? AND purpose='new_device' AND consumed_at IS NULL AND expires_at>?`)
+    .bind(challengeHash, Date.now()).first();
+  if (!ch || !ch.device_token_hash) throw new HttpError(400, 'challenge_expired');
+  const ticket = typeof b.deviceTicket === 'string' ? b.deviceTicket : '';
+  if (ticket.length < 32 || !safeEq(await sha256hex(ticket), ch.device_token_hash)) throw new HttpError(400, 'challenge_expired');
+  const u = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(ch.user_id).first();
+  if (!u || u.banned || !u.email_verified) throw new HttpError(403, 'auth');
+  const otpHash = await checkOtp(c, u.email, 'new_device', b.code, false);
+  const signals = await clientSignalHashes(c);
+  const t = Date.now();
+  const claim = c.env.DB.prepare(`UPDATE auth_challenges SET consumed_at=?
+    WHERE id=? AND consumed_at IS NULL AND expires_at>?
+    AND EXISTS (SELECT 1 FROM otps WHERE email=? AND purpose='new_device' AND code_hash=? AND expires_at>?)`)
+    .bind(t, ch.id, t, u.email, otpHash, t);
+  const consumeOtp = c.env.DB.prepare(`DELETE FROM otps WHERE email=? AND purpose='new_device' AND code_hash=?`).bind(u.email, otpHash);
+  const insertDevice = c.env.DB.prepare(`INSERT INTO trusted_devices
+    (user_id,token_hash,label,ua_hash,first_ip_hash,last_ip_hash,first_seen,last_seen,expires_at,revoked_at)
+    SELECT ?,?,?, ?,?,?, ?,?,?,NULL
+    WHERE EXISTS (SELECT 1 FROM auth_challenges WHERE id=? AND consumed_at=?)`)
+    .bind(u.id, ch.device_token_hash, 'متصفح موثوق', signals.uaHash, signals.ipHash, signals.ipHash, t, t, t + 90 * 86400000, ch.id, t);
+  const results = await c.env.DB.batch([claim, consumeOtp, insertDevice]);
+  if (!results[0]?.meta || results[0].meta.changes !== 1) throw new HttpError(400, 'challenge_expired');
+  // A ticket is returned only to the browser that initiated this challenge.
+  const trusted = await c.env.DB.prepare('SELECT id FROM trusted_devices WHERE token_hash=? AND user_id=? AND revoked_at IS NULL').bind(ch.device_token_hash, u.id).first();
+  if (!trusted) throw new HttpError(409, 'device_retry');
+  const result = await sessionReply(c, u, { deviceTrusted: true }, ticket, trusted.id);
+  try {
+    await sendMail(c, u.email, 'تم التحقق من جهاز جديد — ERU Hub',
+      mailHtml('تم تأكيد جهاز جديد', 'تم تأكيد تسجيل الدخول من متصفح جديد إلى حسابك. لو مش إنت، غيّر كلمة المرور وسجّل الخروج من كل الأجهزة.', '', 'يمكنك مراجعة الأجهزة الموثوقة وإلغاء أي جهاز لا تعرفه من إعدادات الأمان.'),
+      'تم تأكيد جهاز جديد على حسابك في ERU Hub. لو مش إنت، غيّر كلمة المرور وسجّل الخروج من كل الأجهزة.');
+  } catch (_) {}
+  return result;
+}
+
+async function authDeviceResend(c) {
+  const b = await bodyOf(c);
+  const challengeId = typeof b.challengeId === 'string' ? b.challengeId : '';
+  if (challengeId.length < 20 || challengeId.length > 100) throw new HttpError(400, 'bad');
+  await rate(c, 'deviceresend:' + clientIp(c), 10, 3600e3, 'otp_slow');
+  const ch = await c.env.DB.prepare(`SELECT user_id FROM auth_challenges
+    WHERE challenge_hash=? AND purpose='new_device' AND consumed_at IS NULL AND expires_at>?`)
+    .bind(await sha256hex(challengeId), Date.now()).first();
+  if (!ch) throw new HttpError(400, 'challenge_expired');
+  const u = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(ch.user_id).first();
+  if (!u || u.banned || !u.email_verified) throw new HttpError(403, 'auth');
+  await sendOtp(c, u.email, 'new_device', u.name);
+  return c.send({ ok: true });
+}
+
+// Authenticated device inventory: never expose device tokens or raw IP/UA.
+async function authDevices(c) {
+  const u = await authUser(c);
+  const rows = await c.env.DB.prepare(`SELECT id,label,first_seen,last_seen,expires_at,revoked_at,
+    CASE WHEN last_ip_hash IS NULL THEN 0 ELSE 1 END AS has_recent_network
+    FROM trusted_devices WHERE user_id=? ORDER BY revoked_at IS NULL DESC,last_seen DESC LIMIT 30`).bind(u.id).all();
+  return c.send({ ok: true, devices: rows.results || [] });
+}
+async function authDeviceRevoke(c) {
+  const u = await authUser(c);
+  const b = await bodyOf(c);
+  const id = Number(b.deviceId);
+  if (!Number.isSafeInteger(id) || id < 1) throw new HttpError(400, 'bad');
+  const t = Date.now();
+  const r = await c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE id=? AND user_id=? AND revoked_at IS NULL')
+    .bind(t, id, u.id).run();
+  if (r.meta && r.meta.changes) await c.env.DB.prepare('DELETE FROM sessions WHERE token_hash IN (SELECT session_hash FROM session_device_links WHERE device_id=?)').bind(id).run();
+  return c.send({ ok: true, revoked: !!(r.meta && r.meta.changes), sessionsRevoked: !!(r.meta && r.meta.changes) });
+}
+
 async function authComplete(c) {
   const u = await authUser(c);
   const b = await bodyOf(c);
@@ -1744,6 +1854,8 @@ const ROUTES = {
   'GET /api/news': newsList, 'POST /api/news': newsList,
   'POST /api/auth/register': authRegister, 'POST /api/auth/verify': authVerify, 'POST /api/auth/resend': authResend,
   'POST /api/auth/login': authLogin, 'POST /api/auth/forgot': authForgot, 'POST /api/auth/reset': authReset,
+  'POST /api/auth/device-verify': authDeviceVerify, 'POST /api/auth/device-resend': authDeviceResend,
+  'POST /api/auth/devices': authDevices, 'POST /api/auth/device-revoke': authDeviceRevoke,
   'POST /api/auth/logout': authLogout, 'POST /api/auth/logout-all': authLogoutAll, 'POST /api/auth/exchange': authExchange, 'POST /api/auth/complete': authComplete,
   'POST /api/me': meGet, 'POST /api/me/update': meUpdate, 'POST /api/me/avatar': meAvatar, 'POST /api/me/avatar/remove': meAvatarRemove, 'POST /api/me/delete': meDelete,
   'POST /api/user': userCard, 'GET /api/user': userCard,
