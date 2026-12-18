@@ -239,3 +239,11 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Self-service account deletion explicitly revokes trusted devices, consumes outstanding challenges, and deletes pending OAuth login codes before deleting the user. Existing foreign-key cascades remain an additional cleanup safeguard.
 - This is source-level consistency hardening. Concurrent ban-vs-login/device-verification tests and account-deletion cascade tests still require the full staging Worker runtime; the current staging Worker exposes only read-only health/schema endpoints.
 - No production deployment, migration, data change, or PR merge was performed.
+
+
+## Sensitive account updates (2026-12-18)
+
+- Password reset now deletes outstanding, unexchanged OAuth login codes in the same D1 batch that changes the password, revokes sessions and trusted devices, and consumes pending new-device challenges.
+- University-ID profile completion/update now enforces case-insensitive uniqueness in the conditional UPDATE itself. The existing staging schema has a non-unique lookup index on `users.uni_id`, so application-level conditional ownership is required; a conflict returns `uni_exists` rather than silently overwriting another user's identifier.
+- Email-change and authenticated password-change endpoints are not present in the reviewed Worker source; password recovery is handled by the OTP reset flow. No new email-change feature was introduced.
+- Staging schema/index inspection was read-only. Runtime concurrency tests for simultaneous university-ID claims and reset-vs-OAuth-exchange still require the full staging Worker API, which is not currently deployed.
