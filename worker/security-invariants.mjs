@@ -128,7 +128,7 @@ check('Owner role mutations recheck live authority inside each database write', 
 });
 
 check('Drive sync audit is persisted before external work and finalized with its outcome', () => {
-  const drive = section(worker, 'async function adminDriveCheck(c)', 'async function adminDriveStatus(c)');
+  const drive = section(worker, 'async function adminDriveCheck(c)', 'async function adminStatus(c)');
   const start = drive.indexOf("INSERT INTO audit");
   const sync = drive.indexOf("driveTick(c.env,c)");
   const finish = drive.indexOf("UPDATE audit SET meta=?");
