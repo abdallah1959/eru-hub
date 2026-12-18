@@ -680,6 +680,32 @@ check('Account deletion and audit insertion are part of the same guarded D1 batc
   assert.ok(del.includes('auditResult=results[results.length-1]'));
   assert.ok(del.includes("throw new HttpError(500,'audit_failed')"));
 });
+check('Push announcement creation and its audit entry are atomic before queueing delivery', () => {
+  const send = section(worker, 'async function adminPushSend(c)', 'async function adminPushJobs(c)');
+  assert.ok(send.includes('DB.batch(['));
+  assert.ok(send.includes("'push.send'"));
+  assert.ok(send.includes('WHERE changes()=1'));
+  assert.match(send, /throw new HttpError\(500,\s*'audit_failed'\)/);
+  assert.ok(send.indexOf('DB.batch([') < send.indexOf('enqueuePush('));
+  assert.ok(!send.includes('await audit(c, me, \'push.send\''));
+});
+check('Announcement deletion is audited only when the delete actually changes a row', () => {
+  const del = section(worker, 'async function adminAnnounceDelete(c)', '/* ---------- drive + health ---------- */');
+  assert.ok(del.includes('c.env.DB.batch(['));
+  assert.ok(del.includes("'announce.delete'"));
+  assert.ok(del.includes('WHERE changes()=1'));
+  assert.ok(del.includes('results[0].meta.changes'));
+  assert.match(del, /throw new HttpError\(500,\s*'audit_failed'\)/);
+});
+check('Exam schedule upsert and its audit record are committed together', () => {
+  const save = section(worker, 'async function adminExamsSave(c)', '/* ===================== private messaging + privacy ===================== */');
+  assert.ok(save.includes('c.env.DB.batch(['));
+  assert.ok(save.includes('ON CONFLICT(id) DO UPDATE'));
+  assert.ok(save.includes("'exams.update'"));
+  assert.ok(save.includes('WHERE changes()=1'));
+  assert.match(save, /throw new HttpError\(500,\s*'audit_failed'\)/);
+  assert.ok(!save.includes("await audit(c, me, 'exams.update'"));
+});
 check('Audit records are bounded and never exposed through a generic audit-list API', () => {
   const auditFn = section(worker, 'async function audit(c, u, action, target, meta)', '/* ===================== accounts (email + password) ===================== */');
   assert.ok(auditFn.includes('JSON.stringify(meta).slice(0, 500)'));
