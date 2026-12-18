@@ -7,16 +7,16 @@
 The standalone `*.patch.js` files are retained as review artifacts. They are not the source of truth for the integrated Worker.
 
 
-## Current verified staging snapshot — 2026-12-18 18:42 UTC
+## Current verified staging snapshot — 2026-12-18 18:46 UTC
 
 This section supersedes older dated notes below wherever they describe an earlier staging state.
 
-- The latest staging Worker deployment is version `fe52bcbb-097c-41d8-92c4-200cf13615af` at 100% traffic on `eru-student-hub-api-staging-qa`. Its D1 binding points to `eru-voice-staging-qa` only.
+- The latest staging Worker deployment is version `483dd9a3-4144-40f9-b777-afad72d2ab36` at 100% traffic on `eru-student-hub-api-staging-qa`. It includes the DM acceptance-response correction (no misleading expiry timestamp); the previous version was `fe52bcbb-097c-41d8-92c4-200cf13615af`. Its D1 binding points to `eru-voice-staging-qa` only.
 - Current staging Worker bindings are `DB`, `HASH_SALT`, `OTP_SECRET`, `PASSWORD_PEPPER`, `ALLOWED_ORIGINS`, and `SITE_URL`. No mail provider, Turnstile secret, Facebook app credentials, or disposable owner/admin test account is configured. Do not treat registration, OTP delivery, Facebook OAuth, CAPTCHA success/failure, or authenticated admin/owner E2E as tested.
 - Read-only D1 inspection confirms the required core tables and these indexes are present: six-digit unique indexes for users and pending registrations, the open university-ID dispute uniqueness index, and the Facebook OAuth pending-expiry index.
 - Read-only counts are zero for `users`, `sessions`, `oauth_pending`, and `uni_id_disputes`; `PRAGMA foreign_key_check` returns no rows. The checks made no database writes.
 - Disposable staging SQL regression tests previously verified the unique-ID constraints, dispute uniqueness/state lifecycle, per-message read-relative DM expiry, pending-request no-read behavior, atomic rate quota, OTP resend cooldown, and one-time Facebook pending-row consumption. These are D1-level tests, not Worker endpoint tests.
-- The current branch CI passes the Worker ES-module parse and all 16 structural security invariants. The latest PR remains open and draft. Production Worker, production D1, production secrets, and production schedules remain untouched.
+- The current branch CI passes the Worker ES-module parse and all 17 structural security invariants (run `50363914040`). The latest PR remains open and draft. Production Worker, production D1, production secrets, and production schedules remain untouched.
 
 ## Required D1 migration
 
@@ -470,3 +470,6 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - The accept/reject response no longer returns an `expiresAt` value for accepted requests. Acceptance changes the conversation state only; it does not start a timer.
 - The 24-hour expiry timestamp is assigned separately to each incoming message on its first read. The DM UI ignores the previous response field, so this is a contract clarification without a UI behavior change.
 - Added a structural regression invariant to prevent an acceptance-time message expiry update or misleading `expiresAt` response from being reintroduced.
+
+
+- Latest staging redeployment after the DM response contract correction: deployment `dd7c5384-a842-4add-9803-94973b902422`, Worker version `483dd9a3-4144-40f9-b777-afad72d2ab36`, 100% traffic. The staging D1 and secret/plain-text binding names were preserved and rechecked after deployment.
