@@ -1950,8 +1950,16 @@ async function dmRequest(c) {
     throw new HttpError(409,own&&own.state==='pending'?'incoming_request_exists':'request_pending',{conversationId:old.id});
   }
   const accepted=policy==='everyone';
-  const ins=await db.prepare("INSERT INTO dm_conversations (user_low_id,user_high_id,status,created_at,updated_at,accepted_at,last_message_at) VALUES (?,?,?,?,?,?,?)")
-    .bind(low,high,accepted?'accepted':'request',t,t,accepted?t:null,t).run();
+  let ins;
+  try {
+    ins=await db.prepare("INSERT INTO dm_conversations (user_low_id,user_high_id,status,created_at,updated_at,accepted_at,last_message_at) VALUES (?,?,?,?,?,?,?)")
+      .bind(low,high,accepted?'accepted':'request',t,t,accepted?t:null,t).run();
+  } catch(e) {
+    const raced=await db.prepare("SELECT id,status FROM dm_conversations WHERE user_low_id=? AND user_high_id=? AND status IN ('request','accepted') LIMIT 1").bind(low,high).first();
+    if(raced&&raced.status==='accepted') return c.send({ok:true,conversationId:raced.id,status:'accepted',existing:true});
+    if(raced) throw new HttpError(409,'request_pending',{conversationId:raced.id});
+    throw e;
+  }
   const cid=Number(ins.meta&&ins.meta.last_row_id);
   if(!cid) throw new HttpError(500,'dm_create');
   try {
