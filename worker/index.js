@@ -807,6 +807,11 @@ async function authDeviceVerify(c) {
     await sentinelEvent(c, 'device_verify_failed', 'high', ch.user_id, { reason: 'ticket_mismatch' });
     throw new HttpError(400, 'challenge_expired');
   }
+  const signals = await clientSignalHashes(c);
+  if (!ch.ua_hash || !safeEq(ch.ua_hash, signals.uaHash)) {
+    await sentinelEvent(c, 'device_verify_failed', 'medium', ch.user_id, { reason: 'user_agent_changed' });
+    throw new HttpError(400, 'challenge_expired');
+  }
   const u = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(ch.user_id).first();
   if (!u || u.banned || !u.email_verified) throw new HttpError(403, 'auth');
   let otpHash;
@@ -815,12 +820,11 @@ async function authDeviceVerify(c) {
     await sentinelEvent(c, 'device_verify_failed', 'medium', u.id, { reason: e.code === 'otp_locked' ? 'otp_locked' : 'invalid_otp' });
     throw e;
   }
-  const signals = await clientSignalHashes(c);
   const t = Date.now();
   const claim = c.env.DB.prepare(`UPDATE auth_challenges SET consumed_at=?
-    WHERE id=? AND consumed_at IS NULL AND expires_at>?
+    WHERE id=? AND consumed_at IS NULL AND expires_at>? AND ua_hash=?
     AND EXISTS (SELECT 1 FROM otps WHERE email=? AND purpose='new_device' AND code_hash=? AND expires_at>?)`)
-    .bind(t, ch.id, t, u.email, otpHash, t);
+    .bind(t, ch.id, t, signals.uaHash, u.email, otpHash, t);
   const consumeOtp = c.env.DB.prepare(`DELETE FROM otps WHERE email=? AND purpose='new_device' AND code_hash=?`).bind(u.email, otpHash);
   const insertDevice = c.env.DB.prepare(`INSERT INTO trusted_devices
     (user_id,token_hash,label,ua_hash,first_ip_hash,last_ip_hash,first_seen,last_seen,expires_at,revoked_at)
