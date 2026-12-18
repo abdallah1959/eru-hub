@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
-const [worker, schema, chat, account, admin, disputePage] = await Promise.all([
+const [worker, schema, chat, account, admin, disputePage, core] = await Promise.all([
   readFile('worker/index.js', 'utf8'),
   readFile('schema-upgrade.sql', 'utf8'),
   readFile('chat.html', 'utf8'),
   readFile('account.html', 'utf8'),
   readFile('admin.html', 'utf8'),
-  readFile('uni-id-dispute.html', 'utf8')
+  readFile('uni-id-dispute.html', 'utf8'),
+  readFile('core.js', 'utf8')
 ]);
 
 function section(source, start, end) {
@@ -193,6 +194,20 @@ check('Facebook email is independently verified before identity linking', () => 
   assert.ok(account.includes("if (e.code === 'otp_wait' && e.data.wait) startCountdown(e.data.wait)"));
   assert.ok(account.includes("location.href = S.next || 'index.html'"));
   assert.equal((account.match(/e_oauth_pending:/g) || []).length, 2, 'Facebook invalid-pending error must be translated in Arabic and English');
+});
+check('Push subscription ownership is enforced for registration, settings and removal', () => {
+  const subscribe = section(worker, 'async function pushSubscribe(', 'async function pushUnsubscribe(');
+  assert.ok(subscribe.includes('user_id=COALESCE(excluded.user_id,push_subs.user_id)'));
+  assert.ok(subscribe.includes('push_subs.user_id IS NULL OR push_subs.user_id=excluded.user_id'));
+  assert.ok(subscribe.includes("throw new HttpError(409, 'push_owner')"));
+  const unsubscribe = section(worker, 'async function pushUnsubscribe(', 'async function pushTopics(');
+  assert.ok(unsubscribe.includes('const me = await authUser(c)'));
+  assert.ok(unsubscribe.includes('DELETE FROM push_subs WHERE endpoint=? AND user_id=?'));
+  const topics = section(worker, 'async function pushTopics(', 'async function pushTest(');
+  assert.ok(topics.includes('const me = await authUser(c)'));
+  assert.ok(topics.includes('WHERE endpoint=? AND user_id=?'));
+  assert.ok(topics.includes("throw new HttpError(404, 'push_notfound')"));
+  assert.ok(core.includes('await push.disable().catch(() => {}); try { await api(\'/api/auth/logout\')'));
 });
 check('All inline scripts in edited HTML pages parse', () => {
   for (const [name, html] of Object.entries({ chat, account, admin, disputePage })) {
