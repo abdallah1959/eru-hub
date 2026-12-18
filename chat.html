@@ -130,9 +130,9 @@
     box.innerHTML=messages.map(m=>{
       const mine=Number(m.senderId)===Number(me.id);
       const when=new Date(m.createdAt).toLocaleString(E.L()==='ar'?'ar-EG':'en-GB',{dateStyle:'short',timeStyle:'short'});
-      return '<article class="msg '+(mine?'mine':'theirs')+'"><div>'+esc(m.body)+'</div><div class="msg-meta"><span>'+esc(when)+'</span>'+(mine&&m.readAt?'<span>✓✓</span>':'')+'<button type="button" data-react="'+Number(m.id)+'">'+tr().like+'</button></div></article>';
+      return '<article class="msg '+(mine?'mine':'theirs')+'"><div>'+esc(m.body)+'</div><div class="msg-meta"><span>'+esc(when)+'</span>'+(mine&&m.readAt?'<span>✓✓</span>':'')+'<button type="button" data-react="'+Number(m.id)+'">'+tr().like+(m.reactionCount?' '+Number(m.reactionCount):'')+'</button></div></article>';
     }).join('');
-    box.querySelectorAll('[data-react]').forEach(btn=>btn.onclick=async()=>{try{await E.api('/api/dm/react',{conversationId:active.id,messageId:Number(btn.dataset.react),emoji:'👍'});toast('👍');}catch(e){error(e);}});
+    box.querySelectorAll('[data-react]').forEach(btn=>btn.onclick=async()=>{try{await E.api('/api/dm/react',{conversationId:active.id,messageId:Number(btn.dataset.react),emoji:'👍'});const r=await E.api('/api/dm/messages',{conversationId:active.id});drawMessages(r.messages||[]);}catch(e){error(e);}});
     box.scrollTop=box.scrollHeight;
   }
   async function respond(action){try{await E.api('/api/dm/respond',{conversationId:active.id,action});toast(action==='accept'?tr().accepted:tr().rejected);await loadList();const current=items.find(x=>x.id===active.id);if(current)await openConversation(current.id);else clearThread();}catch(e){error(e);}}
