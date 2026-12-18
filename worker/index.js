@@ -247,9 +247,26 @@ async function authUser(c, required = true) {
   const tok = await tokenOf(c);
   let u = null;
   if (tok && tok.length >= 32 && tok.length <= 80) {
+    const hash = await sha256hex(tok), now = Date.now();
     const row = await c.env.DB.prepare(
-      `SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?`).bind(await sha256hex(tok), Date.now()).first();
-    if (row && !row.banned) u = row;
+      `SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?`).bind(hash, now).first();
+    if (row && !row.banned) {
+      u = row;
+    } else {
+      // Expired sessions must not leave their last device's private push route active.
+      const expired = await c.env.DB.prepare(`SELECT s.user_id,l.device_id FROM sessions s
+        LEFT JOIN session_device_links l ON l.session_hash=s.token_hash
+        WHERE s.token_hash=? AND s.expires_at<=?`).bind(hash, now).first();
+      if (expired) {
+        const statements = [];
+        if (expired.device_id != null) statements.push(c.env.DB.prepare(`DELETE FROM push_subs
+          WHERE user_id=? AND endpoint IN (SELECT endpoint FROM push_device_links WHERE device_id=?)
+          AND NOT EXISTS (SELECT 1 FROM sessions s JOIN session_device_links l ON l.session_hash=s.token_hash
+            WHERE l.device_id=? AND s.expires_at>?)`).bind(expired.user_id, expired.device_id, expired.device_id, now));
+        statements.push(c.env.DB.prepare('DELETE FROM sessions WHERE token_hash=? AND expires_at<=?').bind(hash, now));
+        await c.env.DB.batch(statements);
+      }
+    }
   }
   c._user = u;
   if (!u && required) throw new HttpError(401, 'auth');
@@ -908,8 +925,27 @@ async function authReset(c) {
   return sessionReply(c, u);
 }
 async function authLogout(c) {
-  const tok = await tokenOf(c);
-  if (tok) await c.env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(await sha256hex(tok)).run();
+  const tok = await tokenOf(c), b = await bodyOf(c);
+  if (tok && tok.length >= 32 && tok.length <= 80) {
+    const hash = await sha256hex(tok);
+    const session = await c.env.DB.prepare('SELECT user_id FROM sessions WHERE token_hash=?').bind(hash).first();
+    if (session) {
+      const statements = [
+        c.env.DB.prepare(`DELETE FROM push_subs WHERE user_id=? AND endpoint IN (
+          SELECT endpoint FROM push_device_links WHERE device_id IN (
+            SELECT device_id FROM session_device_links WHERE session_hash=?
+          )
+        )`).bind(session.user_id, hash)
+      ];
+      // Supports sessions created immediately after password reset, before this browser is trusted again.
+      if (typeof b.endpoint === 'string' && validPushEndpoint(b.endpoint))
+        statements.push(c.env.DB.prepare('DELETE FROM push_subs WHERE endpoint=? AND user_id=?').bind(b.endpoint, session.user_id));
+      statements.push(c.env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(hash));
+      await c.env.DB.batch(statements);
+    } else {
+      await c.env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(hash).run();
+    }
+  }
   return c.send({ ok: true });
 }
 async function authLogoutAll(c) {
@@ -1881,7 +1917,7 @@ async function pushSubscribe(c) {
        user_id=COALESCE(excluded.user_id,push_subs.user_id), topics=excluded.topics,
        fails=0
      WHERE push_subs.user_id IS NULL OR push_subs.user_id=excluded.user_id`
-  ).bind(s.endpoint, s.keys.p256dh, s.keys.auth, me ? me.id : null, topics, now, (c.req.headers.get('User-Agent') || '').slice(0, 100)).run();
+  ).bind(s.endpoint, s.keys.p256dh, s.keys.auth, linked ? me.id : null, topics, now, (c.req.headers.get('User-Agent') || '').slice(0, 100)).run();
   if (!saved.meta || saved.meta.changes !== 1) throw new HttpError(409, 'push_owner');
   if (linked) {
     await c.env.DB.prepare(`INSERT INTO push_device_links (endpoint,device_id,created_at)
