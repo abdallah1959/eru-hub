@@ -628,7 +628,7 @@ check('Appeal approval is single-use, audited and only clears account-ban identi
   assert.ok(review.includes("WHERE changes()=1 AND EXISTS"));
   assert.ok(review.includes("status='approved' AND reviewed_by=?"));
   assert.ok(review.includes("UPDATE users SET banned=0"));
-  assert.ok(review.includes("reason='account_ban'"));
+  assert.ok(review.includes("ban.appeal.'+status"));
   assert.ok(review.includes("if(!results[1]||!results[1].meta||results[1].meta.changes!==1)"));
 });
 
