@@ -2309,6 +2309,25 @@ async function adminAct(c) {
         DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND '+banGuard.sql).bind(revokedAt,target.id,...banGuard.values),
         DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND '+banGuard.sql).bind(revokedAt,target.id,...banGuard.values),
         DB.prepare('DELETE FROM login_codes WHERE user_id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
+
+        DB.prepare(`UPDATE dm_conversations SET status='blocked',updated_at=?
+          WHERE status IN ('request','accepted') AND (user_low_id=? OR user_high_id=?)
+            AND ${banGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(revokedAt,target.id,target.id,...banGuard.values,target.id),
+        DB.prepare(`UPDATE dm_members SET state='left'
+          WHERE conversation_id IN (SELECT id FROM dm_conversations WHERE status='blocked' AND (user_low_id=? OR user_high_id=?))
+            AND ${banGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(target.id,target.id,...banGuard.values,target.id),
+        DB.prepare(`DELETE FROM dm_messages WHERE expires_at IS NULL
+          AND conversation_id IN (SELECT id FROM dm_conversations WHERE status='blocked' AND (user_low_id=? OR user_high_id=?))
+            AND ${banGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(target.id,target.id,...banGuard.values,target.id),
+        DB.prepare(`DELETE FROM notifications
+          WHERE kind IN ('dm_request','dm_accepted','dm_rejected','dm_message')
+            AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.conversationId') END IN
+              (SELECT id FROM dm_conversations WHERE status='blocked' AND (user_low_id=? OR user_high_id=?))
+            AND ${banGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(target.id,target.id,...banGuard.values,target.id),
         ...identityStatements
       ]);
       if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'user_changed');
@@ -2416,6 +2435,25 @@ async function adminUserAct(c) {
         DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND '+mutationGuard.sql).bind(revokedAt,u.id,...mutationGuard.values),
         DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND '+mutationGuard.sql).bind(revokedAt,u.id,...mutationGuard.values),
         DB.prepare('DELETE FROM login_codes WHERE user_id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
+
+        DB.prepare(`UPDATE dm_conversations SET status='blocked',updated_at=?
+          WHERE status IN ('request','accepted') AND (user_low_id=? OR user_high_id=?)
+            AND ${mutationGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(revokedAt,u.id,u.id,...mutationGuard.values,u.id),
+        DB.prepare(`UPDATE dm_members SET state='left'
+          WHERE conversation_id IN (SELECT id FROM dm_conversations WHERE status='blocked' AND (user_low_id=? OR user_high_id=?))
+            AND ${mutationGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(u.id,u.id,...mutationGuard.values,u.id),
+        DB.prepare(`DELETE FROM dm_messages WHERE expires_at IS NULL
+          AND conversation_id IN (SELECT id FROM dm_conversations WHERE status='blocked' AND (user_low_id=? OR user_high_id=?))
+            AND ${mutationGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(u.id,u.id,...mutationGuard.values,u.id),
+        DB.prepare(`DELETE FROM notifications
+          WHERE kind IN ('dm_request','dm_accepted','dm_rejected','dm_message')
+            AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.conversationId') END IN
+              (SELECT id FROM dm_conversations WHERE status='blocked' AND (user_low_id=? OR user_high_id=?))
+            AND ${mutationGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(u.id,u.id,...mutationGuard.values,u.id),
         ...identityStatements
       ]);
       if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'user_changed');
