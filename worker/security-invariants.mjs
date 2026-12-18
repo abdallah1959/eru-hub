@@ -23,6 +23,15 @@ const checks = [];
 function check(name, fn) { fn(); checks.push(name); }
 
 // Protected routes never silently disable CAPTCHA when the secret is missing.
+check('API responses cannot cross an account/session switch', () => {
+  const session = section(core, '/* ---------- session ---------- */', '/* ---------- toast ---------- */');
+  assert.ok(session.includes('const requestToken = token(), requestRevision = authRevision'));
+  assert.ok(session.includes('requestRevision !== authRevision || requestToken !== token()'));
+  assert.ok(session.includes("throw staleAuthError()"));
+  assert.ok(session.includes("token() === requestToken && requestRevision === authRevision"));
+  assert.ok(session.includes("e.key === 'eru_token' || e.key === 'eru_user'"));
+  assert.ok(session.includes("const e = new Error('stale_session')"));
+});
 check('Failed password attempts are recorded without storing the submitted identifier', () => {
   const login = section(worker, 'async function authLogin(c)', 'async function beginDeviceChallenge(c, u)');
   assert.equal((login.match(/sentinelEvent\(c, 'login_failed'/g) || []).length, 2);
