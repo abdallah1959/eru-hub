@@ -38,7 +38,13 @@
   function setUser(u) { LS.set('eru_user', u); document.dispatchEvent(new CustomEvent('eru:auth')); }
   // Keep other tabs in sync without treating language/config storage as authentication changes.
   window.addEventListener('storage', e => {
-    if (e.key === 'eru_token' || e.key === 'eru_user') authChanged();
+    if (e.key === 'eru_token' && e.oldValue !== e.newValue) {
+      authChanged();
+      // Page-level private state (DM threads, profile forms, admin panels) is not reusable across accounts.
+      location.reload();
+      return;
+    }
+    if (e.key === 'eru_user') authChanged();
   });
   const staleAuthError = () => { const e = new Error('stale_session'); e.code = 'stale_session'; e.status = 409; return e; };
 
