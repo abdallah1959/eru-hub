@@ -9,7 +9,9 @@ const [worker, schema, chat, account, admin, disputePage, core] = await Promise.
   readFile('account.html', 'utf8'),
   readFile('admin.html', 'utf8'),
   readFile('uni-id-dispute.html', 'utf8'),
-  readFile('core.js', 'utf8')
+  readFile('core.js', 'utf8'),
+  readFile('worker/staging-authz-e2e.mjs', 'utf8'),
+  readFile('.github/workflows/staging-authz-e2e.yml', 'utf8')
 ]);
 
 function section(source, start, end) {
@@ -422,6 +424,44 @@ check('Sensitive admin review decisions and their audit rows are atomic', () => 
   assert.ok(security.includes("INSERT INTO audit"));
   assert.ok(security.includes("WHERE changes()=1"));
   assert.ok(security.includes("throw new HttpError(500,'audit_failed')"));
+});
+
+
+check('Staging authorization E2E is pinned to the isolated Worker and refuses production', () => {
+  assert.ok(stagingE2e.includes("parsedBase.protocol, 'https:'"));
+  assert.ok(stagingE2e.includes("parsedBase.hostname, 'eru-student-hub-api-staging-qa.abdoaali167.workers.dev'"));
+  assert.ok(stagingE2e.includes("parsedBase.pathname, '/'"));
+  assert.ok(stagingE2e.includes("parsedBase.search, ''"));
+  assert.ok(stagingE2e.includes("parsedBase.hash, ''"));
+  assert.ok(stagingE2e.includes("assert.notEqual(adminToken, ownerToken"));
+  assert.ok(stagingE2e.includes("assert.ok(adminToken && ownerToken"));
+});
+check('Staging authorization E2E covers the intended Owner/Admin role matrix without moderation mutations', () => {
+  for (const route of [
+    '/api/admin/dm/reports', '/api/admin/dm/report',
+    '/api/admin/security/events', '/api/admin/uni-id/disputes',
+    '/api/admin/appeals'
+  ]) assert.ok(stagingE2e.includes(route), `missing E2E route: ${route}`);
+  for (const assertion of [
+    "assert.equal(r.status, 401)", "assert.equal(r.status, 403)",
+    "assert.equal(r.status, 200)", "assert.ok(Array.isArray(r.data.reports))",
+    "assert.ok(Array.isArray(r.data.events))", "assert.ok(Array.isArray(r.data.disputes))",
+    "assert.ok(Array.isArray(r.data.appeals))", "reporter_email",
+    "uni_id", "snapshot"
+  ]) assert.ok(stagingE2e.includes(assertion), `missing E2E assertion: ${assertion}`);
+  assert.ok(!stagingE2e.includes('/api/admin/dm/report/review'));
+  assert.ok(!stagingE2e.includes('/api/admin/appeals/review'));
+  assert.ok(!stagingE2e.includes('/api/admin/uni-id/dispute/review'));
+  assert.ok(!stagingE2e.includes('/api/admin/security/review'));
+  assert.ok(stagingE2e.includes('No moderation state was changed'));
+});
+check('Staging authorization E2E secrets are scoped to a manual staging-only workflow', () => {
+  assert.ok(stagingWorkflow.includes('workflow_dispatch:'));
+  assert.ok(stagingWorkflow.includes('environment: staging'));
+  assert.ok(stagingWorkflow.includes('vars.ERU_E2E_BASE_URL'));
+  assert.ok(stagingWorkflow.includes('secrets.ERU_E2E_ADMIN_TOKEN'));
+  assert.ok(stagingWorkflow.includes('secrets.ERU_E2E_OWNER_TOKEN'));
+  assert.ok(stagingWorkflow.includes('node worker/staging-authz-e2e.mjs'));
 });
 
 console.log(`Security invariant checks passed: ${checks.length}`);
