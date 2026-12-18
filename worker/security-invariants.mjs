@@ -150,14 +150,14 @@ check('OAuth callback binds and atomically consumes browser state', () => {
 
 
 check('OAuth avatar imports are restricted to provider hosts and cannot follow redirects', () => {
-  assert.match(worker, /function trustedAvatarUrl\\(provider, value\\)/);
-  assert.match(worker, /provider === 'google'[\\s\\S]{0,220}googleusercontent\\.com/);
-  assert.match(worker, /provider === 'facebook'[\\s\\S]{0,220}fbcdn\\.net'[\\s\\S]{0,80}fbsbx\\.com/);
-  assert.match(worker, /provider === 'github'[\\s\\S]{0,120}avatars\\.githubusercontent\\.com/);
-  assert.match(worker, /redirect: 'manual'/);
-  assert.doesNotMatch(worker, /redirect: 'follow'/);
-  assert.match(worker, /if \\(trustedAvatarUrl\\(provider, p\\.picture\\)\\)/);
-  assert.match(worker, /async function importAvatar\\(c, userId, provider, url\\)/);
+  assert.ok(worker.includes('function trustedAvatarUrl(provider, value)'));
+  assert.ok(worker.includes("? ['googleusercontent.com']"));
+  assert.ok(worker.includes("? ['fbcdn.net', 'fbsbx.com']"));
+  assert.ok(worker.includes("? ['avatars.githubusercontent.com']"));
+  assert.ok(worker.includes("redirect: 'manual'"));
+  assert.ok(!worker.includes("redirect: 'follow'"));
+  assert.ok(worker.includes('trustedAvatarUrl(provider, p.picture)'));
+  assert.ok(worker.includes('async function importAvatar(c, userId, provider, url)'));
 });
 check('Facebook email is independently verified before identity linking', () => {
   const profile = section(worker, 'async function oauthProfile(', 'async function oauthUser(');
