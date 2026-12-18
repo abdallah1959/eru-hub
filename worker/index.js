@@ -2936,7 +2936,11 @@ async function dmRequest(c) {
   const policy=p?p.dm_policy:'requests';
   if(policy==='closed') throw new HttpError(403,'dm_closed');
   const low=Math.min(me.id,recipient.id),high=Math.max(me.id,recipient.id);
-  const old=await db.prepare("SELECT id,status FROM dm_conversations WHERE user_low_id=? AND user_high_id=? AND status IN ('request','accepted') LIMIT 1").bind(low,high).first();
+  const old=await db.prepare(`SELECT id,status FROM dm_conversations
+    WHERE user_low_id=? AND user_high_id=? AND status IN ('request','accepted')
+      AND NOT EXISTS (SELECT 1 FROM user_blocks ub
+        WHERE (ub.blocker_user_id=? AND ub.blocked_user_id=?) OR (ub.blocker_user_id=? AND ub.blocked_user_id=?))
+    LIMIT 1`).bind(low,high,me.id,recipient.id,recipient.id,me.id).first();
   if(old) {
     if(old.status==='accepted') return c.send({ok:true,conversationId:old.id,status:'accepted',existing:true});
     const own=await db.prepare("SELECT state FROM dm_members WHERE conversation_id=? AND user_id=?").bind(old.id,me.id).first();
@@ -2953,7 +2957,11 @@ async function dmRequest(c) {
       .bind(low,high,accepted?'accepted':'request',t,t,accepted?t:null,t,me.id,recipient.id,me.id,recipient.id,recipient.id,me.id).run();
     if(Number(ins.meta&&ins.meta.changes)!==1) throw new HttpError(403,'dm_unavailable');
   } catch(e) {
-    const raced=await db.prepare("SELECT id,status FROM dm_conversations WHERE user_low_id=? AND user_high_id=? AND status IN ('request','accepted') LIMIT 1").bind(low,high).first();
+    const raced=await db.prepare(`SELECT id,status FROM dm_conversations
+      WHERE user_low_id=? AND user_high_id=? AND status IN ('request','accepted')
+        AND NOT EXISTS (SELECT 1 FROM user_blocks ub
+          WHERE (ub.blocker_user_id=? AND ub.blocked_user_id=?) OR (ub.blocker_user_id=? AND ub.blocked_user_id=?))
+      LIMIT 1`).bind(low,high,me.id,recipient.id,recipient.id,me.id).first();
     if(raced&&raced.status==='accepted') return c.send({ok:true,conversationId:raced.id,status:'accepted',existing:true});
     if(raced) throw new HttpError(409,'request_pending',{conversationId:raced.id});
     throw e;
@@ -2994,7 +3002,12 @@ async function dmRespond(c) {
   const other=await dmOtherUser(db,id,me.id);
   if(action==='accept') {
     await db.batch([
-      db.prepare("UPDATE dm_conversations SET status='accepted',accepted_at=?,updated_at=? WHERE id=? AND status='request' AND EXISTS (SELECT 1 FROM dm_members WHERE conversation_id=? AND user_id=? AND state='pending')").bind(t,t,id,id,me.id),
+      db.prepare(`UPDATE dm_conversations SET status='accepted',accepted_at=?,updated_at=?
+        WHERE id=? AND status='request'
+          AND EXISTS (SELECT 1 FROM dm_members WHERE conversation_id=? AND user_id=? AND state='pending')
+          AND NOT EXISTS (SELECT 1 FROM dm_members mine JOIN dm_members other ON other.conversation_id=mine.conversation_id AND other.user_id<>mine.user_id
+            JOIN user_blocks ub ON (ub.blocker_user_id=mine.user_id AND ub.blocked_user_id=other.user_id) OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=mine.user_id)
+            WHERE mine.conversation_id=? AND mine.user_id=?)`).bind(t,t,id,id,me.id,id,me.id),
       db.prepare("UPDATE dm_members SET state='accepted' WHERE conversation_id=? AND EXISTS (SELECT 1 FROM dm_conversations WHERE id=? AND status='accepted')").bind(id,id),
       // The incoming-request alert is obsolete once the recipient accepts.
       db.prepare("DELETE FROM notifications WHERE user_id=? AND kind='dm_request' AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.conversationId') END=?").bind(me.id,id)
@@ -3134,8 +3147,8 @@ async function dmBlock(c) {
     await db.prepare("DELETE FROM user_blocks WHERE blocker_user_id=? AND blocked_user_id=?").bind(me.id,other).run();
     return c.send({ok:true,blocked:false});
   }
-  await db.prepare("INSERT OR IGNORE INTO user_blocks (blocker_user_id,blocked_user_id,created_at) VALUES (?,?,?)").bind(me.id,other,Date.now()).run();
   await db.batch([
+    db.prepare("INSERT OR IGNORE INTO user_blocks (blocker_user_id,blocked_user_id,created_at) VALUES (?,?,?)").bind(me.id,other,Date.now()),
     db.prepare("UPDATE dm_conversations SET status='blocked',updated_at=? WHERE status IN ('request','accepted') AND user_low_id=? AND user_high_id=?").bind(Date.now(),low,high),
     db.prepare("UPDATE dm_members SET state='left' WHERE user_id IN (?,?) AND conversation_id IN (SELECT id FROM dm_conversations WHERE status='blocked' AND user_low_id=? AND user_high_id=?)").bind(me.id,other,low,high),
     // Pending request messages have no expiry until acceptance, so purge them when the pair is blocked.
