@@ -1968,7 +1968,8 @@ async function pushSubscribe(c) {
   if (!validPushEndpoint(s.endpoint) || !s.keys || typeof s.keys.p256dh !== 'string' || typeof s.keys.auth !== 'string') throw new HttpError(400, 'bad');
   if (unb64u(s.keys.p256dh).length !== 65 || unb64u(s.keys.auth).length !== 16) throw new HttpError(400, 'bad');
   await rate(c, 'sub:' + clientIp(c), 20, 3600e3);
-  const topics = Array.isArray(b.topics) ? [...new Set(b.topics.filter(t => TOPICS.includes(t)))].join(',') : 'news,drive,replies,dm';
+  const topicsProvided = Array.isArray(b.topics);
+  const topics = topicsProvided ? [...new Set(b.topics.filter(t => TOPICS.includes(t)))].join(',') : 'news,drive,replies,dm';
   const now = Date.now();
   const token = me ? await tokenOf(c) : null;
   const sessionHash = token ? await sha256hex(token) : null;
@@ -1988,10 +1989,11 @@ async function pushSubscribe(c) {
     `INSERT INTO push_subs (endpoint,p256dh,auth,user_id,topics,created_at,ua) VALUES (?,?,?,?,?,?,?)
      ON CONFLICT(endpoint) DO UPDATE SET
        p256dh=excluded.p256dh, auth=excluded.auth,
-       user_id=COALESCE(excluded.user_id,push_subs.user_id), topics=excluded.topics,
+       user_id=COALESCE(excluded.user_id,push_subs.user_id),
+       topics=CASE WHEN ?=1 THEN excluded.topics ELSE push_subs.topics END,
        fails=0
      WHERE push_subs.user_id IS NULL OR push_subs.user_id=excluded.user_id`
-  ).bind(s.endpoint, s.keys.p256dh, s.keys.auth, linked ? me.id : null, topics, now, (c.req.headers.get('User-Agent') || '').slice(0, 100)).run();
+  ).bind(s.endpoint, s.keys.p256dh, s.keys.auth, linked ? me.id : null, topics, now, (c.req.headers.get('User-Agent') || '').slice(0, 100), topicsProvided ? 1 : 0).run();
   if (!saved.meta || saved.meta.changes !== 1) throw new HttpError(409, 'push_owner');
   if (linked) {
     await c.env.DB.prepare(`INSERT INTO push_device_links (endpoint,device_id,created_at)
