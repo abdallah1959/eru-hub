@@ -1485,7 +1485,7 @@ async function meDelete(c) {
     DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND '+eligible).bind(Date.now(),u.id,u.id),
     DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND '+eligible).bind(Date.now(),u.id,u.id),
     DB.prepare('DELETE FROM login_codes WHERE user_id=? AND '+eligible).bind(u.id,u.id),
-    DB.prepare('DELETE FROM push_subs WHERE user_id=? AND '+eligible).bind(u.id,u.id),
+    DB.prepare('DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND '+eligible).bind(u.id,u.id,u.id),
     DB.prepare('DELETE FROM avatars WHERE user_id=? AND '+eligible).bind(u.id,u.id),
     DB.prepare('DELETE FROM identities WHERE user_id=? AND '+eligible).bind(u.id,u.id),
     // Re-check the protected role and account state in every cleanup statement and at deletion.
@@ -2482,7 +2482,7 @@ async function adminDeleteUser(c) {
     DB.prepare("UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND "+actorGuard).bind(Date.now(),id,me.id),
     DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND "+actorGuard).bind(Date.now(),id,me.id),
     DB.prepare("DELETE FROM login_codes WHERE user_id=? AND "+actorGuard).bind(id,me.id),
-    DB.prepare("DELETE FROM push_subs WHERE user_id=? AND "+actorGuard).bind(id,me.id),
+    DB.prepare("DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND "+actorGuard).bind(id,id,me.id),
     DB.prepare("DELETE FROM avatars WHERE user_id=? AND "+actorGuard).bind(id,me.id),
     DB.prepare("DELETE FROM identities WHERE user_id=? AND "+actorGuard).bind(id,me.id),
     DB.prepare("DELETE FROM users WHERE id=? AND role<>'owner' AND "+actorGuard).bind(id,me.id),
