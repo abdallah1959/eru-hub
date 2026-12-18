@@ -300,3 +300,21 @@ UPDATE dm_messages SET expires_at=read_at+86400000
   WHERE read_at IS NOT NULL AND deleted_at IS NULL;
 UPDATE dm_messages SET expires_at=NULL
   WHERE read_at IS NULL AND deleted_at IS NULL;
+
+-- Student-submitted university-ID ownership disputes. The full ID is visible only to the owner endpoint.
+CREATE TABLE IF NOT EXISTS uni_id_disputes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uni_id TEXT NOT NULL CHECK (length(uni_id)=6 AND uni_id NOT GLOB '*[^0-9]*'),
+  uni_id_hash TEXT NOT NULL,
+  reporter_email TEXT NOT NULL,
+  reporter_name TEXT NOT NULL,
+  reason TEXT NOT NULL CHECK (length(reason) BETWEEN 20 AND 1000),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','reviewing','resolved','dismissed')),
+  admin_note TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  reviewed_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_uni_id_disputes_status ON uni_id_disputes(status, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_uni_id_disputes_open_id ON uni_id_disputes(uni_id_hash) WHERE status IN ('pending','reviewing');
