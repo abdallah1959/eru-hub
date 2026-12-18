@@ -622,6 +622,8 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 
 - Review-state transitions now update the report and insert the corresponding dm.report.review audit row in the same D1 batch. The audit insert is conditional on the exact report ID, resulting status, reviewer, and review timestamp written by that transition.
 - If the audit insert fails, the D1 batch is expected to roll back rather than leave a report status change without its audit record. The handler also checks both statement change counts before returning success.
+
+- The conditional audit INSERT also requires SQLite `changes()=1`, so it only records the immediately preceding successful report transition; a no-op or competing transition cannot create a misleading audit entry.
 - Source regression coverage requires the transactional batch and rejects the previous best-effort audit path. Authenticated HTTP and forced audit-insert failure tests remain required on staging.
 - DM report content remains Owner-only and access still uses auditRequired; regular Admins can list metadata and perform permitted status transitions but cannot retrieve snapshot content.
 - Account deletion currently cascades the conversation and reporter references, so associated report evidence is deleted as well. Retention after account deletion remains an explicit privacy/product policy decision; no schema change was made in this update.
