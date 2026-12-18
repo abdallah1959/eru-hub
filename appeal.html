@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ar" dir="rtl" class="e-html">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1535"><meta name="robots" content="noindex">
+<title>مراجعة إيقاف الحساب · ERU Hub</title>
+<link rel="icon" href="icons/icon-192.png"><link rel="stylesheet" href="eru.css">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+.ap-wrap{width:min(560px,100%);margin:26px auto;padding:14px}
+.ap-card{padding:22px;border:1px solid var(--gb);border-radius:20px;background:var(--g);backdrop-filter:blur(12px)}
+.ap-card h1{font-size:1.35rem;margin:0 0 8px}.ap-card p{color:var(--soft);line-height:1.8}
+.ap-field{display:grid;gap:6px;margin:14px 0}.ap-field input,.ap-field textarea{width:100%;font:inherit;color:inherit;background:rgba(255,255,255,.06);border:1px solid var(--gb);border-radius:12px;padding:11px}
+.ap-field textarea{min-height:130px;resize:vertical}.ap-note{font-size:.82rem;color:var(--soft)}
+</style>
+</head>
+<body class="e-page">
+<div class="e-wrap e-narrow">
+ <div class="e-bar bar"></div>
+ <main class="ap-wrap">
+  <section class="ap-card">
+   <h1>🧾 طلب مراجعة إيقاف الحساب</h1>
+   <p>لو شايف إن إيقاف حسابك حصل بالخطأ، تقدر تطلب مراجعته. هنحتاج تأكيد ملكيتك للبريد الإلكتروني المرتبط بالحساب.</p>
+   <form id="emailForm">
+    <label class="ap-field"><b>البريد الإلكتروني</b><input id="email" type="email" maxlength="254" required autocomplete="email" dir="ltr" placeholder="name@example.com"></label>
+    <button class="e-btn" id="sendCode">إرسال رمز التحقق</button>
+   </form>
+   <div id="verifyArea" hidden>
+    <div class="notice" style="margin-top:14px">لو البريد مرتبط بحساب موقوف، هيوصلك رمز تحقق. افحص صندوق الوارد والرسائل غير المرغوب فيها.</div>
+    <form id="appealForm">
+     <label class="ap-field"><b>رمز التحقق</b><input id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required dir="ltr" autocomplete="one-time-code" placeholder="000000"></label>
+     <label class="ap-field"><b>سبب طلب المراجعة</b><textarea id="reason" minlength="20" maxlength="1000" required placeholder="اشرح باختصار سبب اعتقادك أن الإيقاف يحتاج إلى مراجعة (20 حرفًا على الأقل)."></textarea><span class="ap-note">من 20 إلى 1000 حرف. لا تكتب كلمة المرور أو أي رمز تحقق داخل السبب.</span></label>
+     <button class="e-btn" id="submitAppeal">إرسال طلب المراجعة</button>
+    </form>
+   </div>
+   <div id="result" class="notice" hidden></div>
+   <p class="ap-note">إرسال الطلب لا يعني رفع الإيقاف تلقائيًا؛ تتم مراجعته من الإدارة.</p>
+   <a class="e-btn ghost" href="account.html" style="display:inline-flex;margin-top:8px">العودة لتسجيل الدخول</a>
+  </section>
+ </main>
+</div>
+<script src="voice-config.js"></script><script src="core.js"></script>
+<script>
+(() => {
+ 'use strict';
+ const E=window.ERU,$=id=>document.getElementById(id);
+ let email='';
+ E.mountBar();
+ $('emailForm').onsubmit=async ev=>{
+  ev.preventDefault();email=$('email').value.trim().toLowerCase();
+  const b=$('sendCode');b.disabled=true;b.classList.add('load');
+  try{
+   await E.api('/api/appeals/request',{email});
+   $('verifyArea').hidden=false;
+   $('result').hidden=false;
+   $('result').textContent='لو البريد مرتبط بحساب موقوف، تم إرسال رمز التحقق. لو لم يصلك، راجع البريد غير المرغوب فيه وحاول لاحقًا.';
+  }catch(e){E.toast(e.code==='email'?'تأكد من كتابة بريد إلكتروني صحيح.':'تعذر تنفيذ الطلب الآن. حاول لاحقًا.',true);}
+  finally{b.disabled=false;b.classList.remove('load');}
+ };
+ $('appealForm').onsubmit=async ev=>{
+  ev.preventDefault();
+  const b=$('submitAppeal');b.disabled=true;b.classList.add('load');
+  try{
+   await E.api('/api/appeals/submit',{email,code:$('code').value.trim(),reason:$('reason').value.trim()});
+   $('verifyArea').hidden=true;
+   $('result').hidden=false;
+   $('result').textContent='تم استلام طلبك إذا كان الحساب مؤهلًا للمراجعة. ستقوم الإدارة بمراجعته.';
+  }catch(e){
+   const msg={otp:'رمز التحقق غير صحيح أو انتهت صلاحيته.',otp_locked:'تم تجاوز عدد المحاولات. اطلب رمزًا جديدًا لاحقًا.',appeal_data:'راجع رمز التحقق وسبب الطلب (20 حرفًا على الأقل).',slow:'طلبات كثيرة في وقت قصير. حاول لاحقًا.'};
+   E.toast(msg[e.code]||'تعذر إرسال الطلب. حاول مرة أخرى.',true);
+  }finally{b.disabled=false;b.classList.remove('load');}
+ };
+})();
+</script>
+</body></html>
