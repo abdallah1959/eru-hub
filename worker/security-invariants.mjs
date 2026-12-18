@@ -560,6 +560,13 @@ check('Expired DM cleanup removes associated message notifications atomically', 
   const notificationDelete = cleanup.indexOf("DELETE FROM notifications WHERE kind='dm_message'");
   const messageDelete = cleanup.indexOf('DELETE FROM dm_messages WHERE expires_at IS NOT NULL AND expires_at<=?');
   assert.ok(cleanup.includes('await env.DB.batch(['));
+  const stale = cleanup.indexOf('DELETE FROM notifications AS n');
+  assert.ok(stale >= 0 && stale < notificationDelete);
+  assert.ok(cleanup.includes("n.kind='dm_request' AND dc.status='request' AND mine.state='pending'"));
+  assert.ok(cleanup.includes("n.kind='dm_accepted' AND dc.status='accepted' AND mine.state='accepted'"));
+  assert.ok(cleanup.includes("n.kind='dm_rejected' AND dc.status='rejected' AND mine.state='rejected'"));
+  assert.ok(cleanup.includes("m.conversation_id=dc.id AND m.deleted_at IS NULL"));
+  assert.ok(cleanup.includes('JOIN user_blocks ub'));
   assert.ok(notificationDelete >= 0 && messageDelete > notificationDelete);
   assert.match(cleanup, /json_valid\(payload_json\)/);
   assert.match(cleanup, /json_extract\(payload_json,'\$\.messageId'\)/);
