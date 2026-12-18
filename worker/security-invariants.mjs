@@ -143,6 +143,13 @@ check('University-ID password recovery has per-ID throttling and ban-safe sessio
 });
 
 // Pending requests are preview-only; accepted message reads start each message TTL.
+check('Duplicate in-app DM notifications do not send duplicate web pushes', () => {
+  const notify = section(worker, 'async function dmNotify(c,uid,kind,title,url,payload)', 'async function dmRequest(c)');
+  assert.ok(notify.includes('INSERT OR IGNORE INTO notifications'));
+  assert.ok(notify.includes('Number(inserted.meta&&inserted.meta.changes)===1'));
+  assert.ok(notify.indexOf('Number(inserted.meta&&inserted.meta.changes)===1') < notify.indexOf('await notifyUser'));
+  assert.ok(notify.includes('if(Number(inserted.meta&&inserted.meta.changes)===1)'));
+});
 check('Rejected DM request alerts do not deep-link to an unavailable conversation', () => {
   const respond = section(worker, 'async function dmRespond(c)', 'async function dmConversations(c)');
   assert.ok(respond.includes("action==='accept'?'chat.html?c='+id:'chat.html'"));
