@@ -526,7 +526,7 @@ check('DM account deletion cascades erase linked report evidence', () => {
   const ownerDelete = section(worker, 'async function adminDeleteUser(c)', 'async function adminAdmins(c)');
   assert.ok(selfDelete.includes("DELETE FROM users WHERE id=? AND role<>'owner' AND banned=0"));
   assert.ok(selfDelete.includes('eligible="EXISTS (SELECT 1 FROM users WHERE id=? AND role<>\'owner\' AND banned=0)"'));
-  assert.ok(selfDelete.split('AND ${eligible}').length-1>=12, 'every cleanup statement must re-check the account state');
+  assert.ok((selfDelete.split('AND ${eligible}').length-1)+(selfDelete.split("AND '+eligible").length-1)+(selfDelete.split('AND "+eligible').length-1)>=12, 'every cleanup statement must re-check the account state');
   assert.ok(selfDelete.includes("const deleted=results[results.length-1]"));
   assert.ok(selfDelete.includes("deleted.meta.changes!==1"));
   assert.ok(ownerDelete.includes("DELETE FROM users WHERE id=? AND role<>'owner'"));
