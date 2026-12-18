@@ -1873,8 +1873,11 @@ async function sendOnePush(env, sub, body, eph, opts = {}) {
 /* ---- who gets a job ---- */
 function audienceSql(job) {
   const topic = `(',' || topics || ',') LIKE ?`;
-  if (String(job.audience).startsWith('user:')) return { sql: `${topic} AND user_id=?`, params: [`%,${job.topic},%`, toInt(String(job.audience).slice(5))] };
-  return { sql: topic, params: [`%,${job.topic},%`] };
+  const dmPreference = job.topic === 'dm'
+    ? " AND NOT EXISTS (SELECT 1 FROM notification_preferences np WHERE np.user_id=push_subs.user_id AND np.dm_enabled=0)"
+    : '';
+  if (String(job.audience).startsWith('user:')) return { sql: `${topic} AND user_id=?${dmPreference}`, params: [`%,${job.topic},%`, toInt(String(job.audience).slice(5))] };
+  return { sql: topic + dmPreference, params: [`%,${job.topic},%`] };
 }
 async function processChunk(env, jobId, ids) {
   const DB = env.DB;
