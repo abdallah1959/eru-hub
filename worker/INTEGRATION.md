@@ -513,5 +513,5 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Avatar fetches use manual redirect handling, so a trusted image host cannot redirect the Worker to an arbitrary URL. Invalid/unrecognized avatar URLs are not stored as external profile images.
 - Added a security regression invariant for provider-host allowlisting, redirect behavior, and both OAuth avatar persistence paths.
 - GitHub Actions PR run 50367618831 passed Worker ES-module parsing and all 21 structural security invariants. An earlier failed run exposed a test-regex typo and an over-broad redirect assertion; both were corrected before the passing run.
-- Deployed the corrected Worker to isolated staging only: deployment eee6e3cd-cb25-49b5-9d50-99db470d33d2, 100% traffic. Cloudflare architecture inspection confirmed the staging D1 binding and existing schedule remain connected.
+- Deployed the corrected Worker to isolated staging only: deployment ae1addf7-35dc-4408-826d-83577a6717e1 (Worker version eee6e3cd-cb25-49b5-9d50-99db470d33d2), 100% traffic. Cloudflare architecture inspection confirmed the staging D1 binding and existing schedule remain connected.
 - No production Worker, production D1, static frontend, or PR merge was changed. This is a source/CI/staging deployment check, not an authenticated OAuth or browser end-to-end test.
