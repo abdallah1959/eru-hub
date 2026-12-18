@@ -284,9 +284,9 @@ async function sentinelEvent(c, type, severity = 'medium', actorUserId = null, d
       ? Number(actorUserId) : null;
     const now = Date.now();
     const prior = await c.env.DB.prepare(`SELECT id FROM security_events
-      WHERE event_type=? AND ip_hash IS ? AND path=? AND created_at>?
+      WHERE event_type=? AND ip_hash IS ? AND path=? AND actor_user_id IS ? AND created_at>?
       ORDER BY created_at DESC LIMIT 1`)
-      .bind(type, ipHash, path, now - 30000).first();
+      .bind(type, ipHash, path, actor, now - 30000).first();
     if (prior) return;
     await c.env.DB.prepare(`INSERT INTO security_events
       (event_type,severity,actor_user_id,ip_hash,country,region,ua_hash,path,request_id,details_json,created_at)
