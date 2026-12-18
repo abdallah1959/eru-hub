@@ -22,7 +22,7 @@ async function sendOtp(c, email, purpose, name) {
       mailHtml(verify ? 'أكّد بريدك الإلكتروني' : 'استعادة كلمة المرور',
         verify ? `أهلاً ${name || ''}، اكتب الرمز ده في الموقع عشان نأكد إن البريد بتاعك.` : `اكتب الرمز ده في الموقع عشان تختار كلمة مرور جديدة.`,
         code, 'الرمز صالح 10 دقايق. لو إنت مطلبتوش، تجاهل الرسالة وماتقولوش لحد.'),
-      `${code}\\nالرمز صالح 10 دقايق.`);
+      `${code}\nالرمز صالح 10 دقايق.`);
   } catch (e) {
     await c.env.DB.prepare('DELETE FROM otps WHERE email=? AND purpose=? AND code_hash=?').bind(email, purpose, hash).run();
     throw e;
@@ -35,7 +35,7 @@ async function checkOtp(c, email, purpose, code, consume = true) {
   if (!row || row.expires_at < Date.now()) throw new HttpError(400, 'otp');
   if (row.attempts >= LIM.otpTries) throw new HttpError(429, 'otp_locked');
   const key = c.env.OTP_SECRET || c.env.HASH_SALT || 'eru-otp';
-  const want = await hmacHex(key, `${email}|${purpose}|${String(code || '').replace(/\\D/g, '')}`);
+  const want = await hmacHex(key, `${email}|${purpose}|${String(code || '').replace(/\D/g, '')}`);
   if (!safeEq(want, row.code_hash)) {
     await c.env.DB.prepare('UPDATE otps SET attempts=attempts+1 WHERE email=? AND purpose=?').bind(email, purpose).run();
     throw new HttpError(400, 'otp');
