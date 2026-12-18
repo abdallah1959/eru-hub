@@ -1521,7 +1521,7 @@ const MSG_SQL = `SELECT m.*, u.name AS un, u.username AS uu, u.role AS ur, u.ava
   FROM messages m
   LEFT JOIN users u ON u.id=m.user_id
   LEFT JOIN user_privacy_settings up ON up.user_id=u.id
-  LEFT JOIN messages q ON q.id=m.quote_id AND q.status='approved'
+  LEFT JOIN messages q ON q.id=m.quote_id AND q.status='approved' AND q.visibility='public'
   LEFT JOIN users qu ON qu.id=q.user_id
   LEFT JOIN user_privacy_settings qp ON qp.user_id=qu.id`;
 
