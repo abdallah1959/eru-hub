@@ -130,7 +130,9 @@ async function rate(c, key, max, windowMs, code = 'slow') {
 /* ---------- Turnstile ---------- */
 async function captcha(c, token) {
   const secret = c.env.TURNSTILE_SECRET;
-  if (!secret) return;
+  // Protected routes must fail closed when Turnstile is not configured.
+  // This prevents an incomplete staging/prod configuration from silently disabling CAPTCHA.
+  if (!secret) throw new HttpError(503, 'captcha_unconfigured');
   let ok = false;
   try {
     if (token && typeof token === 'string') {
