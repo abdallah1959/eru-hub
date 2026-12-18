@@ -508,11 +508,11 @@ async function sessionReply(c, u, extra, trustedToken, trustedDeviceId) {
   const expires = t + LIM.sessionDays * 86400000;
   const ua = (c.req.headers.get('User-Agent') || '').slice(0, 120);
   const statements = trustedDeviceId ? [
-    c.env.DB.prepare('INSERT INTO sessions (token_hash,user_id,created_at,expires_at,ua) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM trusted_devices WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>?)').bind(sessionHash, u.id, t, expires, ua, trustedDeviceId, u.id, t),
+    c.env.DB.prepare('INSERT INTO sessions (token_hash,user_id,created_at,expires_at,ua) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM trusted_devices WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>?) AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)').bind(sessionHash, u.id, t, expires, ua, trustedDeviceId, u.id, t, u.id),
     c.env.DB.prepare('INSERT INTO session_device_links (session_hash,device_id,created_at) SELECT ?,id,? FROM trusted_devices WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>? AND EXISTS (SELECT 1 FROM sessions WHERE token_hash=? AND user_id=?)').bind(sessionHash, t, trustedDeviceId, u.id, t, sessionHash, u.id),
     c.env.DB.prepare('UPDATE users SET last_login=? WHERE id=?').bind(t, u.id)
   ] : [
-    c.env.DB.prepare('INSERT INTO sessions (token_hash,user_id,created_at,expires_at,ua) VALUES (?,?,?,?,?)').bind(sessionHash, u.id, t, expires, ua),
+    c.env.DB.prepare('INSERT INTO sessions (token_hash,user_id,created_at,expires_at,ua) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)').bind(sessionHash, u.id, t, expires, ua, u.id),
     c.env.DB.prepare('UPDATE users SET last_login=? WHERE id=?').bind(t, u.id)
   ];
   const saved = await c.env.DB.batch(statements);
@@ -856,8 +856,9 @@ async function authForgotByUni(c) {
   return c.send({ok:true,emailHint:u&&!u.banned&&u.email_verified?maskEmail(u.email):null});
 }
 async function authResetByUni(c) {
-  const b=await bodyOf(c),uni=validUni(b.uniId);
+  const b=await bodyOf(c),uni=validUni(b.uniId),key=await identityHash(c,'university_id',uni);
   await rate(c,'reset-uni-ip:'+clientIp(c),20,3600000);
+  await rate(c,'reset-uni:'+key,5,3600000);
   const u=await c.env.DB.prepare("SELECT * FROM users WHERE uni_id=? LIMIT 1").bind(uni).first();
   if(!u||u.banned||!u.email_verified) throw new HttpError(400,'otp');
   checkPasswordPolicy(b.password,u.email);
@@ -866,12 +867,14 @@ async function authResetByUni(c) {
   if(!current||current.banned) throw new HttpError(400,'otp');
   const hash=await hashPassword(b.password,c.env),resetAt=Date.now();
   await c.env.DB.batch([
-    c.env.DB.prepare('UPDATE users SET pass_hash=? WHERE id=? AND uni_id=?').bind(hash,u.id,uni),
+    c.env.DB.prepare('UPDATE users SET pass_hash=? WHERE id=? AND uni_id=? AND banned=0').bind(hash,u.id,uni),
     c.env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id),
     c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(resetAt,u.id),
     c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND purpose='new_device' AND consumed_at IS NULL").bind(resetAt,u.id),
     c.env.DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(u.id)
   ]);
+  const updated=await c.env.DB.prepare('SELECT banned FROM users WHERE id=? AND uni_id=?').bind(u.id,uni).first();
+  if(!updated||updated.banned) throw new HttpError(400,'otp');
   return sessionReply(c,current);
 }
 async function authReset(c) {
