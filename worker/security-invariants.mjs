@@ -530,6 +530,8 @@ check('DM account deletion cascades erase linked report evidence', () => {
   assert.ok(selfDelete.includes("const deleted=results[results.length-1]"));
   assert.ok(selfDelete.includes("deleted.meta.changes!==1"));
   assert.ok(ownerDelete.includes("DELETE FROM users WHERE id=? AND role<>'owner'"));
+  assert.match(selfDelete, /DELETE FROM push_subs WHERE \(user_id=\? OR endpoint IN \(SELECT p\.endpoint FROM push_device_links p JOIN trusted_devices td ON td\.id=p\.device_id WHERE td\.user_id=\?\)\)/);
+  assert.match(ownerDelete, /DELETE FROM push_subs WHERE \(user_id=\? OR endpoint IN \(SELECT p\.endpoint FROM push_device_links p JOIN trusted_devices td ON td\.id=p\.device_id WHERE td\.user_id=\?\)\)/);
   assert.ok(!selfDelete.includes('INSERT INTO dm_reports') && !ownerDelete.includes('INSERT INTO dm_reports'));
 });
 
