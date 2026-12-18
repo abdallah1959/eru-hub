@@ -4,7 +4,7 @@
 -- Existing source-of-truth tables (users, sessions, otps, bans, messages,
 -- announcements, push_subs, drive_files, exam_settings, etc.) remain intact.
 
-PRAGMA foreign_keys = ON;
+-- D1 enforces foreign keys for every query and migration by default.
 
 -- Registration requests are staged here; users are created only after OTP succeeds.
 CREATE TABLE IF NOT EXISTS pending_registrations (
