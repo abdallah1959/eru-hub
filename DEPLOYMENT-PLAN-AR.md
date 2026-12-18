@@ -20,7 +20,7 @@
 
 ### GitHub
 - PR #2: `feature/platform-hardening` إلى `main`، ما زال Draft ومفتوحًا.
-- PR #3: `feature/apps-script-mail-staging` إلى `feature/platform-hardening`، ما زال Draft ومفتوحًا. محتواه خاص بترحيل بريد Staging، وليس إعداد بريد Production.
+- PR #3: `feature/apps-script-mail-staging` إلى `feature/platform-hardening`، ما زال Draft ومفتوحًا. محتواه خاص بترحيل بريد Staging، وليس إعداد بريد Production. رأس PR #3 مبني حاليًا على commit أقدم من رأس PR #2؛ يجب تحديث قاعدته/إعادة ترتيبه بعد حسم PR #2 قبل محاولة دمجه، لتجنب الاعتماد على نسخة قديمة من فرع Hardening.
 - نجاح GitHub Actions على hardening commit `7fbb140919e851910f183d7f995b70ad35253760` لا يغطي تلقائيًا كل commits الواجهة أو PR #3. يجب إعادة التحقق من أحدث head قبل الدمج.
 
 ## 2. قرار الاستضافة
