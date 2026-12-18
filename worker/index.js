@@ -2036,6 +2036,19 @@ async function dmPrivacyGet(c) {
   const row=await c.env.DB.prepare("SELECT show_uni_id,profile_visibility,dm_policy FROM user_privacy_settings WHERE user_id=?").bind(me.id).first();
   return c.send({ok:true,privacy:{showUniId:!!(row&&row.show_uni_id),profileVisibility:row?row.profile_visibility:'public',dmPolicy:row?row.dm_policy:'requests'}});
 }
+async function dmNotificationPrefsGet(c) {
+  const me=await authUser(c);
+  const row=await c.env.DB.prepare("SELECT dm_enabled FROM notification_preferences WHERE user_id=?").bind(me.id).first();
+  return c.send({ok:true,preferences:{dmEnabled:row?!!row.dm_enabled:true}});
+}
+async function dmNotificationPrefsSet(c) {
+  const me=await authUser(c),b=await bodyOf(c);
+  if(typeof b.dmEnabled!=='boolean') throw new HttpError(400,'preferences');
+  const t=Date.now();
+  await c.env.DB.prepare("INSERT INTO notification_preferences (user_id,dm_enabled,updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET dm_enabled=excluded.dm_enabled,updated_at=excluded.updated_at")
+    .bind(me.id,b.dmEnabled?1:0,t).run();
+  return c.send({ok:true,preferences:{dmEnabled:b.dmEnabled}});
+}
 async function dmPrivacy(c) {
   const b=await bodyOf(c);
   if(b.profileVisibility===undefined&&b.dmPolicy===undefined&&b.showUniId===undefined) return dmPrivacyGet(c);
@@ -2267,7 +2280,7 @@ const ROUTES = {
   'POST /api/appeals/request': appealRequest, 'POST /api/appeals/submit': appealSubmit,
   'POST /api/admin/appeals': adminAppeals, 'POST /api/admin/appeals/review': adminAppealReview,
   'POST /api/notifications': notificationsList, 'POST /api/notifications/read': notificationsRead,
-  'POST /api/me': meGet, 'GET /api/me/privacy': dmPrivacyGet, 'POST /api/me/privacy': dmPrivacy,
+  'POST /api/me': meGet, 'GET /api/me/privacy': dmPrivacyGet, 'POST /api/me/privacy': dmPrivacy, 'GET /api/me/notification-preferences': dmNotificationPrefsGet, 'POST /api/me/notification-preferences': dmNotificationPrefsSet,
   'POST /api/dm/request': dmRequest, 'POST /api/dm/respond': dmRespond,
   'POST /api/dm/conversations': dmConversations, 'POST /api/dm/messages': dmMessages,
   'POST /api/dm/send': dmSend, 'POST /api/dm/react': dmReact, 'POST /api/dm/block': dmBlock,
