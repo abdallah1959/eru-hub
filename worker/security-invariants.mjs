@@ -209,6 +209,14 @@ check('Push subscription ownership is enforced for registration, settings and re
   assert.ok(topics.includes("throw new HttpError(404, 'push_notfound')"));
   assert.ok(core.includes('await push.disable().catch(() => {}); try { await api(\'/api/auth/logout\')'));
 });
+check('Global logout revokes sessions, trusted devices and account-owned push delivery', () => {
+  const logoutAll = section(worker, 'async function authLogoutAll(', 'async function authExchange(');
+  assert.ok(logoutAll.includes('DELETE FROM sessions WHERE user_id=?'));
+  assert.ok(logoutAll.includes('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL'));
+  assert.ok(logoutAll.includes('UPDATE push_subs SET user_id=NULL WHERE user_id=?'));
+  assert.ok(logoutAll.indexOf('DELETE FROM sessions') < logoutAll.indexOf('UPDATE push_subs'));
+});
+
 check('All inline scripts in edited HTML pages parse', () => {
   for (const [name, html] of Object.entries({ chat, account, admin, disputePage })) {
     const blocks = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)];
