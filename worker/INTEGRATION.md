@@ -294,3 +294,13 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - The administrator directory remains available to authorized admins, but pending invitation e-mail addresses are now returned only to the owner. Regular admins receive an empty invitation list and cannot enumerate pending invitees through this endpoint.
 - Removing an invitation now records an audit event when a row was actually deleted and returns whether a removal occurred. The owner-only authorization remains enforced before the delete.
 - Source-level verification only. Runtime tests for owner/admin role separation, invite listing/removal, and audit persistence remain pending until the full admin API is available in staging.
+
+
+## Admin role transition and invitation race hardening (2026-12-18)
+
+- Role assignment from owner-email configuration or a pending admin invitation now runs only for an email-verified user. The invitation path conditionally promotes only a still-regular user while the matching invitation still exists, then consumes the invitation in the same D1 batch. If an owner removes the invitation before the batch, it cannot grant the role.
+- The role is re-read after applying the transition so the in-memory user object reflects the database's current role.
+- Manual promote/demote actions now use conditional role transitions: promotion only changes an unbanned regular user to admin; demotion only changes an admin to regular user. A stale or concurrent transition returns a conflict rather than overwriting a newer role or owner role.
+- Adding an already-registered administrator is idempotent for an existing admin, rejects owner targets, and conditionally promotes only an unbanned regular account.
+- Source-level verification only. Runtime tests for verified/unverified accounts, invite removal racing with login, duplicate invite acceptance, and concurrent promotion/demotion are still required. The current staging Worker exposes only read-only health/schema endpoints.
+- No production deployment, migration, data change, or PR merge was performed.
