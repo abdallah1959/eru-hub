@@ -566,5 +566,34 @@ check('Staging authorization E2E secrets are scoped to a manual staging-only wor
   assert.ok(stagingWorkflow.includes('node worker/staging-authz-e2e.mjs'));
 });
 
+
+check('New-device verification is bound to a one-time browser challenge and trusted-device token', () => {
+  const begin = section(worker, 'async function beginDeviceChallenge(c, u)', 'async function authForgot(c)');
+  assert.ok(begin.includes("purpose,attempts,expires_at,created_at"));
+  assert.ok(begin.includes("'new_device'"));
+  assert.ok(begin.includes('device_token_hash'));
+  assert.ok(begin.includes('signals.uaHash'));
+  assert.ok(begin.includes('t + 10 * 60e3'));
+  const verify = section(worker, 'async function authDeviceVerify(c)', 'async function authDeviceResend(c)');
+  assert.ok(verify.includes("purpose='new_device' AND consumed_at IS NULL AND expires_at>?"));
+  assert.ok(verify.includes('safeEq(await sha256hex(ticket), ch.device_token_hash)'));
+  assert.ok(verify.includes('safeEq(ch.ua_hash, signals.uaHash)'));
+  assert.ok(verify.includes("purpose='new_device' AND code_hash=? AND expires_at>?"));
+  assert.ok(verify.includes('UPDATE auth_challenges SET consumed_at=?'));
+  assert.ok(verify.includes('WHERE EXISTS (SELECT 1 FROM auth_challenges WHERE id=? AND consumed_at=?)'));
+  assert.ok(verify.includes("sessionReply(c, u, { deviceTrusted: true }, ticket, trusted.id)"));
+  const trusted = section(worker, 'async function trustedDevice(c, userId, rawToken)', 'let DUMMY_HASH');
+  assert.ok(trusted.includes('user_id=? AND token_hash=? AND revoked_at IS NULL AND expires_at>?'));
+  assert.ok(trusted.includes('safeEq(row.ua_hash, signals.uaHash)'));
+});
+check('Trusted-device inventory exposes no raw device token, IP address or user-agent', () => {
+  const inventory = section(worker, 'async function authDevices(c)', 'async function authDeviceRevoke(c)');
+  assert.ok(inventory.includes('SELECT id,label,first_seen,last_seen,expires_at,revoked_at'));
+  assert.ok(!inventory.includes('token_hash'));
+  assert.ok(!inventory.includes('first_ip_hash'));
+  assert.ok(!inventory.includes('last_ip_hash'));
+  assert.ok(!inventory.includes('ua_hash'));
+});
+
 console.log(`Security invariant checks passed: ${checks.length}`);
 for (const name of checks) console.log(`- ${name}`);
