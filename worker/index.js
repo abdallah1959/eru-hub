@@ -983,7 +983,8 @@ async function oauthUser(c, provider, p) {
   }
   const name = (oneLine(p.name) || p.email.split('@')[0]).slice(0, LIM.name);
   const safeName = RESERVED_NAME.test(name) ? 'طالب' : name;
-  let u = null, linked = null;
+  u = null;
+  let linked = null;
   // Create the OAuth-only account and claim its provider identity in one D1 batch.
   // Conditional inserts plus the users.email UNIQUE constraint make simultaneous
   // callbacks for the same verified email converge on one account.
