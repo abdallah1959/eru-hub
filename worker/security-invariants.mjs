@@ -42,9 +42,9 @@ check('OTP resend cooldown uses conditional upsert', () => {
 
 check('OTP verification is single-use under concurrent requests', () => {
   const s = section(worker, 'async function checkOtp(', 'async function sessionReply(');
-  assert.match(s, /DELETE FROM otps WHERE email=\\? AND purpose=\\? AND code_hash=\\? AND expires_at>\\?/);
-  assert.match(s, /deleted\\.meta\\.changes !== 1/);
-  assert.match(s, /UPDATE otps SET attempts=attempts\\+1 WHERE email=\\? AND purpose=\\? AND code_hash=\\?/);
+  assert.ok(s.includes('DELETE FROM otps WHERE email=? AND purpose=? AND code_hash=? AND expires_at>?'));
+  assert.ok(s.includes('deleted.meta.changes !== 1'));
+  assert.ok(s.includes('UPDATE otps SET attempts=attempts+1 WHERE email=? AND purpose=? AND code_hash=?'));
 });
 
 // Pending requests are preview-only; accepted message reads start each message TTL.
@@ -109,26 +109,25 @@ check('Facebook email is independently verified before identity linking', () => 
   const profile = section(worker, 'async function oauthProfile(', 'async function oauthUser(');
   assert.match(profile, /emailVerified: false/);
   const callback = section(worker, 'async function oauthCallback(', '/* ===================== pr');
-  assert.match(callback, /provider === 'facebook'/);
-  assert.match(callback, /INSERT INTO oauth_pending/);
-  assert.match(callback, /sendOtp\\(c, p\\.email, purpose/);
-  assert.match(callback, /facebook_verify=/);
+  assert.ok(callback.includes("provider === 'facebook'"));
+  assert.ok(callback.includes('INSERT INTO oauth_pending'));
+  assert.ok(callback.includes('sendOtp(c, p.email, purpose'));
+  assert.ok(callback.includes('facebook_verify='));
   const verify = section(worker, 'async function oauthFacebookVerify(', 'async function oauthCallback(');
-  assert.match(verify, /checkOtp\\(c, pending\\.email/);
-  assert.match(verify, /DELETE FROM oauth_pending[\\s\\S]{0,160}RETURNING provider_id,email,name,picture,next/);
-  assert.match(verify, /oauthUser\\(c, 'facebook', profile\\)/);
-  assert.match(verify, /identityBanned\\(c, 'email', claimed\\.email\\)/);
+  assert.ok(verify.includes('checkOtp(c, pending.email'));
+  assert.ok(verify.includes("DELETE FROM oauth_pending WHERE token_hash=? AND provider='facebook' AND expires_at>? RETURNING provider_id,email,name,picture,next"));
+  assert.ok(verify.includes("identityBanned(c, 'email', claimed.email)"));
+  assert.ok(verify.includes("oauthUser(c, 'facebook', profile)"));
   assert.match(schema, /CREATE TABLE IF NOT EXISTS oauth_pending/);
-  assert.match(account, /facebook_verify/);
-  assert.match(account, /\\/api\\/auth\\/facebook\\/verify/);
-  assert.match(account, /\\/api\\/auth\\/facebook\\/resend/);
+  assert.ok(account.includes('/api/auth/facebook/verify'));
+  assert.ok(account.includes('/api/auth/facebook/resend'));
   const start = account.indexOf("const h = new URLSearchParams(location.hash.slice(1))");
   const clean = account.indexOf("history.replaceState(null, '', location.pathname + location.search)", start);
   const next = account.indexOf("if (h.get('next')) S.next", start);
   const verifyMode = account.indexOf("if (h.get('facebook_verify'))", start);
   assert.ok(start !== -1 && clean > start && next > clean && verifyMode > next, 'OAuth fragment must be cleaned and next validated before showing Facebook OTP');
-  assert.match(account, /if \\(e\\.code === 'otp_wait' && e\\.data\\.wait\\) startCountdown\\(e\\.data\\.wait\\)/);
-  assert.match(account, /location\\.href = S\\.next \\|\\| 'index\\.html'/);
+  assert.ok(account.includes("if (e.code === 'otp_wait' && e.data.wait) startCountdown(e.data.wait)"));
+  assert.ok(account.includes("location.href = S.next || 'index.html'"));
 });
 check('All inline scripts in edited HTML pages parse', () => {
   for (const [name, html] of Object.entries({ chat, account, admin, disputePage })) {
