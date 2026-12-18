@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import vm from 'node:vm';
 
-const [worker, schema, chat, account, admin] = await Promise.all([
+const [worker, schema, chat, account, admin, disputePage] = await Promise.all([
   readFile('worker/index.js', 'utf8'),
   readFile('schema-upgrade.sql', 'utf8'),
   readFile('chat.html', 'utf8'),
   readFile('account.html', 'utf8'),
-  readFile('admin.html', 'utf8')
+  readFile('admin.html', 'utf8'),
+  readFile('uni-id-dispute.html', 'utf8')
 ]);
 
 function section(source, start, end) {
@@ -93,6 +95,32 @@ check('OAuth callback binds and atomically consumes browser state', () => {
   const s = section(worker, 'async function oauthCallback(', '/* ===================== pr');
   assert.match(s, /safeEq\(state, oauthCookieValue\(c, provider\)\)/);
   assert.match(s, /DELETE FROM oauth_states[\s\S]{0,160}RETURNING next,created_at/);
+});
+
+
+check('Facebook email is independently verified before identity linking', () => {
+  const profile = section(worker, 'async function oauthProfile(', 'async function oauthUser(');
+  assert.match(profile, /emailVerified: false/);
+  const callback = section(worker, 'async function oauthCallback(', '/* ===================== pr');
+  assert.match(callback, /provider === 'facebook'/);
+  assert.match(callback, /INSERT INTO oauth_pending/);
+  assert.match(callback, /sendOtp\(c, p\.email, purpose/);
+  assert.match(callback, /facebook_verify=/);
+  const verify = section(worker, 'async function oauthFacebookVerify(', 'async function oauthCallback(');
+  assert.match(verify, /checkOtp\(c, pending\.email/);
+  assert.match(verify, /DELETE FROM oauth_pending[\s\S]{0,160}RETURNING provider_id,email,name,picture,next/);
+  assert.match(verify, /oauthUser\(c, 'facebook', profile\)/);
+  assert.match(schema, /CREATE TABLE IF NOT EXISTS oauth_pending/);
+  assert.match(account, /facebook_verify/);
+  assert.match(account, /\/api\/auth\/facebook\/verify/);
+});
+check('All inline scripts in edited HTML pages parse', () => {
+  for (const [name, html] of Object.entries({ chat, account, admin, disputePage })) {
+    const blocks = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)];
+    for (const [i, match] of blocks.entries()) {
+      if (match[1].trim()) new vm.Script(match[1], { filename: name + '#script-' + i });
+    }
+  }
 });
 
 console.log(`Security invariant checks passed: ${checks.length}`);
