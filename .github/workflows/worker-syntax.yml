@@ -8,6 +8,7 @@ on:
       - "*.html"
       - "schema-upgrade.sql"
       - ".github/workflows/worker-syntax.yml"
+      - ".github/workflows/staging-authz-e2e.yml"
   push:
     branches:
       - "feature/platform-hardening"
