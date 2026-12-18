@@ -217,6 +217,18 @@ check('Global logout revokes sessions, trusted devices and account-owned push de
   assert.ok(logoutAll.indexOf('DELETE FROM sessions') < logoutAll.indexOf('UPDATE push_subs'));
 });
 
+check('Trusted-device revocation also removes only its linked push subscription', () => {
+  const revoke = section(worker, 'async function authDeviceRevoke(', 'async function authComplete(');
+  assert.ok(revoke.includes('DELETE FROM sessions WHERE token_hash IN (SELECT session_hash FROM session_device_links WHERE device_id=?)'));
+  assert.ok(revoke.includes('DELETE FROM push_subs WHERE endpoint IN (SELECT endpoint FROM push_device_links WHERE device_id=?)'));
+  assert.ok(revoke.includes('WHERE id=? AND user_id=?'));
+  const subscribe = section(worker, 'async function pushSubscribe(', 'async function pushUnsubscribe(');
+  assert.ok(subscribe.includes('JOIN session_device_links l ON l.session_hash=s.token_hash'));
+  assert.ok(subscribe.includes('INSERT INTO push_device_links'));
+  assert.ok(subscribe.includes("throw new HttpError(409, 'push_device_owner')"));
+  assert.match(schema, /CREATE TABLE IF NOT EXISTS push_device_links[\\s\\S]*?REFERENCES push_subs\\(endpoint\\) ON DELETE CASCADE[\\s\\S]*?REFERENCES trusted_devices\\(id\\) ON DELETE CASCADE/);
+});
+
 check('All inline scripts in edited HTML pages parse', () => {
   for (const [name, html] of Object.entries({ chat, account, admin, disputePage })) {
     const blocks = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)];
