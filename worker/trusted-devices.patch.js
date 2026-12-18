@@ -60,9 +60,10 @@ async function trustedDevice(c, userId, rawToken) {
 }
 
 // Replace sessionReply with an optional trusted-device token return.
-async function sessionReply(c, u, extra, trustedToken) {
+async function sessionReply(c, u, extra, trustedToken, trustedDeviceId) {
   await applyRole(c, u);
   const token = await createSession(c, u.id);
+  if (trustedDeviceId) await c.env.DB.prepare('INSERT OR REPLACE INTO session_device_links (session_hash,device_id,created_at) VALUES (?,?,?)').bind(await sha256hex(token), trustedDeviceId, Date.now()).run();
   const result = { ok: true, token, user: selfUser(c, u), ...extra };
   if (trustedToken) result.trustedDeviceToken = trustedToken;
   return c.send(result);
@@ -91,7 +92,7 @@ async function authLogin(c) {
   }
 
   const known = await trustedDevice(c, u.id, b.deviceToken);
-  if (known) return sessionReply(c, u, { deviceTrusted: true });
+  if (known) return sessionReply(c, u, { deviceTrusted: true }, null, known.id);
   return beginDeviceChallenge(c, u);
 }
 async function beginDeviceChallenge(c, u) {
@@ -165,7 +166,9 @@ async function authDeviceVerify(c) {
   const results = await c.env.DB.batch([claim, consumeOtp, insertDevice]);
   if (!results[0]?.meta || results[0].meta.changes !== 1) throw new HttpError(400, 'challenge_expired');
   // A ticket is returned only to the browser that initiated this challenge.
-  const result = await sessionReply(c, u, { deviceTrusted: true }, ticket);
+  const trusted = await c.env.DB.prepare('SELECT id FROM trusted_devices WHERE token_hash=? AND user_id=? AND revoked_at IS NULL').bind(ch.device_token_hash, u.id).first();
+  if (!trusted) throw new HttpError(409, 'device_retry');
+  const result = await sessionReply(c, u, { deviceTrusted: true }, ticket, trusted.id);
   try {
     await sendMail(c, u.email, 'تم التحقق من جهاز جديد — ERU Hub',
       mailHtml('تم تأكيد جهاز جديد', 'تم تأكيد تسجيل الدخول من متصفح جديد إلى حسابك. لو مش إنت، غيّر كلمة المرور وسجّل الخروج من كل الأجهزة.', '', 'يمكنك مراجعة الأجهزة الموثوقة وإلغاء أي جهاز لا تعرفه من إعدادات الأمان.'),
@@ -202,9 +205,11 @@ async function authDeviceRevoke(c) {
   const b = await bodyOf(c);
   const id = Number(b.deviceId);
   if (!Number.isSafeInteger(id) || id < 1) throw new HttpError(400, 'bad');
+  const t = Date.now();
   const r = await c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE id=? AND user_id=? AND revoked_at IS NULL')
-    .bind(Date.now(), id, u.id).run();
-  return c.send({ ok: true, revoked: !!(r.meta && r.meta.changes) });
+    .bind(t, id, u.id).run();
+  if (r.meta && r.meta.changes) await c.env.DB.prepare('DELETE FROM sessions WHERE token_hash IN (SELECT session_hash FROM session_device_links WHERE device_id=?)').bind(id).run();
+  return c.send({ ok: true, revoked: !!(r.meta && r.meta.changes), sessionsRevoked: !!(r.meta && r.meta.changes) });
 }
 async function authLogoutAll(c) {
   const u = await authUser(c);
