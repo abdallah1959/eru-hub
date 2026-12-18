@@ -2,11 +2,6 @@ name: Staging authorization E2E
 
 on:
   workflow_dispatch:
-    inputs:
-      dm_report_id:
-        description: ID of a disposable staging DM report with a message snapshot
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -32,5 +27,4 @@ jobs:
           ERU_E2E_BASE_URL: ${{ vars.ERU_E2E_BASE_URL }}
           ERU_E2E_ADMIN_TOKEN: ${{ secrets.ERU_E2E_ADMIN_TOKEN }}
           ERU_E2E_OWNER_TOKEN: ${{ secrets.ERU_E2E_OWNER_TOKEN }}
-          ERU_E2E_DM_REPORT_ID: ${{ inputs.dm_report_id }}
         run: node worker/staging-authz-e2e.mjs
