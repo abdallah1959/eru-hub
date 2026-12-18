@@ -243,7 +243,7 @@ check('Content moderation endpoints enforce admin access and bounded state trans
   assert.match(act, /default: throw new HttpError\(400, 'bad'\)/);
 });
 check('Deleting a moderated post removes its replies, reactions, and reports together', () => {
-  const del = section(worker, 'async function deleteMessage(c, m)', '/* ===================== notifications');
+  const del = section(worker, 'async function deleteMessage(c, m, auditInfo=null)', '/* ===================== notifications');
   assert.match(del, /DELETE FROM reactions WHERE message_id IN \(SELECT id FROM messages WHERE id=\? OR parent_id=\?\)/);
   assert.match(del, /DELETE FROM reports WHERE message_id IN \(SELECT id FROM messages WHERE id=\? OR parent_id=\?\)/);
   assert.match(del, /DELETE FROM messages WHERE id=\? OR parent_id=\?/);
