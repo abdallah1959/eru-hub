@@ -186,9 +186,10 @@ CREATE TABLE IF NOT EXISTS identity_bans (
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at INTEGER NOT NULL,
   expires_at INTEGER,
-  revoked_at INTEGER,
-  UNIQUE(identifier_type, identifier_hash, active)
+  revoked_at INTEGER
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_identity_bans_active_unique
+  ON identity_bans(identifier_type, identifier_hash) WHERE active=1;
 CREATE INDEX IF NOT EXISTS idx_identity_bans_lookup
   ON identity_bans(identifier_type, identifier_hash, active);
 
