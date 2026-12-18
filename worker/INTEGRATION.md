@@ -214,3 +214,11 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - The normalized provider email is tagged internally as verified, and `oauthUser` refuses account lookup/linking unless that explicit verification flag is present.
 - Existing provider-ID mappings no longer fall through to email lookup if their user row is missing. When linking a new provider ID to an existing account by verified email, the code re-reads the identity after `INSERT OR IGNORE` and continues only if the mapping belongs to the selected account; a uniqueness race/conflict fails closed.
 - Required tests: Google verified=true / false / missing; GitHub primary verified and unverified-only cases; existing verified-email account linking; provider ID already linked to another account; concurrent identity-link attempts; stale identity mapping. These changes are source-level only and have not been deployed.
+
+
+## OAuth concurrent account creation — 2026-12-18
+
+- New OAuth-only account creation and provider-identity claiming now run in one D1 batch. The user insert is conditional on the provider identity and email not already existing; the identity insert selects the canonical user row by normalized email.
+- The existing `users.email` UNIQUE constraint is confirmed in the isolated staging schema. Concurrent callbacks for the same verified email therefore converge on one user row; callbacks from a second verified provider can claim the same canonical account rather than creating a duplicate.
+- Username uniqueness collisions are retried. Provider-ID conflicts are re-read and verified against the canonical account email; a provider identity already mapped to a different email fails closed. A stale identity mapping also fails closed.
+- The batch uses `INSERT OR IGNORE` for unique-key races and verifies the resulting identity-to-user mapping before returning. This is source-level hardening; a D1 concurrent callback test and full OAuth provider tests remain outstanding.
