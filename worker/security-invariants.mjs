@@ -230,6 +230,15 @@ check('DM message reads and sends recheck active membership at the SQL boundary'
   assert.ok(send.includes('FROM user_blocks ub'));
   assert.ok(send.includes("ins.meta&&ins.meta.changes)!==1"));
 });
+check('DM block creation and conversation closure share one atomic batch', () => {
+  const block = section(worker, 'async function dmBlock(c)', 'async function dmReport(c)');
+  assert.ok(block.includes('await db.batch(['));
+  assert.ok(block.indexOf('INSERT OR IGNORE INTO user_blocks') < block.indexOf("UPDATE dm_conversations SET status='blocked'"));
+  assert.ok(!block.includes('await db.prepare("INSERT OR IGNORE INTO user_blocks'));
+  const respond = section(worker, 'async function dmRespond(c)', 'async function dmConversations(c)');
+  assert.ok(respond.includes('JOIN user_blocks ub'));
+  assert.ok(respond.includes('WHERE mine.conversation_id=? AND mine.user_id=?'));
+});
 check('New DM conversation, members and opening message require an unblocked active pair', () => {
   const request = section(worker, 'async function dmRequest(c)', 'async function dmRespond(c)');
   assert.ok(request.includes('INSERT INTO dm_conversations'));
