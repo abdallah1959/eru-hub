@@ -247,3 +247,11 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - University-ID profile completion/update now enforces case-insensitive uniqueness in the conditional UPDATE itself. The existing staging schema has a non-unique lookup index on `users.uni_id`, so application-level conditional ownership is required; a conflict returns `uni_exists` rather than silently overwriting another user's identifier.
 - Email-change and authenticated password-change endpoints are not present in the reviewed Worker source; password recovery is handled by the OTP reset flow. No new email-change feature was introduced.
 - Staging schema/index inspection was read-only. Runtime concurrency tests for simultaneous university-ID claims and reset-vs-OAuth-exchange still require the full staging Worker API, which is not currently deployed.
+
+
+## University identity profile protection (2026-12-18)
+
+- The self-profile endpoint now treats an already assigned university ID as immutable through ordinary profile editing. A different value is rejected; first assignment checks active HMAC identity bans and rejects an ID already associated with another user.
+- Email-change and authenticated password-change endpoints are not present in the current Worker route set. Password reset remains the supported password replacement path and revokes sessions, trusted devices, pending device challenges, and unused OAuth login codes.
+- Staging users schema has no UNIQUE constraint/index on uni_id. The application check prevents ordinary duplicate assignment but is not a database-level concurrency guarantee. Before adding a unique index, production duplicate counts must be assessed read-only and a migration plan reviewed.
+- No production deployment, migration, data change, or PR merge was performed.
