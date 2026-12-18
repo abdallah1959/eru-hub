@@ -1109,7 +1109,7 @@ async function importAvatar(c, userId, provider, url) {
     // Never follow a trusted host's redirect to an arbitrary destination.
     const r = await fetch(url, { redirect: 'manual' });
     const mime = (r.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
-    if (!r.ok || !/^image\\/(jpeg|png|webp)$/.test(mime)) return false;
+    if (!r.ok || !/^image\/(jpeg|png|webp)$/.test(mime)) return false;
     const buf = await r.arrayBuffer();
     if (buf.byteLength < 100 || buf.byteLength > 120 * 1024) return false;
     await c.env.DB.prepare('INSERT INTO avatars (user_id,mime,data,ver) VALUES (?,?,?,1) ON CONFLICT(user_id) DO UPDATE SET mime=excluded.mime, data=excluded.data, ver=ver+1')
