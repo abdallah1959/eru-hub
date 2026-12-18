@@ -707,3 +707,11 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - GitHub Actions run 50379432901 completed successfully. All steps passed: Worker ES-module parse, shared browser JavaScript parse, staging authorization E2E harness parse, and security regression invariants.
 - PR #2 remains open and Draft. No merge, Worker deployment, D1 migration, or production change was performed.
 - The live staging authorization E2E has not yet run. It requires two separate disposable staging accounts provisioned through normal authentication, a disposable DM report with a selected-message snapshot, and the staging Worker origin plus the two session tokens in the GitHub staging environment. Keep tokens out of source, chat, workflow inputs, and logs. Reading DM report detail creates its normal audit event; the harness otherwise does not mutate moderation state.
+
+## Browser session-isolation behavior tests — 2026-12-18
+
+- Added `worker/core-session-behavior.mjs`, which extracts and executes the actual shared `core.js` session implementation in an isolated Node VM with mocked browser storage, events, fetch, and navigation.
+- The behavior checks cover: a delayed successful response from account A being discarded after switching to account B; a delayed 401 from account A not clearing or reloading account B; caller-supplied request tokens not overriding the captured session token; and cross-tab token changes triggering a reload of page-local private state.
+- The first harness run exposed a test-fixture omission (the isolated VM did not provide the shared `LS` storage adapter). The harness was corrected; this did not require an application-code change.
+- GitHub Actions run 50380002188 completed successfully on commit `9b8d04cac31f408599fa5c192ba4a7062d846112`. Worker parsing, shared browser parsing, staging authorization harness parsing, all four browser session behavior checks, and security regression invariants passed.
+- These are deterministic browser-session behavior tests using mocked browser primitives, not a full real-browser two-account E2E. No staging or production data was changed and no deployment was performed.
