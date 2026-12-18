@@ -133,7 +133,7 @@ Source review found development fallback strings in the Worker for `HASH_SALT`, 
 - Configure independent, high-entropy Cloudflare Worker secrets for `HASH_SALT`, `OTP_SECRET`, and `PASSWORD_PEPPER`; do not paste their values into GitHub, this document, or chat. Keep them stable and backed up in the organization's approved secret manager.
 - The current password hash format does not record a pepper version. Changing `PASSWORD_PEPPER` (or the fallback value used by older hashes) without a compatibility/rehash plan can lock out existing password users. Preserve the currently effective pepper until a separately tested migration supports versioned verification and rehash-on-login.
 - Configure a real email provider (`MAIL_PROVIDER` plus its required credentials/from address) before enabling registration, password reset, device verification, or appeals. The staging harness intentionally has no mail credentials and cannot validate OTP delivery.
-- CAPTCHA is fail-open when `TURNSTILE_SECRET` is absent: `captcha()` returns without verification. If CAPTCHA is a production requirement, configure the server secret and matching public site key and verify both success and failure paths in staging.
+- CAPTCHA fails closed when `TURNSTILE_SECRET` is absent: protected routes return `503 captcha_unconfigured`; they do not bypass verification. Configure the server secret and matching public site key, then verify both successful and unsuccessful Turnstile responses in staging before enabling protected flows.
 - Set `ALLOWED_ORIGINS` to the exact deployed frontend origin(s); do not use `*` with authenticated APIs. Confirm OAuth client IDs/secrets and callback URLs separately. Facebook OAuth is implemented on the feature branch and requires `FACEBOOK_CLIENT_ID` / `FACEBOOK_CLIENT_SECRET` plus a matching Facebook Login callback URL. The frontend shows the button only when both values are configured.
 - Verify the owner identity configuration (`OWNER_EMAIL`) and all required bindings before deployment. Never infer that an unset secret is safe merely because the Worker can start.
 
@@ -443,3 +443,11 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Rechecked email identity bans at the moment Facebook OTP is completed, not only at the initial OAuth callback, so a ban added during the 10-minute pending window still blocks account linking.
 - GitHub Actions push run 50362100017 completed successfully after the additional guard.
 - Redeployed the latest Worker source to isolated staging as deployment fe52bcbb097c41d892c4200cf13615af. The deployment retained the staging D1 and staging-only secrets. No production resources were changed.
+
+
+## Final CAPTCHA and Facebook verification review — 2026-12-18
+
+- Corrected this document's earlier stale fail-open description: the current Worker throws `503 captcha_unconfigured` when `TURNSTILE_SECRET` is missing. The implementation is fail-closed; staging still needs real Turnstile configuration and HTTP tests of both success and failure.
+- Reviewed the Facebook OTP frontend: the OAuth fragment is removed from browser history before processing; the relative `next` destination is validated before the Facebook verification view is shown; resend cooldown honors the server-provided `otp_wait` value; and successful login uses the validated next destination through the normal welcome flow.
+- Reviewed the backend: OTP verification uses compare-and-delete on the exact hash and expiry; the pending Facebook OAuth row is separately claimed with conditional `DELETE ... RETURNING`; the email identity-ban check runs after the OTP/pending claim and before account linking. The identity-linking helper independently requires `emailVerified === true`.
+- Added regression assertions for single-use OTP consumption and the Facebook callback/UI continuation path. These are source-structure checks; they do not replace browser, mail-provider, Meta OAuth, or authenticated Worker HTTP tests.
