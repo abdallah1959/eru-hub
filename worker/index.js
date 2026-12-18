@@ -1737,6 +1737,7 @@ function validPushEndpoint(value) {
 
 /* returns 'ok' | 'gone' (subscription is dead) | 'retry' */
 async function sendOnePush(env, sub, body, eph, opts = {}) {
+  if (!validPushEndpoint(sub && sub.endpoint)) return 'gone';
   try {
     const payload = await encryptPayload(sub.p256dh, sub.auth, body, eph);
     const r = await fetch(sub.endpoint, {
