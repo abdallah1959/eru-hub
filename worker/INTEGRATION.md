@@ -80,3 +80,10 @@ No production D1 migration or Worker deployment has been performed. The code has
 ### Profile visibility enforcement
 
 Private profiles are hidden by the user-card endpoint and their public wall posts/quoted author labels no longer reveal the account name to other students. The account owner and administrators retain visibility. Public posts themselves remain public; only the author identity is masked when profile visibility is private.
+
+
+## Read-only production schema inspection
+
+A read-only inspection of the current D1 schema confirmed that the existing base tables are present and `sessions.token_hash` is defined as the table primary key. This validates the referenced-key shape for `session_device_links`; it does not validate the full migration. No SQL writes, DDL, migration, or production data changes were performed. The complete migration still requires a disposable staging D1 test before deployment.
+
+The `dm` push topic is now allowlisted and included by default for new push subscriptions; existing subscriptions can opt in through the notification preferences UI. In-app notification history remains independent of browser push delivery.
