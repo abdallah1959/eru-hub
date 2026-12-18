@@ -1121,6 +1121,7 @@ async function oauthUser(c, provider, p) {
   let u = ident ? await DB.prepare('SELECT * FROM users WHERE id=?').bind(ident.user_id).first() : await byEmail(c, p.email);
   // A stale identity mapping must never fall through to email-based account linking.
   if (ident && !u) throw new HttpError(403, 'noemail');
+  if (provider === 'facebook' && ident && u && String(u.email || '').toLowerCase() !== String(p.email || '').toLowerCase()) throw new HttpError(409, 'identity_email_mismatch');
   if (u) {
     if (!u.email_verified) { await DB.prepare('UPDATE users SET email_verified=1 WHERE id=?').bind(u.id).run(); u.email_verified = 1; }
     if (!ident) {
