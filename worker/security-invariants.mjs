@@ -14,6 +14,19 @@ const [worker, schema, chat, account, admin, disputePage, core, stagingE2e, stag
   readFile('.github/workflows/staging-authz-e2e.yml', 'utf8')
 ]);
 
+check('OTP flows explain where to find verification emails in both locales', () => {
+  assert.ok(account.includes("mailHint: 'لو مش لاقي الرسالة"));
+  assert.ok(account.includes("mailHint: 'If you cannot find the email"));
+  assert.ok(account.includes("const mailHintHTML = () =>"));
+  for (const flow of ['function vDevice()', 'function vVerify()', 'function vFacebookVerify()', 'function vReset()']) {
+    const start = account.indexOf(flow);
+    assert.notEqual(start, -1, flow + ' missing');
+    const next = account.indexOf('\n  function ', start + flow.length);
+    const block = account.slice(start, next < 0 ? account.length : next);
+    assert.ok(block.includes('mailHintHTML()'), flow + ' must show inbox and spam guidance');
+  }
+});
+
 function section(source, start, end) {
   const a = source.indexOf(start);
   assert.notEqual(a, -1, `missing section: ${start}`);
