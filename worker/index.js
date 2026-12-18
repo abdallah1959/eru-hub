@@ -2838,7 +2838,8 @@ async function dmReport(c) {
 async function dmAdminReports(c) {
   await requireAdmin(c);
   const b=await bodyOf(c),limit=Math.max(1,Math.min(toInt(b.limit)||30,100)),before=toInt(b.before);
-  const r=await c.env.DB.prepare("SELECT id,conversation_id,reporter_user_id,message_id,reason,status,created_at FROM dm_reports WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT ?").bind(before,before,limit).all();
+  // Admin moderation needs report metadata, not reporter or conversation identifiers.
+  const r=await c.env.DB.prepare("SELECT id,reason,status,created_at,(message_id IS NOT NULL) AS has_message FROM dm_reports WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT ?").bind(before,before,limit).all();
   return c.send({ok:true,reports:r.results||[]});
 }
 async function dmAdminReviewReport(c) {
