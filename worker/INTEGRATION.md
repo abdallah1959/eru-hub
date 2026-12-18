@@ -627,3 +627,12 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Source regression coverage requires the transactional batch and rejects the previous best-effort audit path. Authenticated HTTP and forced audit-insert failure tests remain required on staging.
 - DM report content remains Owner-only and access still uses auditRequired; regular Admins can list metadata and perform permitted status transitions but cannot retrieve snapshot content.
 - Account deletion currently cascades the conversation and reporter references, so associated report evidence is deleted as well. Retention after account deletion remains an explicit privacy/product policy decision; no schema change was made in this update.
+
+
+## DM report metadata minimization and review UI — 2026-12-18
+
+- Regular Admin report-list responses now omit reporter user IDs and conversation IDs. The list returns only report ID, reason, status, creation time, and a boolean indicating whether a specific message was attached.
+- The Admin UI no longer renders internal reporter/conversation/message identifiers.
+- Review controls now reflect the server transition graph: open -> reviewing/resolved/dismissed; reviewing -> resolved/dismissed; terminal statuses have no transition control. The UI no longer offers an invalid "reopen" option.
+- Owner-only detail retrieval and audited snapshot access are unchanged.
+- Source regression checks cover response minimization and the legal transition controls. Authenticated Admin/Owner HTTP behavior remains to be exercised on staging.
