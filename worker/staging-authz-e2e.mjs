@@ -4,7 +4,6 @@ const rawBase = String(process.env.ERU_E2E_BASE_URL || '');
 const base = rawBase.endsWith('/') ? rawBase.slice(0, -1) : rawBase;
 const adminToken = process.env.ERU_E2E_ADMIN_TOKEN || '';
 const ownerToken = process.env.ERU_E2E_OWNER_TOKEN || '';
-const reportId = Number(process.env.ERU_E2E_DM_REPORT_ID);
 
 assert.ok(base, 'ERU_E2E_BASE_URL is required');
 const parsedBase = new URL(base);
@@ -12,7 +11,6 @@ assert.equal(parsedBase.protocol, 'https:', 'E2E must use HTTPS');
 assert.ok(parsedBase.hostname.startsWith('eru-student-hub-api-staging-qa.'), 'Refusing to run against anything except the isolated staging Worker');
 assert.ok(adminToken && ownerToken, 'Both staging Admin and Owner tokens are required');
 assert.notEqual(adminToken, ownerToken, 'Admin and Owner must be separate test accounts');
-assert.ok(Number.isSafeInteger(reportId) && reportId > 0, 'A disposable staging DM report ID is required');
 
 async function post(path, token, payload = {}) {
   const response = await fetch(base + path, {
@@ -35,13 +33,17 @@ await test('unauthenticated request cannot list DM reports', async () => {
   const r = await post('/api/admin/dm/reports', null, { limit: 1 });
   assert.equal(r.status, 401);
 });
-await test('Admin can list minimized DM report metadata', async () => {
-  const r = await post('/api/admin/dm/reports', adminToken, { limit: 10 });
+let reportId = 0;
+await test('Admin can list minimized DM report metadata and locate a snapshot fixture', async () => {
+  const r = await post('/api/admin/dm/reports', adminToken, { limit: 100 });
   assert.equal(r.status, 200);
   assert.ok(Array.isArray(r.data.reports));
   for (const row of r.data.reports) {
     assert.deepEqual(Object.keys(row).sort(), ['created_at', 'has_message', 'id', 'reason', 'status'].sort());
   }
+  const fixture = r.data.reports.find(row => Number(row.has_message) === 1);
+  assert.ok(fixture, 'No staging DM report with a retained message snapshot exists; create a disposable report fixture first');
+  reportId = fixture.id;
 });
 await test('regular Admin cannot read DM report snapshot content', async () => {
   const r = await post('/api/admin/dm/report', adminToken, { reportId });
