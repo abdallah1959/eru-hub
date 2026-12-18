@@ -2853,7 +2853,7 @@ async function dmAdminReviewReport(c) {
   const results=await c.env.DB.batch([
     c.env.DB.prepare("UPDATE dm_reports SET status=?,reviewed_at=?,reviewed_by=? WHERE id=? AND "+allowedFrom)
       .bind(status,reviewedAt,me.id,id),
-    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM dm_reports WHERE id=? AND status=? AND reviewed_by=? AND reviewed_at=?)")
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM dm_reports WHERE id=? AND status=? AND reviewed_by=? AND reviewed_at=?)")
       .bind(me.id,'dm.report.review',String(id),meta,reviewedAt,id,status,me.id,reviewedAt)
   ]);
   if(!results[0]?.meta?.changes) {
