@@ -211,6 +211,12 @@ check('Reactions and public reports cannot target replies whose parent thread is
   assert.match(report, /p\.status AS parent_status,p\.visibility AS parent_visibility/);
   assert.match(report, /m\.parent_id && \(m\.parent_status !== 'approved' \|\| m\.parent_visibility !== 'public'\)/);
 });
+check('Public reply listing and quote previews exclude non-public replies', () => {
+  const replies = section(worker, 'async function repliesList(c)', 'async function whatsNew(c)');
+  const create = section(worker, 'async function createMessage(c, kind)', 'async function react(c)');
+  assert.match(replies, /m\.status='approved' AND m\.visibility='public'/);
+  assert.match(create, /SELECT id,nick,body FROM messages WHERE id=\? AND parent_id=\? AND status='approved' AND visibility='public'/);
+});
 check('Public report quota uses the atomic D1 rate limiter', () => {
   const report = section(worker, 'async function report(c)', 'async function deleteOwn(c)');
   assert.match(report, /await rate\(c, 'report:' \+ me\.id, LIM\.reportsPerDay, 864e5, 'daily'\)/);
