@@ -53,6 +53,7 @@ async function trustedDevice(c, userId, rawToken) {
     .bind(userId, hash, Date.now()).first();
   if (!row) return null;
   const signals = await clientSignalHashes(c);
+  if (!row.ua_hash || !safeEq(row.ua_hash, signals.uaHash)) return null;
   await c.env.DB.prepare('UPDATE trusted_devices SET last_seen=?,last_ip_hash=?,ua_hash=? WHERE id=?')
     .bind(Date.now(), signals.ipHash, signals.uaHash, row.id).run();
   return row;
@@ -91,7 +92,9 @@ async function authLogin(c) {
 
   const known = await trustedDevice(c, u.id, b.deviceToken);
   if (known) return sessionReply(c, u, { deviceTrusted: true });
-
+  return beginDeviceChallenge(c, u);
+}
+async function beginDeviceChallenge(c, u) {
   await rate(c, 'newdevice:' + u.id, 8, 3600e3, 'login_slow');
   const challengeId = randomToken(24);
   const deviceTicket = randomToken(32);
@@ -112,6 +115,23 @@ async function authLogin(c) {
   const at = u.email.indexOf('@');
   const emailHint = at > 1 ? u.email.slice(0, 2) + '***' + u.email.slice(at) : '***';
   return c.send({ ok: true, step: 'device_verification', challengeId, deviceTicket, emailHint }, 202);
+}
+
+// OAuth code exchange also enforces the same device trust policy.
+async function authExchange(c) {
+  const b = await bodyOf(c);
+  const code = typeof b.code === 'string' ? b.code : '';
+  if (code.length < 20 || code.length > 80) throw new HttpError(400, 'bad');
+  const h = await sha256hex(code);
+  const row = await c.env.DB.prepare('SELECT * FROM login_codes WHERE code_hash=?').bind(h).first();
+  if (!row) throw new HttpError(400, 'bad');
+  const del = await c.env.DB.prepare('DELETE FROM login_codes WHERE code_hash=? AND expires_at>?').bind(h, Date.now()).run();
+  if (!del.meta || del.meta.changes !== 1) throw new HttpError(400, 'bad');
+  const u = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(row.user_id).first();
+  if (!u || u.banned || !u.email_verified) throw new HttpError(403, 'banned');
+  const known = await trustedDevice(c, u.id, b.deviceToken);
+  if (known) return sessionReply(c, u, { deviceTrusted: true });
+  return beginDeviceChallenge(c, u);
 }
 
 // New endpoint: verifies the new-browser email challenge, then creates the session.
