@@ -243,7 +243,7 @@ check('DM notification insertion is conditional on current conversation and memb
 check('Accepted DM messages expire 24 hours after their own read', () => {
   const s = section(worker, 'async function dmMessages(', 'async function dmSend(');
   assert.match(s, /UPDATE dm_messages SET read_at=\?,expires_at=\?[^\n]*|UPDATE dm_messages SET read_at=\?,expires_at=\?/);
-  assert.match(s, /bind\(t,t\+DM_TTL,id,me\.id,t\)/);
+  assert.match(s, /bind\(t,t\+DM_TTL,id,me\.id,t,me\.id\)/);
   assert.match(s, /read_at IS NULL/);
 });
 
