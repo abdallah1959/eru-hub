@@ -1,8 +1,7 @@
-// إعدادات حيط الأفكار — عدّل السطرين دول بعد ما تجهّز الـ Worker (الخطوات في SETUP-AR.md)
+// Staging-only frontend configuration.
+// This branch must never point at the production API.
 window.ERU_VOICE = {
-  // رابط الـ Worker بتاعك، مثال: "https://eru-voice.YOURNAME.workers.dev"
-  // لو سبته فاضي، القسم مش هيظهر في الموقع خالص.
-  api: "https://eru-student-hub-api.abdoaali167.workers.dev",
-  // (اختياري لكن مُوصى بيه) Site key الخاص بـ Cloudflare Turnstile
-  turnstileSiteKey: "0x4AAAAAAGaNhkHUCd-ew45l"
+  api: "https://eru-student-hub-api-staging-qa.abdoaali167.workers.dev",
+  // Set only to the dedicated staging Turnstile site key after creating its widget.
+  turnstileSiteKey: ""
 };
