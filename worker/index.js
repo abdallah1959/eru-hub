@@ -2945,8 +2945,13 @@ async function dmRequest(c) {
   const accepted=policy==='everyone';
   let ins;
   try {
-    ins=await db.prepare("INSERT INTO dm_conversations (user_low_id,user_high_id,status,created_at,updated_at,accepted_at,last_message_at) VALUES (?,?,?,?,?,?,?)")
-      .bind(low,high,accepted?'accepted':'request',t,t,accepted?t:null,t).run();
+    ins=await db.prepare(`INSERT INTO dm_conversations (user_low_id,user_high_id,status,created_at,updated_at,accepted_at,last_message_at)
+      SELECT ?,?,?,?,?,?,?
+      WHERE (SELECT COUNT(*) FROM users WHERE id IN (?,?) AND banned=0)=2
+        AND NOT EXISTS (SELECT 1 FROM user_blocks ub
+          WHERE (ub.blocker_user_id=? AND ub.blocked_user_id=?) OR (ub.blocker_user_id=? AND ub.blocked_user_id=?))`)
+      .bind(low,high,accepted?'accepted':'request',t,t,accepted?t:null,t,me.id,recipient.id,me.id,recipient.id,recipient.id,me.id).run();
+    if(Number(ins.meta&&ins.meta.changes)!==1) throw new HttpError(403,'dm_unavailable');
   } catch(e) {
     const raced=await db.prepare("SELECT id,status FROM dm_conversations WHERE user_low_id=? AND user_high_id=? AND status IN ('request','accepted') LIMIT 1").bind(low,high).first();
     if(raced&&raced.status==='accepted') return c.send({ok:true,conversationId:raced.id,status:'accepted',existing:true});
@@ -2956,14 +2961,22 @@ async function dmRequest(c) {
   const cid=Number(ins.meta&&ins.meta.last_row_id);
   if(!cid) throw new HttpError(500,'dm_create');
   try {
+    const activeStatus=accepted?'accepted':'request';
+    const guardSql=`EXISTS (SELECT 1 FROM dm_conversations dc
+        WHERE dc.id=? AND dc.status=? AND (SELECT COUNT(*) FROM users WHERE id IN (?,?) AND banned=0)=2
+          AND NOT EXISTS (SELECT 1 FROM user_blocks ub
+            WHERE (ub.blocker_user_id=? AND ub.blocked_user_id=?) OR (ub.blocker_user_id=? AND ub.blocked_user_id=?)))`;
+    const guardArgs=[cid,activeStatus,me.id,recipient.id,me.id,recipient.id,recipient.id,me.id];
     const created=await db.batch([
-      db.prepare("INSERT INTO dm_members (conversation_id,user_id,state,joined_at) VALUES (?,?,?,?),(?,?,?,?)")
-        .bind(cid,me.id,'accepted',t,cid,recipient.id,accepted?'accepted':'pending',t),
-      db.prepare("INSERT INTO dm_messages (conversation_id,sender_id,body,created_at,expires_at) VALUES (?,?,?,?,?)")
-        .bind(cid,me.id,body,t,null)
+      db.prepare(`INSERT INTO dm_members (conversation_id,user_id,state,joined_at) SELECT ?,?,?,? WHERE ${guardSql}`)
+        .bind(cid,me.id,'accepted',t,...guardArgs),
+      db.prepare(`INSERT INTO dm_members (conversation_id,user_id,state,joined_at) SELECT ?,?,?,? WHERE ${guardSql}`)
+        .bind(cid,recipient.id,accepted?'accepted':'pending',t,...guardArgs),
+      db.prepare(`INSERT INTO dm_messages (conversation_id,sender_id,body,created_at,expires_at) SELECT ?,?,?,?,NULL WHERE ${guardSql}`)
+        .bind(cid,me.id,body,t,...guardArgs)
     ]);
-    const openingMessageId=Number(created[1]?.meta?.last_row_id)||0;
-    if(!openingMessageId) throw new HttpError(500,'dm_create');
+    const openingMessageId=Number(created[2]?.meta?.last_row_id)||0;
+    if(created.some(x=>Number(x?.meta?.changes)!==1)||!openingMessageId) throw new HttpError(403,'dm_unavailable');
   } catch(e) {
     await db.prepare("DELETE FROM dm_conversations WHERE id=?").bind(cid).run();
     throw e;
