@@ -2395,6 +2395,16 @@ async function dmActiveConversation(c,uid,cid) {
 async function dmMessages(c) {
   const me=await authUser(c),b=await bodyOf(c),db=c.env.DB,id=toInt(b.conversationId),before=toInt(b.before);
   if(!id) throw new HttpError(400,'conversation');
+  const access=await db.prepare("SELECT dc.status,dm.state FROM dm_conversations dc JOIN dm_members dm ON dm.conversation_id=dc.id AND dm.user_id=? WHERE dc.id=?")
+    .bind(me.id,id).first();
+  if(!access) throw new HttpError(404,'conversation_unavailable');
+  if(await dmBlocked(db,me.id,await dmOtherUser(db,id,me.id))) throw new HttpError(403,'dm_unavailable');
+  // A pending request exposes only its opening message. Viewing it is not a read receipt.
+  if(access.status==='request') {
+    const rows=await db.prepare("SELECT m.id,m.sender_id,m.body,m.created_at,m.delivered_at,m.read_at FROM dm_messages m WHERE m.conversation_id=? AND m.deleted_at IS NULL AND m.expires_at IS NULL ORDER BY m.id ASC LIMIT 1")
+      .bind(id).all();
+    return c.send({ok:true,conversationId:id,requestPending:true,messages:(rows.results||[]).map(m=>({id:m.id,senderId:m.sender_id,body:m.body,createdAt:m.created_at,deliveredAt:m.delivered_at,readAt:null,reactionCount:0,myReaction:null}))});
+  }
   const conv=await dmActiveConversation(c,me.id,id),t=Date.now();
   await db.batch([
     db.prepare("UPDATE dm_members SET last_read_at=? WHERE conversation_id=? AND user_id=?").bind(t,id,me.id),
@@ -2420,7 +2430,7 @@ async function dmReact(c) {
   const me=await authUser(c),b=await bodyOf(c),db=c.env.DB,cid=toInt(b.conversationId),mid=toInt(b.messageId),emoji=String(b.emoji||'');
   if(!cid||!mid) throw new HttpError(400,'reaction');
   await dmActiveConversation(c,me.id,cid);
-  const msg=await db.prepare("SELECT id FROM dm_messages WHERE id=? AND conversation_id=? AND deleted_at IS NULL AND expires_at>?").bind(mid,cid,Date.now()).first();
+  const msg=await db.prepare("SELECT id FROM dm_messages WHERE id=? AND conversation_id=? AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at>?)").bind(mid,cid,Date.now()).first();
   if(!msg) throw new HttpError(404,'message_not_found');
   if(!emoji) await db.prepare("DELETE FROM dm_message_reactions WHERE message_id=? AND user_id=?").bind(mid,me.id).run();
   else {
