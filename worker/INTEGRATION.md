@@ -636,3 +636,12 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Review controls now reflect the server transition graph: open -> reviewing/resolved/dismissed; reviewing -> resolved/dismissed; terminal statuses have no transition control. The UI no longer offers an invalid "reopen" option.
 - Owner-only detail retrieval and audited snapshot access are unchanged.
 - Source regression checks cover response minimization and the legal transition controls. Authenticated Admin/Owner HTTP behavior remains to be exercised on staging.
+
+## DM evidence behavior on account deletion — 2026-12-18
+
+- Confirmed the current schema intentionally uses cascading deletion from either conversation participant to the conversation, from the conversation to its messages, and from both conversation and reporter to dm_reports. Deleting the specific message alone sets message_id to NULL, but the bounded snapshot remains attached to the report until the report itself is deleted.
+- Therefore, deleting either participant's account removes the conversation and its report evidence. This applies to both self-service account deletion and Owner-initiated account deletion; it is not an archive or retention workflow.
+- reviewed_by is ON DELETE SET NULL; report evidence does not retain the reviewer account through that field. The separate audit table currently has no user foreign key, so its historical actor ID can remain after account deletion.
+- Added a structural regression invariant that pins these FK semantics and confirms both account-deletion handlers delete the user rather than silently introducing a report archive.
+- No retention duration or evidence-preservation policy is inferred by this technical check. If the product later chooses to preserve reports after account deletion, that requires an explicit privacy/product decision, a minimal evidence schema, bounded retention/deletion, and Owner-only audited access—not merely changing a foreign-key action.
+- This change is documentation and regression coverage only; no schema migration, D1 write, Worker deployment, frontend publish, or production change was performed.
