@@ -1442,6 +1442,8 @@ async function meDelete(c) {
     DB.prepare(`DELETE FROM messages WHERE user_id=? AND visibility='private'`).bind(u.id),
     DB.prepare(`UPDATE messages SET user_id=NULL, anon=1, nick='حساب محذوف', avatar='👤', device_hash='deleted' WHERE user_id=?`).bind(u.id),
     DB.prepare('DELETE FROM reactions WHERE device_hash=?').bind(dh), DB.prepare('DELETE FROM reports WHERE device_hash=?').bind(dh),
+    // Remove surviving participants' DM alerts before account deletion cascades conversations.
+    DB.prepare("DELETE FROM notifications WHERE kind IN ('dm_request','dm_accepted','dm_rejected','dm_message') AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.conversationId') END IN (SELECT id FROM dm_conversations WHERE user_low_id=? OR user_high_id=?)").bind(u.id,u.id),
     DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id),
     DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(Date.now(),u.id),
     DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL').bind(Date.now(),u.id),
@@ -2345,6 +2347,8 @@ async function adminDeleteUser(c) {
     DB.prepare("UPDATE messages SET user_id=NULL,anon=1,nick='حساب محذوف',avatar='👤',device_hash='deleted' WHERE user_id=? AND "+both).bind(...bind(id)),
     DB.prepare("DELETE FROM reactions WHERE device_hash=? AND "+both).bind(...bind('u'+id)),
     DB.prepare("DELETE FROM reports WHERE device_hash=? AND "+both).bind(...bind('u'+id)),
+    // Remove surviving participants' DM alerts before account deletion cascades conversations.
+    DB.prepare("DELETE FROM notifications WHERE kind IN ('dm_request','dm_accepted','dm_rejected','dm_message') AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.conversationId') END IN (SELECT id FROM dm_conversations WHERE user_low_id=? OR user_high_id=?) AND "+actorGuard).bind(id,id,me.id),
     DB.prepare("DELETE FROM sessions WHERE user_id=? AND "+actorGuard).bind(id,me.id),
     DB.prepare("UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND "+actorGuard).bind(Date.now(),id,me.id),
     DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND "+actorGuard).bind(Date.now(),id,me.id),
