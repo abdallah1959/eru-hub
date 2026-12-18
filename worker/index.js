@@ -616,6 +616,10 @@ async function authRegister(c) {
       .bind(email, username, name, passHash, uni, otp.hash, otp.expiresAt, t + 45000, t, t).run();
   } catch (e) {
     await c.env.DB.prepare('DELETE FROM otps WHERE email=? AND purpose=? AND code_hash=?').bind(email, 'verify', otp.hash).run();
+    const duplicateUni = await c.env.DB.prepare(`SELECT 1 FROM users WHERE uni_id=? AND email<>?
+      UNION ALL SELECT 1 FROM pending_registrations WHERE uni_id=? AND email<>? LIMIT 1`)
+      .bind(uni, email, uni, email).first();
+    if (duplicateUni) throw new HttpError(409, 'uni_id_taken');
     console.error('pending registration save failed', String(e && e.message || e));
     throw new HttpError(503, 'server');
   }
