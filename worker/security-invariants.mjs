@@ -693,7 +693,7 @@ check('Content moderation transitions and their audit records are committed toge
   const status = section(worker, 'async function setStatus(c, m, ns, auditInfo=null)', 'async function deleteMessage(c, m, auditInfo=null)');
   assert.ok(status.includes('adminAuditInsertStatement(DB,auditInfo.actor,auditInfo.action,m.id,auditInfo.meta)'));
   assert.ok(status.includes('AND changes()=1'));
-  const del = section(worker, 'async function deleteMessage(c, m, auditInfo=null)', '/* ===================== notifications'));
+  const del = section(worker, 'async function deleteMessage(c, m, auditInfo=null)', '/* ===================== notifications');
   assert.ok(del.includes('WHERE changes()>0'));
   assert.ok(del.includes('AND changes()=1'));
 });
