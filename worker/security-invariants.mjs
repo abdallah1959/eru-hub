@@ -246,7 +246,7 @@ check('Deleting a moderated post removes its replies, reactions, and reports tog
   const del = section(worker, 'async function deleteMessage(c, m, auditInfo=null)', '/* ===================== notifications');
   assert.match(del, /DELETE FROM reactions WHERE message_id IN \(SELECT id FROM messages WHERE id=\? OR parent_id=\?\)/);
   assert.match(del, /DELETE FROM reports WHERE message_id IN \(SELECT id FROM messages WHERE id=\? OR parent_id=\?\)/);
-  assert.match(del, /DELETE FROM messages WHERE id=\? OR parent_id=\?/);
+  assert.match(del, /DELETE FROM messages WHERE \(id=\? OR parent_id=\?\)/);
   assert.match(del, /await DB\.batch\(st\)/);
 });
 check('Administrative replies inherit parent visibility and cannot publish into a private thread', () => {
