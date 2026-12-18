@@ -249,7 +249,7 @@
     if (ub) ub.onclick = () => {
       const p = popover(ub, `<div class="who">${avatar(u, 44)}<div><b>${esc(u.name)}</b>${badge(u)}<small>@${esc(u.username)}</small></div></div><hr>
         <a href="me.html">👤 ${t('account')}</a>${isAdm ? `<a href="admin.html">🛡️ ${t('admin')}</a>` : ''}<hr><button class="e-mi" id="e-out">🚪 ${t('logout')}</button>`);
-      p.querySelector('#e-out').onclick = async () => { closePop(); await push.disable().catch(() => {}); try { await api('/api/auth/logout'); } catch (_) {} clearSession(); if (/me\.html|admin\.html/.test(location.pathname)) location.href = 'index.html'; };
+      p.querySelector('#e-out').onclick = async () => { closePop(); await push.disable().catch(() => {}); try { await api('/api/auth/logout'); } catch (_) {} clearSession(); location.replace('account.html'); };
     };
   }
   function mountBar(opts = {}) {
