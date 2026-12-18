@@ -107,7 +107,7 @@ async function rate(c, key, max, windowMs, code = 'slow') {
   if (r.n >= max) {
     const path = new URL(c.req.url).pathname;
     if (path === '/api/auth/login') await sentinelEvent(c, 'login_rate_limited', 'high', null, { route: path });
-    else if (/^\\/api\\/auth\\/(verify|resend)$/.test(path)) await sentinelEvent(c, 'otp_rate_limited', 'medium', null, { route: path });
+    else if (path === '/api/auth/verify' || path === '/api/auth/resend') await sentinelEvent(c, 'otp_rate_limited', 'medium', null, { route: path });
     throw new HttpError(429, code);
   }
   await c.env.DB.prepare('INSERT INTO rl (k,ts) VALUES (?,?)').bind(key, t).run();
@@ -261,7 +261,7 @@ function sentinelSafeDetails(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return out;
   for (const k of allowed) {
     const v = input[k];
-    if (typeof v === 'string') out[k] = v.replace(/[\\r\\n\\0]/g, ' ').slice(0, 100);
+    if (typeof v === 'string') out[k] = v.replace(/[\r\n\0]/g, ' ').slice(0, 100);
     else if (typeof v === 'number' && Number.isFinite(v)) out[k] = Math.max(0, Math.min(v, 1000000));
   }
   return out;
