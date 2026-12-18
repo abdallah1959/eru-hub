@@ -102,4 +102,4 @@ The admin dashboard now has a dedicated private-message reports tab. It lists re
 - `appeal.html` is linked from the account login screen. The user must sign in normally after approval.
 - Rate limits apply to appeal requests/submissions; OTP secrets are not returned to the browser.
 
-Appeals still require email-delivery and two-account staging tests before deployment. Identity-ban enforcement is not yet integrated into registration/login; the `identity_bans` table remains staged for a later phase.
+Appeals still require email-delivery and two-account staging tests before deployment. Identity bans are now enforced for HMAC-hashed email addresses and unique university IDs during registration, password login, OAuth callback/exchange, and university-ID completion. Admin account bans create those hashes; manual unban or an approved appeal clears only `account_ban` entries. Shared university IDs are not automatically banned.
