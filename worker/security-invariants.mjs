@@ -441,6 +441,10 @@ check('Queued private push jobs revalidate account ownership at delivery time', 
   const passwordReset = section(worker, 'async function authReset(', 'async function authLogout(');
   assert.ok(passwordReset.includes('UPDATE push_subs SET user_id=NULL WHERE user_id=?'));
   assert.ok(delivery.includes('failed += ids.length - subs.length'));
+  const audience = section(worker, 'function audienceSql(job)', 'async function processChunk(env, jobId, ids)');
+  assert.ok(audience.includes("job.topic === 'dm'"));
+  assert.ok(audience.includes('np.user_id=push_subs.user_id AND np.dm_enabled=0'));
+  assert.ok(audience.includes('AND NOT EXISTS'));
 });
 check('Push subscription ownership is enforced for registration, settings and removal', () => {
   const subscribe = section(worker, 'async function pushSubscribe(', 'async function pushUnsubscribe(');
