@@ -90,6 +90,8 @@ CREATE TABLE IF NOT EXISTS notification_preferences (
 -- Direct-message conversations support requests, acceptance, rejection and expiry.
 CREATE TABLE IF NOT EXISTS dm_conversations (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_low_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_high_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   status TEXT NOT NULL DEFAULT 'request'
     CHECK (status IN ('request','accepted','rejected','blocked','closed')),
   created_at INTEGER NOT NULL,
@@ -100,6 +102,9 @@ CREATE TABLE IF NOT EXISTS dm_conversations (
 );
 CREATE INDEX IF NOT EXISTS idx_dm_conversations_status
   ON dm_conversations(status, updated_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_dm_active_pair
+  ON dm_conversations(user_low_id,user_high_id)
+  WHERE status IN ('request','accepted');
 
 CREATE TABLE IF NOT EXISTS dm_members (
   conversation_id INTEGER NOT NULL REFERENCES dm_conversations(id) ON DELETE CASCADE,
