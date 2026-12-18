@@ -61,6 +61,8 @@
 - بوابة التشغيل: غير مكتملة. حسابا Staging منفصلان موجودان، لكن لم يتم تشغيل اختبار الصلاحيات الآلي على GitHub Actions، ولم يتم توثيق وجود DM report snapshot صالح للاختبار. قرر صاحب المشروع تأجيل التفاعلات والاختبارات التي تتطلب تدخله إلى ما بعد الإطلاق؛ هذا تأجيل للاختبار وليس نجاحًا للبوابة.
 - قاعدة بيانات Staging تحتوي على جداول الـmigration الـ21، ونتيجة `PRAGMA foreign_key_check` فارغة. قاعدة Production ما زالت على المخطط الأساسي ولا تحتوي على أي من جداول الـmigration الـ21؛ لم يتم تنفيذ أي كتابة أو migration عليها.
 - إعدادات Worker Production الحالية تحتوي على ربط قاعدة Production وإعدادات البريد وTurnstile وGoogle/GitHub OAuth وPush. لا توجد إعدادات `FACEBOOK_CLIENT_ID` أو `FACEBOOK_CLIENT_SECRET`؛ لذلك يجب إبقاء Facebook OAuth معطّلًا إلى أن يتم إعداد تطبيق Meta وبياناته ومسار callback.
+- فحص مصدر Worker المنشور على Production يوضح أنه ما زال نسخة الأساس: لا يحتوي على trusted-device flow أو DM أو Security Sentinel أو Facebook OAuth الموجودة في فرع hardening. هذه الوظائف ليست live على Production حاليًا، ولا ينبغي إعلانها كميزات منشورة.
+- إعداد `OWNER_EMAIL` في Production يطابق حساب Owner واحدًا غير محظور في قاعدة Production؛ حساب Staging Owner منفصل تمامًا.
 - واجهة Production ما زالت تشير إلى GitHub Pages. لا يوجد ملف `_headers` في الفرع، ولم يظهر إعداد CSP في Worker source الذي تمت مراجعته؛ يجب حسم استضافة وتطبيق Security Headers/CSP قبل اعتماد الإطلاق.
 - PR #2 وPR #3 ما زالا Draft ومفتوحين. لا توجد نتيجة CI على commit واجهة Staging الأخير `50d95d1cc5ec8fd57bbf024134c25f6bfa02aa54`، ولا توجد نتيجة CI على PR #3.
 - بوابة قرار الإطلاق: لم تبدأ. لا يوجد نشر Worker جديد أو migration على Production أو نشر واجهة Production ضمن هذه المراجعة.
