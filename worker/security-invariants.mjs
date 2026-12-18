@@ -252,8 +252,24 @@ check('Deleting a moderated post removes its replies, reactions, and reports tog
 check('Administrative replies inherit parent visibility and cannot publish into a private thread', () => {
   const reply = section(worker, 'async function adminReply(c)', 'async function adminPost(c)');
   assert.match(reply, /const live = par\.status === 'approved' && par\.visibility === 'public'/);
-  assert.match(reply, /VALUES \([\s\S]*?\?,'approved',/);
-  assert.match(reply, /par\.visibility, t, t, me\.id/);
+  assert.match(reply, /SELECT \?[\s\S]*?,'approved',/);
+  assert.ok(reply.includes('par.visibility,t,t,me.id,me.id'));
+  assert.ok(reply.includes("'msg.reply'"));
+  assert.ok(reply.includes('CAST(last_insert_rowid() AS TEXT)'));
+  assert.ok(reply.includes('DB.batch(statements)'));
+});
+check('Admin-created posts and replies are committed with their audit rows', () => {
+  const reply = section(worker, 'async function adminReply(c)', 'async function adminPost(c)');
+  assert.ok(reply.includes('WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN (\'admin\',\'owner\') AND banned=0)'));
+  assert.ok(reply.includes("'msg.reply'"));
+  assert.ok(reply.includes('CAST(last_insert_rowid() AS TEXT)'));
+  assert.ok(reply.includes('DB.batch(statements)'));
+  const post = section(worker, 'async function adminPost(c)', '/* ---------- people ---------- */');
+  assert.ok(post.includes('WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN (\'admin\',\'owner\') AND banned=0)'));
+  assert.ok(post.includes("'msg.post'"));
+  assert.ok(post.includes('CAST(last_insert_rowid() AS TEXT)'));
+  assert.ok(post.includes('DB.batch(['));
+  assert.ok(!post.includes("await audit(c, me, 'msg.post'"));
 });
 check('Only owner can delete user accounts', () => {
   const s = section(worker, 'async function adminDeleteUser(', 'async function adminAdmins(');
