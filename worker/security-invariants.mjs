@@ -53,6 +53,11 @@ check('University-ID password recovery has per-ID throttling and ban-safe sessio
   assert.match(reset, /rate\(c,'reset-uni:'\+key,5,3600000\)/);
   assert.match(reset, /UPDATE users SET pass_hash=\? WHERE id=\? AND uni_id=\? AND banned=0/);
   assert.match(reset, /if\(!updated\|\|updated\.banned\) throw new HttpError/);
+  const emailReset = section(worker, 'async function authReset(', 'async function authLogout(');
+  assert.match(emailReset, /identityHash\(c, 'email', email\)/);
+  assert.match(emailReset, /rate\(c, 'reset-email:' \+ emailKey, 5, 3600e3\)/);
+  assert.match(emailReset, /UPDATE users SET pass_hash=\?, email_verified=1 WHERE id=\? AND banned=0/);
+  assert.match(emailReset, /resetResults\[0\]\.meta\.changes !== 1/);
   const session = section(worker, 'async function sessionReply(', 'async function identityHash(');
   assert.match(session, /INSERT INTO sessions \(token_hash,user_id,created_at,expires_at,ua\) SELECT \?,\?,\?,\?,\? WHERE EXISTS \(SELECT 1 FROM users WHERE id=\? AND banned=0\)/);
   assert.match(session, /trusted_devices WHERE id=\? AND user_id=\? AND revoked_at IS NULL AND expires_at>\?\) AND EXISTS \(SELECT 1 FROM users WHERE id=\? AND banned=0\)/);
