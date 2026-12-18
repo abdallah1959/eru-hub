@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
-const base = String(process.env.ERU_E2E_BASE_URL || '').replace(/\\/$/, '');
+const rawBase = String(process.env.ERU_E2E_BASE_URL || '');
+const base = rawBase.endsWith('/') ? rawBase.slice(0, -1) : rawBase;
 const adminToken = process.env.ERU_E2E_ADMIN_TOKEN || '';
 const ownerToken = process.env.ERU_E2E_OWNER_TOKEN || '';
 const reportId = Number(process.env.ERU_E2E_DM_REPORT_ID);
@@ -8,7 +9,7 @@ const reportId = Number(process.env.ERU_E2E_DM_REPORT_ID);
 assert.ok(base, 'ERU_E2E_BASE_URL is required');
 const parsedBase = new URL(base);
 assert.equal(parsedBase.protocol, 'https:', 'E2E must use HTTPS');
-assert.match(parsedBase.hostname, /^eru-student-hub-api-staging-qa\\./, 'Refusing to run against anything except the isolated staging Worker');
+assert.ok(parsedBase.hostname.startsWith('eru-student-hub-api-staging-qa.'), 'Refusing to run against anything except the isolated staging Worker');
 assert.ok(adminToken && ownerToken, 'Both staging Admin and Owner tokens are required');
 assert.notEqual(adminToken, ownerToken, 'Admin and Owner must be separate test accounts');
 assert.ok(Number.isSafeInteger(reportId) && reportId > 0, 'A disposable staging DM report ID is required');
@@ -65,8 +66,8 @@ await test('Admin sees masked university-dispute identifiers and email', async (
   assert.equal(r.status, 200);
   assert.ok(Array.isArray(r.data.disputes));
   for (const row of r.data.disputes) {
-    if (row.email) assert.match(row.email, /\\*\\*\\*@/);
-    if (row.uniId) assert.match(row.uniId, /^••••\\d{2}$/);
+    if (row.email) assert.ok(row.email.includes('***@'), 'Admin email must be masked');
+    if (row.uniId) assert.ok(row.uniId.startsWith('••••') && row.uniId.length === 6 && Number.isInteger(Number(row.uniId.slice(-2))), 'Admin university ID must be masked');
     assert.ok(!Object.hasOwn(row, 'reporter_email'));
     assert.ok(!Object.hasOwn(row, 'uni_id'));
   }
@@ -76,7 +77,7 @@ await test('Admin sees masked ban-appeal email', async () => {
   assert.equal(r.status, 200);
   assert.ok(Array.isArray(r.data.appeals));
   for (const row of r.data.appeals) {
-    if (row.email) assert.match(row.email, /\\*\\*\\*@/);
+    if (row.email) assert.ok(row.email.includes('***@'), 'Admin email must be masked');
   }
 });
 await test('Owner can list ban appeals with owner-level email visibility', async () => {
