@@ -2208,35 +2208,72 @@ async function adminAct(c) {
   const b = await bodyOf(c), DB = c.env.DB;
   const m = await DB.prepare('SELECT * FROM messages WHERE id=?').bind(toInt(b.id)).first();
   if (!m) throw new HttpError(404, 'notfound');
+  const auditInfo = action => ({ actor: me, action: 'msg.' + action, meta: null });
   switch (b.action) {
     case 'approve':
-      if (m.visibility === 'private') await DB.prepare(`UPDATE messages SET status='approved' WHERE id=?`).bind(m.id).run();
-      else {
-        await setStatus(c, m, 'approved');
+      if (m.visibility === 'private') {
+        const results=await DB.batch([
+          DB.prepare("UPDATE messages SET status='approved' WHERE id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(m.id,me.id),
+          adminAuditInsertStatement(DB,me,'msg.approve',m.id,null)
+        ]);
+        if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'message_changed');
+        if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+      } else {
+        await setStatus(c, m, 'approved', auditInfo('approve'));
         if (!m.parent_id && m.user_id) await notifyUser(c, m.user_id, '✅ رسالتك اتنشرت', m.body.slice(0, 80), siteUrl(c.env) + '#vw', 'replies');
       }
       break;
-    case 'hide': await setStatus(c, m, 'hidden'); break;
-    case 'dismiss':
-      await DB.batch([DB.prepare('DELETE FROM reports WHERE message_id=?').bind(m.id), DB.prepare('UPDATE messages SET report_count=0 WHERE id=?').bind(m.id)]);
-      if (m.status === 'hidden') await setStatus(c, m, 'approved');
+    case 'hide':
+      await setStatus(c, m, 'hidden', auditInfo('hide'));
       break;
-    case 'publish':
+    case 'dismiss': {
+      const restored=m.status==='hidden'&&m.visibility==='public',t=Date.now();
+      const statements=[
+        DB.prepare("DELETE FROM reports WHERE message_id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(m.id,me.id),
+        DB.prepare("UPDATE messages SET report_count=0,status=CASE WHEN status='hidden' THEN 'approved' ELSE status END,pub_at=CASE WHEN status='hidden' AND visibility='public' THEN ? ELSE pub_at END WHERE id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(t,m.id,me.id),
+        adminAuditInsertStatement(DB,me,'msg.dismiss',m.id,null)
+      ];
+      if(restored&&m.parent_id) statements.push(DB.prepare("UPDATE messages SET reply_count=reply_count+1,score=score+2 WHERE id=? AND changes()=1 AND EXISTS (SELECT 1 FROM messages WHERE id=? AND status='approved' AND visibility='public')").bind(m.parent_id,m.id));
+      const results=await DB.batch(statements);
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(409,'message_changed');
+      if(!results[2]?.meta||results[2].meta.changes!==1) throw new HttpError(500,'audit_failed');
+      break;
+    }
+    case 'publish': {
       if (m.parent_id) throw new HttpError(400, 'bad');
-      await DB.prepare(`UPDATE messages SET visibility='public', status='approved', pub_at=? WHERE id=?`).bind(Date.now(), m.id).run();
+      const results=await DB.batch([
+        DB.prepare("UPDATE messages SET visibility='public',status='approved',pub_at=? WHERE id=? AND parent_id IS NULL AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(Date.now(),m.id,me.id),
+        adminAuditInsertStatement(DB,me,'msg.publish',m.id,null)
+      ]);
+      if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'message_changed');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
       break;
-    case 'pin': case 'unpin':
+    }
+    case 'pin': case 'unpin': {
       if (m.parent_id) throw new HttpError(400, 'bad');
-      await DB.prepare('UPDATE messages SET pinned=? WHERE id=?').bind(b.action === 'pin' ? 1 : 0, m.id).run();
+      const results=await DB.batch([
+        DB.prepare("UPDATE messages SET pinned=? WHERE id=? AND parent_id IS NULL AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(b.action === 'pin' ? 1 : 0,m.id,me.id),
+        adminAuditInsertStatement(DB,me,'msg.'+b.action,m.id,null)
+      ]);
+      if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'message_changed');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
       break;
+    }
     case 'progress': {
       const v = b.value == null || b.value === '' ? null : String(b.value);
       if (v !== null && !PROGRESS.includes(v)) throw new HttpError(400, 'bad');
-      await DB.prepare('UPDATE messages SET progress=? WHERE id=?').bind(v, m.id).run();
+      const results=await DB.batch([
+        DB.prepare("UPDATE messages SET progress=? WHERE id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(v,m.id,me.id),
+        adminAuditInsertStatement(DB,me,'msg.progress',m.id,{progress:v})
+      ]);
+      if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'message_changed');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
       if (v && m.user_id) await notifyUser(c, m.user_id, v === 'done' ? '🎉 اقتراحك اتنفّذ!' : v === 'studying' ? '👀 اقتراحك بيتدرس' : '📝 تحديث على رسالتك', m.body.slice(0, 80), siteUrl(c.env) + '#vw', 'replies');
       break;
     }
-    case 'delete': await deleteMessage(c, m); break;
+    case 'delete':
+      await deleteMessage(c, m, auditInfo('delete'));
+      break;
     case 'ban': {
       if (!m.user_id) throw new HttpError(400, 'bad');
       const target = await DB.prepare('SELECT * FROM users WHERE id=?').bind(m.user_id).first();
@@ -2252,8 +2289,10 @@ async function adminAct(c) {
         DB.prepare('UPDATE users SET banned=1 WHERE id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
         DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.ban',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)")
           .bind(me.id,String(target.id),Date.now(),target.id),
+        DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'msg.ban',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM messages WHERE id=?) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+          .bind(me.id,String(m.id),Date.now(),m.id,me.id),
         DB.prepare('DELETE FROM sessions WHERE user_id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
-         DB.prepare('UPDATE push_subs SET user_id=NULL WHERE user_id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
+        DB.prepare('UPDATE push_subs SET user_id=NULL WHERE user_id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
         DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND '+banGuard.sql).bind(revokedAt,target.id,...banGuard.values),
         DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND '+banGuard.sql).bind(revokedAt,target.id,...banGuard.values),
         DB.prepare('DELETE FROM login_codes WHERE user_id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
@@ -2261,12 +2300,12 @@ async function adminAct(c) {
       ]);
       if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'user_changed');
       if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+      if(!results[2]?.meta||results[2].meta.changes!==1) throw new HttpError(500,'audit_failed');
       if (m.status !== 'hidden') await setStatus(c, m, 'hidden');
       break;
     }
     default: throw new HttpError(400, 'bad');
   }
-  await audit(c, me, 'msg.' + b.action, m.id);
   return c.send({ ok: true });
 }
 async function adminReply(c) {
