@@ -183,6 +183,7 @@ a:focus-visible,button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 <link rel="stylesheet" href="wall.css">
+<link rel="stylesheet" href="exam-countdown.css">
 </head>
 <body>
 <div class="wrap">
@@ -247,6 +248,7 @@ function render(){
  $("md").textContent=s.mdesc;$("dpng").textContent=s.png;$("dsvg").textContent=s.svg;renderDate();
  const sec=(h,l)=>`<h2>${h}</h2><div class="grid">${l.map(tile).join("")}</div>`;
  $("out").innerHTML=sec(s.hStudy,I.filter(i=>i.g==="study"&&i.id!=="drive"))+sec(s.hMore,I.filter(i=>i.id==="drive"||i.g==="chat"));
+ if(window.renderExamCountdown)window.renderExamCountdown();
  document.querySelectorAll("[data-copy]").forEach(b=>b.onclick=async()=>{const u=I.find(i=>i.id===b.dataset.copy).url;say(await copyText(u)?S[lang].copied:S[lang].copyFail)});
  document.querySelectorAll("[data-qr]").forEach(b=>b.onclick=()=>showQR(b.dataset.qr));
  if(cur)$("mt").textContent=I.find(i=>i.id===cur)[lang].n;
@@ -275,6 +277,7 @@ setInterval(renderDate,60000);document.addEventListener("visibilitychange",rende
 render();
 </script>
 
+<script src="exam-countdown.js"></script>
 <script>
 /* PWA install card: shown only to people who have not installed the app; hidden once installed.
    Chromium browsers (Chrome, Edge, Opera, ...): real Install button.
