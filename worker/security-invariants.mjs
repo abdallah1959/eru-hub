@@ -29,7 +29,8 @@ check('API responses cannot cross an account/session switch', () => {
   assert.ok(session.includes('requestRevision !== authRevision || requestToken !== token()'));
   assert.ok(session.includes("throw staleAuthError()"));
   assert.ok(session.includes("token() === requestToken && requestRevision === authRevision"));
-  assert.ok(session.includes("e.key === 'eru_token' || e.key === 'eru_user'"));
+  assert.ok(session.includes("e.key === 'eru_token' && e.oldValue !== e.newValue"));
+  assert.ok(session.includes('location.reload()'));
   assert.ok(session.includes("const e = new Error('stale_session')"));
 });
 check('Failed password attempts are recorded without storing the submitted identifier', () => {
