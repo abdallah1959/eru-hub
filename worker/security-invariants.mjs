@@ -595,5 +595,39 @@ check('Trusted-device inventory exposes no raw device token, IP address or user-
   assert.ok(!inventory.includes('ua_hash'));
 });
 
+
+check('Account bans are enforced across registration, password login and OAuth identity', () => {
+  const identity = section(worker, 'async function identityHash(c,type,value)', '/* ---------- endpoints ---------- */');
+  assert.ok(identity.includes("identifier_type=? AND identifier_hash=? AND active=1"));
+  assert.ok(identity.includes("reason='account_ban'"));
+  const register = section(worker, 'async function authRegister(c)', 'async function authVerify(c)');
+  assert.ok(register.includes("identityBanned(c, 'email', email)"));
+  assert.ok(register.includes("identityBanned(c, 'university_id', uni)"));
+  const login = section(worker, 'async function authLogin(c)', 'async function beginDeviceChallenge(c, u)');
+  assert.ok(login.includes('if (u.banned) throw new HttpError(403, \'banned\')'));
+  const oauth = section(worker, 'async function oauthCallback(c, provider)', 'async function authFacebookVerify(c)');
+  assert.ok(oauth.includes("identityBanned(c, 'email', p.email)"));
+  assert.ok(oauth.includes("return fail('banned')"));
+});
+check('Account ban atomically revokes sessions, trusted devices, challenges and private push ownership', () => {
+  const act = section(worker, 'async function adminAct(c)', 'async function adminReply(c)');
+  const ban = act.slice(act.indexOf("case 'ban':"), act.indexOf("default:"));
+  assert.ok(ban.includes('identityBanSetStatements(c,target,me,banGuard)'));
+  assert.ok(ban.includes('DELETE FROM sessions'));
+  assert.ok(ban.includes('UPDATE trusted_devices SET revoked_at'));
+  assert.ok(ban.includes('UPDATE auth_challenges SET consumed_at'));
+  assert.ok(ban.includes('UPDATE push_subs SET user_id=NULL'));
+  assert.ok(ban.includes('results[0].meta.changes!==1'));
+});
+check('Appeal approval is single-use, audited and only clears account-ban identity hashes', () => {
+  const review = section(worker, 'async function adminAppealReview(c)', 'async function notificationsList(c)');
+  assert.ok(review.includes("WHERE id=? AND status='pending'"));
+  assert.ok(review.includes("WHERE changes()=1 AND EXISTS"));
+  assert.ok(review.includes("status='approved' AND reviewed_by=?"));
+  assert.ok(review.includes("UPDATE users SET banned=0"));
+  assert.ok(review.includes("reason='account_ban'"));
+  assert.ok(review.includes("if(!results[1]||!results[1].meta||results[1].meta.changes!==1)"));
+});
+
 console.log(`Security invariant checks passed: ${checks.length}`);
 for (const name of checks) console.log(`- ${name}`);
