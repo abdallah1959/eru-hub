@@ -962,11 +962,18 @@ async function oauthUser(c, provider, p) {
   if (!p || p.emailVerified !== true || typeof p.email !== 'string' || !p.email.trim()) throw new HttpError(403, 'noemail');
   const DB = c.env.DB;
   const ident = await DB.prepare('SELECT user_id FROM identities WHERE provider=? AND provider_id=?').bind(provider, p.id).first();
-  let u = ident ? await DB.prepare('SELECT * FROM users WHERE id=?').bind(ident.user_id).first() : null;
-  if (!u) u = await byEmail(c, p.email);
+  let u = ident ? await DB.prepare('SELECT * FROM users WHERE id=?').bind(ident.user_id).first() : await byEmail(c, p.email);
+  // A stale identity mapping must never fall through to email-based account linking.
+  if (ident && !u) throw new HttpError(403, 'noemail');
   if (u) {
     if (!u.email_verified) { await DB.prepare('UPDATE users SET email_verified=1 WHERE id=?').bind(u.id).run(); u.email_verified = 1; }
-    if (!ident) await DB.prepare('INSERT OR IGNORE INTO identities (provider,provider_id,user_id,created_at) VALUES (?,?,?,?)').bind(provider, p.id, u.id, Date.now()).run();
+    if (!ident) {
+      await DB.prepare('INSERT OR IGNORE INTO identities (provider,provider_id,user_id,created_at) VALUES (?,?,?,?)').bind(provider, p.id, u.id, Date.now()).run();
+      const linked = await DB.prepare('SELECT user_id FROM identities WHERE provider=? AND provider_id=?').bind(provider, p.id).first();
+      // INSERT OR IGNORE can lose a uniqueness race; only continue if this provider ID
+      // is actually linked to the account selected by the verified email.
+      if (!linked || linked.user_id !== u.id) throw new HttpError(409, 'identity_conflict');
+    }
     if (!u.avatar_ver && !u.avatar_ext && p.picture) {
       if (await importAvatar(c, u.id, p.picture)) u.avatar_ver = 1;
       else { await DB.prepare('UPDATE users SET avatar_ext=? WHERE id=?').bind(p.picture, u.id).run(); u.avatar_ext = p.picture; }
