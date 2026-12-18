@@ -1138,7 +1138,11 @@ async function meDelete(c) {
     DB.prepare(`DELETE FROM messages WHERE user_id=? AND visibility='private'`).bind(u.id),
     DB.prepare(`UPDATE messages SET user_id=NULL, anon=1, nick='حساب محذوف', avatar='👤', device_hash='deleted' WHERE user_id=?`).bind(u.id),
     DB.prepare('DELETE FROM reactions WHERE device_hash=?').bind(dh), DB.prepare('DELETE FROM reports WHERE device_hash=?').bind(dh),
-    DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id), DB.prepare('DELETE FROM push_subs WHERE user_id=?').bind(u.id),
+    DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id),
+    DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(Date.now(),u.id),
+    DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL').bind(Date.now(),u.id),
+    DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(u.id),
+    DB.prepare('DELETE FROM push_subs WHERE user_id=?').bind(u.id),
     DB.prepare('DELETE FROM avatars WHERE user_id=?').bind(u.id), DB.prepare('DELETE FROM identities WHERE user_id=?').bind(u.id),
     DB.prepare('DELETE FROM users WHERE id=?').bind(u.id)
   ]);
@@ -1818,7 +1822,14 @@ async function adminAct(c) {
       if (!m.user_id) throw new HttpError(400, 'bad');
       const t = await DB.prepare('SELECT role FROM users WHERE id=?').bind(m.user_id).first();
       if (t && isAdminRole(t.role)) throw new HttpError(403, 'forbidden');
-      await DB.batch([DB.prepare('UPDATE users SET banned=1 WHERE id=?').bind(m.user_id), DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(m.user_id)]);
+      const revokedAt=Date.now();
+      await DB.batch([
+        DB.prepare('UPDATE users SET banned=1 WHERE id=?').bind(m.user_id),
+        DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(m.user_id),
+        DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(revokedAt,m.user_id),
+        DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL').bind(revokedAt,m.user_id),
+        DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(m.user_id)
+      ]);
       if (m.status !== 'hidden') await setStatus(c, m, 'hidden');
       break;
     }
@@ -1894,7 +1905,15 @@ async function adminUserAct(c) {
     case 'ban': {
       if (isAdminRole(u.role) && !ownerOnly) throw new HttpError(403, 'forbidden');
       const identityStatements=await identityBanSetStatements(c,u,me);
-      await DB.batch([DB.prepare('UPDATE users SET banned=1 WHERE id=?').bind(u.id),DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id),...identityStatements]);
+      const revokedAt=Date.now();
+      await DB.batch([
+        DB.prepare('UPDATE users SET banned=1 WHERE id=?').bind(u.id),
+        DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id),
+        DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(revokedAt,u.id),
+        DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL').bind(revokedAt,u.id),
+        DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(u.id),
+        ...identityStatements
+      ]);
       break;
     }
     case 'unban': {
