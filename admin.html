@@ -88,7 +88,7 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
     timer = setInterval(() => { if (document.visibilityState === 'visible' && !document.activeElement.matches('textarea,input')) refresh(true); }, 30000);
   }
   function shell() {
-    const T = [['exams', '🗓️ الامتحانات', 0], ['msgs', '📥 الرسائل', (sum.pending || 0) + (sum.priv || 0) + (sum.reported || 0)], ['users', '👥 الأعضاء', 0], ['push', '📣 الإشعارات', 0], ['drive', '📁 الدرايف', 0], ['admins', '🛡️ المشرفين', 0], ['status', '⚙️ الحالة', 0]];
+    const T = [['exams', '🗓️ الامتحانات', 0], ['msgs', '📥 الرسائل', (sum.pending || 0) + (sum.priv || 0) + (sum.reported || 0)], ['dmreports', '🔒 بلاغات الخاص', 0], ['users', '👥 الأعضاء', 0], ['push', '📣 الإشعارات', 0], ['drive', '📁 الدرايف', 0], ['admins', '🛡️ المشرفين', 0], ['status', '⚙️ الحالة', 0]];
     if (isOwner()) T.push(['security', '🛡️ مركز الأمان', 0]);
     $('app').innerHTML = `<div class="tabs" id="tabs">${T.map(([k, l, n]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<b>${n}</b>` : ''}</button>`).join('')}</div><div id="pane"></div>`;
     $('tabs').onclick = e => { const b = e.target.closest('[data-t]'); if (b) { tab = b.dataset.t; open = {}; shell(); refresh(); } };
@@ -97,12 +97,52 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
     try {
       sum = await call('/api/admin/summary');
       const old = $('tabs'); const keep = old ? old.scrollLeft : 0; shell(); $('tabs').scrollLeft = keep;
-      const renderers = { msgs: tMsgs, users: tUsers, exams: tExams, push: tPush, drive: tDrive, admins: tAdmins, status: tStatus, security: tSecurity };
+      const renderers = { msgs: tMsgs, dmreports: tDmReports, users: tUsers, exams: tExams, push: tPush, drive: tDrive, admins: tAdmins, status: tStatus, security: tSecurity };
       if (!renderers[tab] || (tab === 'security' && !isOwner())) tab = 'msgs';
       await renderers[tab]();
     } catch (e) { if (!quiet) bad(e); }
   }
 
+
+  /* ================= private message reports ================= */
+  async function tDmReports() {
+    $('pane').innerHTML = '<div class="card2"><div class="row"><b>🔒 بلاغات الرسائل الخاصة</b><button class="e-btn sm" id="dm-reports-refresh">تحديث</button></div><p class="meta">لا يتم عرض أي محادثة هنا إلا إذا قام أحد أطرافها بإرسال بلاغ صريح. السياق المعروض محدود بالرسائل المحفوظة داخل البلاغ.</p><div id="dm-report-list"><div class="empty">جارٍ تحميل البلاغات…</div></div></div>';
+    const load = async () => {
+      const result = await call('/api/admin/dm/reports', { limit: 50 });
+      const rows = result.reports || [];
+      const labels = { open:'مفتوح', reviewing:'قيد المراجعة', resolved:'تمت المعالجة', dismissed:'مرفوض' };
+      $('dm-report-list').innerHTML = rows.length ? rows.map(r => {
+        const opts = [['open','مفتوح'],['reviewing','قيد المراجعة'],['resolved','تمت المعالجة'],['dismissed','مرفوض']]
+          .map(([v,l]) => '<option value="' + v + '"' + (r.status === v ? ' selected' : '') + '>' + l + '</option>').join('');
+        return '<article class="card2"><div class="row"><b>بلاغ #' + Number(r.id) + '</b><span class="chip">' + (labels[r.status] || esc(r.status)) + '</span><span class="meta">' + ago(r.created_at) + '</span></div>' +
+          '<p class="body"><b>السبب:</b> ' + esc(r.reason) + '</p><div class="meta">المُبلّغ: #' + Number(r.reporter_user_id) + ' · المحادثة: #' + Number(r.conversation_id) + (r.message_id ? ' · الرسالة: #' + Number(r.message_id) : '') + '</div>' +
+          '<div class="acts"><button class="e-btn sm" data-dm-view="' + Number(r.id) + '">عرض السياق المحدود</button><select data-dm-status="' + Number(r.id) + '">' + opts + '</select><button class="e-btn sm" data-dm-save="' + Number(r.id) + '">حفظ الحالة</button></div>' +
+          '<div id="dm-context-' + Number(r.id) + '" hidden></div></article>';
+      }).join('') : '<div class="empty">لا توجد بلاغات رسائل خاصة.</div>';
+      $('dm-report-list').querySelectorAll('[data-dm-view]').forEach(btn => btn.onclick = async () => {
+        const id = Number(btn.dataset.dmView), box = $('dm-context-' + id);
+        if (!box.hidden) { box.hidden = true; box.innerHTML = ''; return; }
+        btn.disabled = true;
+        try {
+          const detail = await call('/api/admin/dm/report', { reportId: id });
+          const messages = detail.report && detail.report.snapshot && detail.report.snapshot.messages || [];
+          box.innerHTML = '<div class="card2 rep"><b>السياق الذي أُرفق بالبلاغ</b>' +
+            (messages.length ? messages.map(m => '<div class="card2 rep"><div class="meta">عضو #' + Number(m.senderId) + ' · ' + ago(m.createdAt) + '</div><div class="body">' + esc(m.body || '') + '</div></div>').join('') : '<p class="meta">لا توجد رسائل محفوظة في اللقطة.</p>') + '</div>';
+          box.hidden = false;
+        } catch (e) { bad(e); }
+        finally { btn.disabled = false; }
+      });
+      $('dm-report-list').querySelectorAll('[data-dm-save]').forEach(btn => btn.onclick = async () => {
+        const id = Number(btn.dataset.dmSave), card = btn.closest('article'), status = card.querySelector('[data-dm-status]').value;
+        btn.disabled = true;
+        try { await call('/api/admin/dm/report/review', { reportId: id, status }); E.toast('تم تحديث حالة البلاغ ✅'); await load(); }
+        catch (e) { bad(e); }
+        finally { btn.disabled = false; }
+      });
+    };
+    $('dm-reports-refresh').onclick = () => load().catch(bad);
+    await load();
+  }
 
   /* ================= owner security sentinel ================= */
   async function tSecurity() {
