@@ -633,6 +633,25 @@ check('Appeal approval is single-use, audited and only clears account-ban identi
 });
 
 
+check('Audit records are bounded and never exposed through a generic audit-list API', () => {
+  const auditFn = section(worker, 'async function audit(c, u, action, target, meta)', '/* ===================== accounts (email + password) ===================== */');
+  assert.ok(auditFn.includes('JSON.stringify(meta).slice(0, 500)'));
+  assert.ok(auditFn.includes('catch (_)'));
+  const routes = worker.slice(worker.indexOf('const ROUTES = {'), worker.indexOf('};', worker.indexOf('const ROUTES = {')) + 2);
+  assert.ok(!routes.includes("'/api/admin/audit'"));
+  assert.ok(!routes.includes("'/api/audit'"));
+  assert.ok(routes.includes("'/api/admin/security/events'"));
+});
+check('Sensitive report and Sentinel reviews persist their audit record with the winning state transition', () => {
+  const dm = section(worker, 'async function dmAdminReviewReport(c)', 'async function dmAdminReport(c)');
+  assert.ok(dm.includes('c.env.DB.batch(['));
+  assert.ok(dm.includes("'dm.report.review'"));
+  assert.ok(dm.includes('if(!results[1]?.meta?.changes) throw new HttpError(500, \'audit_failed\')'));
+  const sentinel = section(worker, 'async function sentinelReview(c)', 'async function audit(c');
+  assert.ok(sentinel.includes('c.env.DB.batch(['));
+  assert.ok(sentinel.includes("'security.event.review'"));
+  assert.ok(sentinel.includes('if(reviewed&&!results[1]?.meta?.changes) throw new HttpError(500, \'audit_failed\')'));
+});
 check('Security Sentinel stores only allowlisted bounded details and keyed network hashes', () => {
   const safe = section(worker, 'function sentinelSafeDetails(input)', 'async function sentinelEvent(c, type');
   assert.ok(safe.includes("['reason', 'method', 'route', 'provider', 'resource', 'count']"));
