@@ -437,7 +437,7 @@ check('Queued private push jobs revalidate account ownership at delivery time', 
   assert.ok(delivery.includes('.bind(...ids, ...params)'));
   assert.ok(delivery.indexOf('audienceSql(job)') < delivery.indexOf('SELECT * FROM push_subs'));
   const globalLogout = section(worker, 'async function authLogoutAll(', 'async function authExchange(');
-  assert.ok(globalLogout.includes('UPDATE push_subs SET user_id=NULL WHERE user_id=?'));
+  assert.ok(globalLogout.includes('DELETE FROM push_subs WHERE user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)'));
   const passwordReset = section(worker, 'async function authReset(', 'async function authLogout(');
   assert.ok(passwordReset.includes('UPDATE push_subs SET user_id=NULL WHERE user_id=?'));
   assert.ok(delivery.includes('failed += ids.length - subs.length'));
@@ -449,7 +449,7 @@ check('Push subscription ownership is enforced for registration, settings and re
   assert.ok(subscribe.includes("throw new HttpError(409, 'push_owner')"));
   const unsubscribe = section(worker, 'async function pushUnsubscribe(', 'async function pushTopics(');
   assert.ok(unsubscribe.includes('const me = await authUser(c)'));
-  assert.ok(unsubscribe.includes('DELETE FROM push_subs WHERE endpoint=? AND user_id=?'));
+  assert.ok(unsubscribe.includes('DELETE FROM push_subs WHERE endpoint=? AND (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?))'));
   const topics = section(worker, 'async function pushTopics(', 'async function pushTest(');
   assert.ok(topics.includes('const me = await authUser(c)'));
   assert.ok(topics.includes('WHERE endpoint=? AND user_id=?'));
@@ -474,8 +474,9 @@ check('Global logout revokes sessions, trusted devices and account-owned push de
   const logoutAll = section(worker, 'async function authLogoutAll(', 'async function authExchange(');
   assert.ok(logoutAll.includes('DELETE FROM sessions WHERE user_id=?'));
   assert.ok(logoutAll.includes('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL'));
-  assert.ok(logoutAll.includes('UPDATE push_subs SET user_id=NULL WHERE user_id=?'));
-  assert.ok(logoutAll.indexOf('DELETE FROM sessions') < logoutAll.indexOf('UPDATE push_subs'));
+  assert.ok(logoutAll.includes('DELETE FROM push_subs WHERE user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)'));
+  assert.ok(logoutAll.indexOf('DELETE FROM sessions') < logoutAll.indexOf('DELETE FROM push_subs'));
+  assert.ok(logoutAll.indexOf('DELETE FROM push_subs') < logoutAll.indexOf('UPDATE trusted_devices'));
 });
 
 check('Trusted-device revocation also removes only its linked push subscription', () => {
@@ -492,13 +493,13 @@ check('Trusted-device revocation also removes only its linked push subscription'
   assert.ok(schema.includes('device_id INTEGER NOT NULL REFERENCES trusted_devices(id) ON DELETE CASCADE'));
 });
 
-check('Password resets and account bans detach all push subscriptions', () => {
+check('Password resets and account bans remove all account-linked push subscriptions', () => {
   const uniReset = section(worker, 'async function authResetByUni(', 'async function authReset(');
   const emailReset = section(worker, 'async function authReset(', 'async function authLogout(');
-  assert.ok(uniReset.includes('UPDATE push_subs SET user_id=NULL WHERE user_id=?'));
-  assert.ok(emailReset.includes('UPDATE push_subs SET user_id=NULL WHERE user_id=?'));
-  assert.ok(worker.includes("UPDATE push_subs SET user_id=NULL WHERE user_id=? AND '+banGuard.sql"));
-  assert.ok(worker.includes("UPDATE push_subs SET user_id=NULL WHERE user_id=? AND '+mutationGuard.sql"));
+  assert.ok(uniReset.includes('DELETE FROM push_subs WHERE user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)'));
+  assert.ok(emailReset.includes('DELETE FROM push_subs WHERE user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)'));
+  assert.ok(worker.includes("DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND '+banGuard.sql"));
+  assert.ok(worker.includes("DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND '+mutationGuard.sql"));
 });
 check('All inline scripts in edited HTML pages parse', () => {
   for (const [name, html] of Object.entries({ chat, account, admin, disputePage })) {
