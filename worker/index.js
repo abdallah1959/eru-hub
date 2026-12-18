@@ -519,7 +519,7 @@ async function identityBanSetStatements(c,u,actor) {
   }
   return st;
 }
-async function identityBanClearStatements(c,u) {
+async function identityBanClearStatements(c,u,guard=null) {
   const entries=[];
   if(u.email) entries.push(['email',u.email]);
   if(u.uni_id) {
@@ -529,8 +529,10 @@ async function identityBanClearStatements(c,u) {
   const t=Date.now(),st=[];
   for(const [type,value] of entries) {
     const hash=await identityHash(c,type,value);
-    st.push(c.env.DB.prepare("UPDATE identity_bans SET active=0,revoked_at=? WHERE identifier_type=? AND identifier_hash=? AND active=1 AND reason='account_ban'")
-      .bind(t,type,hash));
+    const suffix=guard ? ` AND ${guard.sql}` : '';
+    const values=guard ? [t,type,hash,...guard.values] : [t,type,hash];
+    st.push(c.env.DB.prepare(`UPDATE identity_bans SET active=0,revoked_at=? WHERE identifier_type=? AND identifier_hash=? AND active=1 AND reason='account_ban'${suffix}`)
+      .bind(...values));
   }
   return st;
 }
@@ -2160,7 +2162,12 @@ async function adminAppealReview(c) {
   const statements=[c.env.DB.prepare("UPDATE ban_appeals SET status=?,admin_note=?,updated_at=?,reviewed_by=?,reviewed_at=? WHERE id=? AND status='pending'").bind(status,note,t,me.id,t,id)];
   if(status==='approved'&&row.user_id) {
     const appealedUser=await c.env.DB.prepare('SELECT email,uni_id FROM users WHERE id=?').bind(row.user_id).first();
-    if(appealedUser) statements.push(c.env.DB.prepare("UPDATE users SET banned=0 WHERE id=?").bind(row.user_id),...await identityBanClearStatements(c,appealedUser));
+    if(appealedUser) {
+      // Every side effect is guarded by the winning approval row. A losing concurrent
+      // review must never unban the account or clear its identity bans.
+      const guard={sql:"EXISTS (SELECT 1 FROM ban_appeals WHERE id=? AND status='approved' AND reviewed_by=?)",values:[id,me.id]};
+      statements.push(c.env.DB.prepare("UPDATE users SET banned=0 WHERE id=? AND "+guard.sql).bind(row.user_id,...guard.values),...await identityBanClearStatements(c,appealedUser,guard));
+    }
   }
   const results=await c.env.DB.batch(statements);
   if(!results[0]||!results[0].meta||results[0].meta.changes!==1) throw new HttpError(409,'appeal_reviewed');
