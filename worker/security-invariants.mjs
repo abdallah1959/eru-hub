@@ -358,5 +358,21 @@ check('DM account deletion cascades erase linked report evidence', () => {
   assert.ok(!selfDelete.includes('INSERT INTO dm_reports') && !ownerDelete.includes('INSERT INTO dm_reports'));
 });
 
+
+check('Expired DM cleanup removes associated message notifications atomically', () => {
+  const cleanup = section(worker, 'async function dmCleanupTick(env)', '/* ===================== router ===================== */');
+  const notificationDelete = cleanup.indexOf("DELETE FROM notifications WHERE kind='dm_message'");
+  const messageDelete = cleanup.indexOf('DELETE FROM dm_messages WHERE expires_at IS NOT NULL AND expires_at<=?');
+  assert.ok(cleanup.includes('await env.DB.batch(['));
+  assert.ok(notificationDelete >= 0 && messageDelete > notificationDelete);
+  assert.match(cleanup, /json_valid\(payload_json\)/);
+  assert.match(cleanup, /json_extract\(payload_json,'\$\.messageId'\)/);
+  const reactions = section(schema, 'CREATE TABLE IF NOT EXISTS dm_message_reactions', 'CREATE TABLE IF NOT EXISTS user_blocks');
+  assert.match(reactions, /message_id INTEGER NOT NULL REFERENCES dm_messages\(id\) ON DELETE CASCADE/);
+  const reports = section(schema, 'CREATE TABLE IF NOT EXISTS dm_reports', '-- Identity bans');
+  assert.match(reports, /message_id INTEGER REFERENCES dm_messages\(id\) ON DELETE SET NULL/);
+  assert.match(reports, /snapshot_json TEXT NOT NULL/);
+});
+
 console.log(`Security invariant checks passed: ${checks.length}`);
 for (const name of checks) console.log(`- ${name}`);
