@@ -12,12 +12,18 @@ function createHarness(fetchImpl = async () => new Response('{}', { status: 200 
   const values = new Map();
   const listeners = new Map();
   const state = { reloads: 0, dispatches: 0 };
+  const storage = {
+    getItem(key) { return values.has(key) ? values.get(key) : null; },
+    setItem(key, value) { values.set(key, String(value)); },
+    removeItem(key) { values.delete(key); }
+  };
   const sandbox = {
     API: 'https://api.example.test',
-    localStorage: {
-      getItem(key) { return values.has(key) ? values.get(key) : null; },
-      setItem(key, value) { values.set(key, String(value)); },
-      removeItem(key) { values.delete(key); }
+    localStorage: storage,
+    LS: {
+      get(key, fallback) { try { const value = storage.getItem(key); return value == null ? fallback : JSON.parse(value); } catch { return fallback; } },
+      set(key, value) { try { storage.setItem(key, JSON.stringify(value)); } catch {} },
+      del(key) { try { storage.removeItem(key); } catch {} }
     },
     window: {
       addEventListener(name, fn) {
