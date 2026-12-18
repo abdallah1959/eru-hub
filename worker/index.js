@@ -898,6 +898,7 @@ async function authReset(c) {
     c.env.DB.prepare('UPDATE users SET pass_hash=?, email_verified=1 WHERE id=? AND banned=0').bind(hash, u.id),
     c.env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id),
     c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(resetAt, u.id),
+    c.env.DB.prepare('UPDATE push_subs SET user_id=NULL WHERE user_id=?').bind(u.id),
     c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND purpose='new_device' AND consumed_at IS NULL").bind(resetAt, u.id),
     c.env.DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(u.id)
   ]);
@@ -1031,9 +1032,9 @@ async function authDeviceRevoke(c) {
   const t = Date.now();
   const results = await c.env.DB.batch([
     c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE id=? AND user_id=? AND revoked_at IS NULL').bind(t, id, u.id),
-    c.env.DB.prepare('DELETE FROM sessions WHERE token_hash IN (SELECT session_hash FROM session_device_links WHERE device_id=?) AND EXISTS (SELECT 1 FROM trusted_devices WHERE id=? AND user_id=? AND revoked_at IS NOT NULL)').bind(id, id, u.id),
+    c.env.DB.prepare('DELETE FROM sessions WHERE token_hash IN (SELECT session_hash FROM session_device_links WHERE device_id=?) AND EXISTS (SELECT 1 FROM trusted_devices WHERE id=? AND user_id=? AND revoked_at=?)').bind(id, id, u.id),
     // A trusted device owns only its own push endpoint(s); revoke those too.
-    c.env.DB.prepare('DELETE FROM push_subs WHERE endpoint IN (SELECT endpoint FROM push_device_links WHERE device_id=?) AND EXISTS (SELECT 1 FROM trusted_devices WHERE id=? AND user_id=?)').bind(id, id, u.id)
+    c.env.DB.prepare('DELETE FROM push_subs WHERE endpoint IN (SELECT endpoint FROM push_device_links WHERE device_id=?) AND EXISTS (SELECT 1 FROM trusted_devices WHERE id=? AND user_id=? AND revoked_at=?)').bind(id, id, u.id, t)
   ]);
   const revoked = !!(results[0]?.meta && results[0].meta.changes);
   return c.send({ ok: true, revoked, sessionsRevoked: revoked, pushSubscriptionsRevoked: revoked ? (results[2]?.meta?.changes || 0) : 0 });
@@ -1865,6 +1866,13 @@ async function pushSubscribe(c) {
     JOIN trusted_devices td ON td.id=l.device_id
     WHERE s.token_hash=? AND s.user_id=? AND s.expires_at>? AND td.user_id=? AND td.revoked_at IS NULL AND td.expires_at>?`)
     .bind(sessionHash, me.id, now, me.id, now).first() : null;
+  if (linked) {
+    const existingLink = await c.env.DB.prepare(`SELECT p.device_id,td.user_id,td.revoked_at,td.expires_at
+      FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE p.endpoint=?`).bind(s.endpoint).first();
+    if (existingLink && existingLink.user_id !== me.id) throw new HttpError(409, 'push_owner');
+    if (existingLink && existingLink.device_id !== linked.id && existingLink.revoked_at == null && existingLink.expires_at > now)
+      throw new HttpError(409, 'push_device_owner');
+  }
   const saved = await c.env.DB.prepare(
     `INSERT INTO push_subs (endpoint,p256dh,auth,user_id,topics,created_at,ua) VALUES (?,?,?,?,?,?,?)
      ON CONFLICT(endpoint) DO UPDATE SET
