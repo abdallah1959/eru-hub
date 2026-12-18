@@ -543,3 +543,11 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Applied the new table and index to isolated staging D1. Read-only verification confirmed both objects exist and `PRAGMA foreign_key_check` returned no rows.
 - A disposable staging D1 test created two trusted devices for one test account, each with its own session and push endpoint. Revoking the first removed its sessions and push endpoint while preserving the second device's session and push endpoint. All test records were removed afterward.
 - This is a staging D1 SQL regression test, not a live authenticated Worker/browser or real push-provider delivery test. The Worker change must pass CI and be deployed to staging before HTTP behavior is considered verified. No production resource was changed.
+
+
+### Staging rollout completion — 2026-12-18 19:24 UTC
+- GitHub Actions run `50370863661` passed Worker ES-module parsing, shared `core.js` parsing, and all 26 structural security invariants.
+- The latest Worker source is deployed to isolated staging: deployment `83dd8b89-40d2-466a-bc2e-4a62d85ef065`, version `26cf92ef-758c-433e-9b57-21722b13ccae`, 100% traffic.
+- Verified the staging Worker still binds only to the expected staging D1 database `eru-voice-staging-qa` and retains the six expected binding names. Staging D1 read-only inspection shows zero users, sessions, trusted devices, and push-device links after disposable tests; foreign-key check returned no violations.
+- Staging SQL tests exercised the actual endpoint-link insert statement and device-scoped revocation SQL. An authenticated Worker request and real browser push delivery test remain outstanding.
+- No production Worker, production D1, static frontend publication, or PR merge occurred.
