@@ -112,6 +112,13 @@ check('Six-digit IDs are unique for users and pending registrations', () => {
   assert.match(schema, /CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uni_id_six_unique/);
   assert.match(schema, /CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_registrations_uni_id_six_unique/);
 });
+check('Registration race reports a taken university ID and cleans its OTP', () => {
+  const register = section(worker, 'async function authRegister(', 'async function authVerify(');
+  const cleanup = register.indexOf("DELETE FROM otps WHERE email=? AND purpose=? AND code_hash=?");
+  const duplicate = register.indexOf("SELECT 1 FROM users WHERE uni_id=? AND email<>?");
+  const error = register.indexOf("throw new HttpError(409, 'uni_id_taken')");
+  assert.ok(cleanup !== -1 && duplicate > cleanup && error > duplicate);
+});
 check('Open dispute reports are unique per university-ID hash', () => {
   assert.match(schema, /CREATE UNIQUE INDEX IF NOT EXISTS idx_uni_id_disputes_open_id/);
   assert.match(schema, /WHERE status IN \('pending','reviewing'\)/);
