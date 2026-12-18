@@ -796,7 +796,7 @@ async function uniIdDisputeRequest(c) {
   return c.send({ok:true});
 }
 async function uniIdDisputeSubmit(c) {
-  const b=await bodyOf(c),email=oneLine(b.email).toLowerCase(),uni=validUni(b.uniId),code=String(b.code||'').replace(/\\D/g,'');
+  const b=await bodyOf(c),email=oneLine(b.email).toLowerCase(),uni=validUni(b.uniId),code=String(b.code||'').replace(/\D/g,'');
   const name=oneLine(b.name).slice(0,40),reason=clean(b.reason||'');
   if(!isEmail(email)||!/^[0-9]{6}$/.test(code)||name.length<2||reason.length<20||reason.length>1000)
     throw new HttpError(400,'dispute_data');
