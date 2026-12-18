@@ -31,19 +31,29 @@
   /* ---------- session ---------- */
   const token = () => LS.get('eru_token', '');
   const user = () => (token() ? LS.get('eru_user', null) : null);
-  function setSession(tok, u) { LS.set('eru_token', tok); LS.set('eru_user', u); document.dispatchEvent(new CustomEvent('eru:auth')); }
-  function clearSession() { LS.del('eru_token'); LS.del('eru_user'); document.dispatchEvent(new CustomEvent('eru:auth')); }
+  let authRevision = 0;
+  const authChanged = () => { authRevision++; document.dispatchEvent(new CustomEvent('eru:auth')); };
+  function setSession(tok, u) { authRevision++; LS.set('eru_token', tok); LS.set('eru_user', u); document.dispatchEvent(new CustomEvent('eru:auth')); }
+  function clearSession() { authRevision++; LS.del('eru_token'); LS.del('eru_user'); document.dispatchEvent(new CustomEvent('eru:auth')); }
   function setUser(u) { LS.set('eru_user', u); document.dispatchEvent(new CustomEvent('eru:auth')); }
+  // Keep other tabs in sync without treating language/config storage as authentication changes.
+  window.addEventListener('storage', e => {
+    if (e.key === 'eru_token' || e.key === 'eru_user') authChanged();
+  });
+  const staleAuthError = () => { const e = new Error('stale_session'); e.code = 'stale_session'; e.status = 409; return e; };
 
   async function api(path, body) {
     if (!API) { const e = new Error('noapi'); e.code = 'noapi'; throw e; }
+    const requestToken = token(), requestRevision = authRevision;
     let res;
-    try { res = await fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ t: token() || undefined, ...(body || {}) }) }); }
+    try { res = await fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ t: requestToken || undefined, ...(body || {}) }) }); }
     catch (_) { const e = new Error('net'); e.code = 'net'; throw e; }
     let j = null; try { j = await res.json(); } catch (_) {}
+    // Never let an old account's response update current UI/cache or clear a newer session.
+    if (requestRevision !== authRevision || requestToken !== token()) throw staleAuthError();
     if (!res.ok) {
       const e = new Error((j && j.error) || 'server'); e.code = e.message; e.data = j || {}; e.status = res.status;
-      if (res.status === 401 && token() && path !== '/api/auth/login') clearSession();
+      if (res.status === 401 && requestToken && path !== '/api/auth/login' && token() === requestToken && requestRevision === authRevision) clearSession();
       throw e;
     }
     return j;
