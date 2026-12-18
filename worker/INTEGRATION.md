@@ -194,3 +194,15 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - IP is intentionally not required to match: a legitimate network change during email verification should not invalidate the challenge. The challenge still requires its secret device ticket and the email OTP.
 - A User-Agent mismatch returns the same generic expired-challenge response and records only an allowlisted Sentinel reason; no raw User-Agent or IP is logged.
 - Runtime tests for same-UA success, changed-UA rejection, IP-only change acceptance, and concurrent verification remain pending on a staging Worker with the full auth routes.
+
+## OAuth browser binding and one-time state — 2026-12-18
+
+- Google and GitHub OAuth start now set a short-lived, HttpOnly, Secure, SameSite=Lax cookie containing the random state, scoped only to that provider's callback path. The callback requires the returned state to match the initiating browser's cookie, reducing login-CSRF risk from a state created in an attacker's browser.
+- Callback state is claimed with one conditional `DELETE ... RETURNING` statement requiring the matching provider and a creation time within the 10-minute validity window. Parallel or replayed callbacks cannot both claim the same state.
+- Callback responses clear the short-lived state cookie. A provider denial, missing/mismatched state, expired state, token failure, and success all follow the cleanup path.
+- The flow fails closed when cookies are unavailable. Browser tests are still needed for Google/GitHub redirects, provider denial, multiple tabs, cookie policy, replay, and callback URL configuration. This source change has not been deployed.
+
+## Session revocation review — 2026-12-18
+
+- Single-device logout deletes only the presented session hash. Logout-all deletes all sessions for the authenticated user and revokes that user's active trusted-device credentials; it does not affect other accounts.
+- Per-device revocation is scoped by both device ID and authenticated user ID, then removes sessions linked to that device. Staging tests must still verify session-device link cleanup/cascade behavior and that unrelated devices/accounts remain active.
