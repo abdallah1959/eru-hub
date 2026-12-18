@@ -532,3 +532,14 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Push topic reads/updates and server-side unsubscribe now require an authenticated account and match both the endpoint and the authenticated user ID. Unknown or other-account endpoints return a generic not-found response.
 - The shared logout action now disables/unlinks the current device's push subscription before deleting its session, so the authenticated ownership check remains usable.
 - Added a structural regression invariant covering upsert ownership, topic management, unsubscribe authorization, and logout ordering. These are source-level checks; two-account HTTP/browser tests remain outstanding.
+
+
+## Trusted-device push ownership and revocation — 2026-12-18
+
+- Added the additive `push_device_links` table, linking each push endpoint to the trusted device whose authenticated session registered it. Both endpoint and device foreign keys cascade on deletion.
+- Push registration resolves the current session's `session_device_links` record and binds the endpoint to that device. An endpoint already linked to another active device is not silently reassigned; a stale link to a revoked/expired device may be claimed by a newly verified device.
+- Revoking one trusted device now atomically revokes that device, removes only sessions linked to it, and deletes only push endpoints linked to it. Other devices and their push endpoints remain intact.
+- Password reset by university ID, password reset by e-mail, account bans, and global logout detach account-owned push subscriptions so they cannot continue receiving private/account notifications after credential revocation. Account deletion continues to delete its subscriptions.
+- Applied the new table and index to isolated staging D1. Read-only verification confirmed both objects exist and `PRAGMA foreign_key_check` returned no rows.
+- A disposable staging D1 test created two trusted devices for one test account, each with its own session and push endpoint. Revoking the first removed its sessions and push endpoint while preserving the second device's session and push endpoint. All test records were removed afterward.
+- This is a staging D1 SQL regression test, not a live authenticated Worker/browser or real push-provider delivery test. The Worker change must pass CI and be deployed to staging before HTTP behavior is considered verified. No production resource was changed.
