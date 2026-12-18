@@ -138,3 +138,10 @@ Source review found development fallback strings in the Worker for `HASH_SALT`, 
 - Verify the owner identity configuration (`OWNER_EMAIL`) and all required bindings before deployment. Never infer that an unset secret is safe merely because the Worker can start.
 
 These are configuration and compatibility gates identified by source inspection, not proof of the current production secret state. No secret values were read or changed. Password-pepper rotation remains blocked until a versioned migration is designed and tested.
+
+
+## OTP single-use concurrency fix — 2026-12-18
+
+- `checkOtp()` now consumes OTPs with a compare-and-delete predicate on email, purpose, hash, and expiry, and requires exactly one affected row. Concurrent password-reset submissions therefore cannot both consume the same OTP after reading it.
+- Failed-code attempt increments are conditional on the same OTP hash still being current and below the configured attempt limit.
+- The change was syntax-checked in isolation with Node.js. Full Worker runtime and concurrent D1 integration tests remain pending; do not treat this as end-to-end verification.
