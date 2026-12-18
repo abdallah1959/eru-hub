@@ -103,3 +103,9 @@ The admin dashboard now has a dedicated private-message reports tab. It lists re
 - Rate limits apply to appeal requests/submissions; OTP secrets are not returned to the browser.
 
 Appeals still require email-delivery and two-account staging tests before deployment. Identity bans are now enforced for HMAC-hashed email addresses and unique university IDs during registration, password login, OAuth callback/exchange, and university-ID completion. Admin account bans create those hashes; manual unban or an approved appeal clears only `account_ban` entries. Shared university IDs are not automatically banned.
+
+
+### Private-message notification preference and pending-request cleanup
+
+- `GET /api/me/notification-preferences` and `POST /api/me/notification-preferences` expose only the signed-in user's `dmEnabled` preference. It defaults to enabled. Disabling it suppresses new persistent DM notification rows and DM push delivery; per-device push topics remain a separate control.
+- A DM request's opening message has no TTL until acceptance. To avoid retaining unaccepted content indefinitely, rejecting a request deletes that pending message. Blocking a pair also deletes any unaccepted request messages; accepted messages retain their existing 24-hour conversation expiry.
