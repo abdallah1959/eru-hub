@@ -227,7 +227,7 @@ check('DM message reads and sends recheck active membership at the SQL boundary'
   assert.ok(send.includes('SELECT ?,?,?,?,NULL WHERE EXISTS'));
   assert.ok(send.includes("dc.status='accepted'"));
   assert.ok(send.includes("recipient.banned=0"));
-  assert.ok(send.includes('JOIN user_blocks ub'));
+  assert.ok(send.includes('FROM user_blocks ub'));
   assert.ok(send.includes("ins.meta&&ins.meta.changes)!==1"));
 });
 check('DM notification insertion is conditional on current conversation and member state', () => {
@@ -237,7 +237,7 @@ check('DM notification insertion is conditional on current conversation and memb
   assert.ok(notify.includes("dc.status='request' AND mine.state='pending'"));
   assert.ok(notify.includes("dc.status='accepted' AND mine.state='accepted'"));
   assert.ok(notify.includes("dc.status='rejected' AND mine.state='rejected'"));
-  assert.ok(notify.includes('JOIN user_blocks ub'));
+  assert.ok(notify.includes('FROM user_blocks ub'));
   assert.ok(notify.includes('m.id=? AND m.conversation_id=dc.id'));
 });
 check('Accepted DM messages expire 24 hours after their own read', () => {
