@@ -49,15 +49,16 @@ check('OTP verification is single-use under concurrent requests', () => {
 
 check('Owner role mutations recheck live authority inside each database write', () => {
   const actions = section(worker, 'async function adminUserAct(c)', 'async function adminDeleteUser(c)');
-  assert.match(actions, /UPDATE users SET role='admin'[\\s\\S]*AND \\?EXISTS/); // placeholder count and SQL guard are checked below
-  assert.match(actions, /role='user' AND banned=0 AND \\?EXISTS/);
-  assert.match(actions, /role='admin' AND \\?EXISTS/);
-  assert.match(actions, /mutationGuard\\.sql/);
+  assert.ok(actions.includes("role='user' AND banned=0 AND ${mutationGuard.sql}"));
+  assert.ok(actions.includes("role='admin' AND ${mutationGuard.sql}"));
+  assert.ok(actions.includes(".bind(u.id,...mutationGuard.values)"));
   const add = section(worker, 'async function adminAddAdmin(c)', 'async function adminRemoveInvite(c)');
-  assert.match(add, /role='owner' AND banned=0/);
-  assert.match(add, /INSERT OR REPLACE INTO admin_invites[\\s\\S]*SELECT \\?,\\?,\\? WHERE EXISTS/);
+  assert.ok(add.includes("role='owner' AND banned=0"));
+  assert.ok(add.includes("INSERT OR REPLACE INTO admin_invites"));
+  assert.ok(add.includes("SELECT ?,?,? WHERE EXISTS"));
   const remove = section(worker, 'async function adminRemoveInvite(c)', '/* ---------- notifications ---------- */');
-  assert.match(remove, /DELETE FROM admin_invites WHERE email=\\?[\\s\\S]*role='owner' AND banned=0/);
+  assert.ok(remove.includes("DELETE FROM admin_invites WHERE email=?"));
+  assert.ok(remove.includes("role='owner' AND banned=0"));
 });
 
 check('University-ID password recovery has per-ID throttling and ban-safe session creation', () => {
