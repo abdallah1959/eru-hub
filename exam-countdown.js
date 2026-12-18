@@ -21,7 +21,7 @@
   const state=load();
   const exams=base.map(x=>({...x,...(state[x.id]||{})}));
   const cairoDate=d=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(d);const g=k=>p.find(x=>x.type===k).value;return g('year')+'-'+g('month')+'-'+g('day');};
-  const cairoNow=()=>new Date(new Date().toLocaleString('en-US',{timeZone:'Africa/Cairo'}));
+  const cairoNow=()=>new Date();
   const moment=e=>new Date(e.date+'T'+(e.time||'00:00')+':00+02:00');
   const dateLabel=e=>new Date(e.date+'T12:00:00+02:00').toLocaleDateString(getLang()==='ar'?'ar-EG':'en-GB',{timeZone:'Africa/Cairo',weekday:'short',day:'numeric',month:'short',year:'numeric'});
   const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
