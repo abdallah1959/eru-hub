@@ -605,7 +605,7 @@ check('Account bans are enforced across registration, password login and OAuth i
   assert.ok(register.includes("identityBanned(c, 'university_id', uni)"));
   const login = section(worker, 'async function authLogin(c)', 'async function beginDeviceChallenge(c, u)');
   assert.ok(login.includes('if (u.banned) throw new HttpError(403, \'banned\')'));
-  const oauth = section(worker, 'async function oauthCallback(c, provider)', 'async function authFacebookVerify(c)');
+  const oauth = section(worker, 'async function oauthCallback(c, provider)', 'async function meGet(c)');
   assert.ok(oauth.includes("identityBanned(c, 'email', p.email)"));
   assert.ok(oauth.includes("return fail('banned')"));
 });
