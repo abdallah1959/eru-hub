@@ -996,8 +996,12 @@ async function userCard(c) {
   const id = toInt(b.id) || toInt(c.url.searchParams.get('id'));
   const u = id && await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(id).first();
   if (!u || u.banned) throw new HttpError(404, 'notfound');
+  const viewer = await authUser(c, false);
+  const privacy = await c.env.DB.prepare('SELECT profile_visibility,show_uni_id FROM user_privacy_settings WHERE user_id=?').bind(u.id).first();
+  if (privacy && privacy.profile_visibility === 'private' && (!viewer || (viewer.id !== u.id && !isAdminRole(viewer.role))))
+    throw new HttpError(404, 'notfound');
   const n = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM messages WHERE user_id=? AND status='approved' AND visibility='public' AND anon=0`).bind(u.id).first();
-  return c.send({ ok: true, user: pubUser(c, u, { posts: n.n }) });
+  return c.send({ ok: true, user: pubUser(c, u, { posts: n.n, uniId: privacy && privacy.show_uni_id ? (u.uni_id || '') : '' }) });
 }
 
 /* ===================== the wall: صوت طلاب ERU ===================== */
@@ -1895,6 +1899,11 @@ async function dmPrivacyGet(c) {
   const row=await c.env.DB.prepare("SELECT show_uni_id,profile_visibility,dm_policy FROM user_privacy_settings WHERE user_id=?").bind(me.id).first();
   return c.send({ok:true,privacy:{showUniId:!!(row&&row.show_uni_id),profileVisibility:row?row.profile_visibility:'public',dmPolicy:row?row.dm_policy:'requests'}});
 }
+async function dmPrivacy(c) {
+  const b=await bodyOf(c);
+  if(b.profileVisibility===undefined&&b.dmPolicy===undefined&&b.showUniId===undefined) return dmPrivacyGet(c);
+  return dmPrivacySave(c);
+}
 async function dmPrivacySave(c) {
   const me=await authUser(c),b=await bodyOf(c),t=Date.now();
   const pv=b.profileVisibility===undefined?'public':String(b.profileVisibility);
@@ -1987,8 +1996,8 @@ async function dmRespond(c) {
 }
 async function dmConversations(c) {
   const me=await authUser(c),t=Date.now();
-  const rows=await c.env.DB.prepare("SELECT dc.id,dc.status,dc.created_at,dc.accepted_at,dc.last_message_at,mine.state AS my_state,other.id AS other_id,other.username AS other_username,other.name AS other_name,other.avatar_ver AS av,other.avatar_ext AS ae,(SELECT COUNT(*) FROM dm_messages m WHERE m.conversation_id=dc.id AND m.sender_id<>? AND m.deleted_at IS NULL AND m.expires_at>?) AS unread FROM dm_conversations dc JOIN dm_members mine ON mine.conversation_id=dc.id AND mine.user_id=? JOIN dm_members om ON om.conversation_id=dc.id AND om.user_id<>mine.user_id JOIN users other ON other.id=om.user_id WHERE dc.status IN ('request','accepted') AND mine.state IN ('accepted','pending') ORDER BY COALESCE(dc.last_message_at,dc.created_at) DESC LIMIT 100")
-    .bind(me.id,t,me.id).all();
+  const rows=await c.env.DB.prepare("SELECT dc.id,dc.status,dc.created_at,dc.accepted_at,dc.last_message_at,mine.state AS my_state,other.id AS other_id,other.username AS other_username,other.name AS other_name,other.avatar_ver AS av,other.avatar_ext AS ae,(SELECT COUNT(*) FROM dm_messages m WHERE m.conversation_id=dc.id AND m.sender_id<>? AND m.deleted_at IS NULL AND m.expires_at>?) AS unread FROM dm_conversations dc JOIN dm_members mine ON mine.conversation_id=dc.id AND mine.user_id=? JOIN dm_members om ON om.conversation_id=dc.id AND om.user_id<>mine.user_id JOIN users other ON other.id=om.user_id WHERE (dc.status='request' OR (dc.status='accepted' AND dc.accepted_at+86400000>?)) AND mine.state IN ('accepted','pending') ORDER BY COALESCE(dc.last_message_at,dc.created_at) DESC LIMIT 100")
+    .bind(me.id,t,t,me.id).all();
   return c.send({ok:true,conversations:(rows.results||[]).map(r=>({id:r.id,status:r.status,myState:r.my_state,createdAt:r.created_at,acceptedAt:r.accepted_at,lastMessageAt:r.last_message_at,unread:r.unread,other:{id:r.other_id,username:r.other_username,name:r.other_name,avatar:r.av>0?'/api/avatar?u='+r.other_id+'&v='+r.av:r.ae||null}}))});
 }
 async function dmActiveConversation(c,uid,cid) {
@@ -2077,6 +2086,12 @@ async function dmAdminReport(c) {
   return c.send({ok:true,report:{...r,snapshot}});
 }
 
+async function dmCleanupTick(env) {
+  const t=Date.now();
+  await env.DB.prepare("DELETE FROM dm_messages WHERE expires_at IS NOT NULL AND expires_at<=?").bind(t).run();
+  await env.DB.prepare("UPDATE dm_conversations SET status='closed',updated_at=? WHERE status='accepted' AND accepted_at IS NOT NULL AND accepted_at+86400000<=?").bind(t,t).run();
+}
+
 /* ===================== router ===================== */
 
 const ROUTES = {
@@ -2090,7 +2105,7 @@ const ROUTES = {
   'POST /api/auth/device-verify': authDeviceVerify, 'POST /api/auth/device-resend': authDeviceResend,
   'POST /api/auth/devices': authDevices, 'POST /api/auth/device-revoke': authDeviceRevoke,
   'POST /api/auth/logout': authLogout, 'POST /api/auth/logout-all': authLogoutAll, 'POST /api/auth/exchange': authExchange, 'POST /api/auth/complete': authComplete,
-  'POST /api/me': meGet, 'GET /api/me/privacy': dmPrivacyGet, 'POST /api/me/privacy': dmPrivacySave,
+  'POST /api/me': meGet, 'GET /api/me/privacy': dmPrivacyGet, 'POST /api/me/privacy': dmPrivacy,
   'POST /api/dm/request': dmRequest, 'POST /api/dm/respond': dmRespond,
   'POST /api/dm/conversations': dmConversations, 'POST /api/dm/messages': dmMessages,
   'POST /api/dm/send': dmSend, 'POST /api/dm/react': dmReact, 'POST /api/dm/block': dmBlock,
@@ -2132,7 +2147,7 @@ export default {
     }
   },
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(Promise.allSettled([driveTick(env, { env, ctx }), pushCronTick(env)]).then(r => {
+    ctx.waitUntil(Promise.allSettled([driveTick(env, { env, ctx }), pushCronTick(env), dmCleanupTick(env)]).then(r => {
       for (const x of r) if (x.status === 'rejected') console.error('cron', String(x.reason && x.reason.message || x.reason));
     }));
   },
