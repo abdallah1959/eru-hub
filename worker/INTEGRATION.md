@@ -438,3 +438,8 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 ### Facebook pending-flow D1 check
 - On staging D1, inserted a disposable pending Facebook OAuth row, consumed it with the same conditional DELETE ... RETURNING pattern used by the handler, then verified a second consume returned no row. The table CHECK rejected a non-Facebook provider. All test rows were deleted; final count was zero.
 - This checks the pending-record schema and single-use SQL pattern only. It does not test Meta redirects, OTP email delivery, or browser completion.
+
+### Final Facebook verification guard and staging deployment sync
+- Rechecked email identity bans at the moment Facebook OTP is completed, not only at the initial OAuth callback, so a ban added during the 10-minute pending window still blocks account linking.
+- GitHub Actions push run 50362100017 completed successfully after the additional guard.
+- Redeployed the latest Worker source to isolated staging as deployment fe52bcbb097c41d892c4200cf13615af. The deployment retained the staging D1 and staging-only secrets. No production resources were changed.
