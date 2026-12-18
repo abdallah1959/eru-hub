@@ -2503,7 +2503,7 @@ async function adminPushSend(c) {
   const results=await DB.batch([
     DB.prepare('INSERT INTO announcements (kind,title,body,url,created_at,created_by) VALUES (?,?,?,?,?,?)')
       .bind('news',title,body,url,createdAt,me.id),
-    DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'push.send',CAST(id AS TEXT),?,?,? FROM announcements WHERE changes()=1 AND created_by=? AND created_at=? AND kind='news' ORDER BY id DESC LIMIT 1")
+    DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'push.send',CAST(id AS TEXT),?,? FROM announcements WHERE changes()=1 AND created_by=? AND created_at=? AND kind='news' ORDER BY id DESC LIMIT 1")
       .bind(me.id,JSON.stringify({title}).slice(0,500),createdAt,me.id,createdAt)
   ]);
   if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(500,'announcement_failed');
