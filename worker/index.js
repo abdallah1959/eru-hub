@@ -5,7 +5,7 @@ const ANON_AVATARS = ['🦊', '🐼', '🦁', '🐯', '🐨', '🐸', '🦉', '�
 const REASONS = ['abuse', 'spam', 'personal', 'other'];
 const REASON_LABEL = { abuse: 'إساءة', spam: 'سبام', personal: 'بيانات شخصية', other: 'سبب تاني' };
 const PROGRESS = ['studying', 'done', 'declined'];
-const TOPICS = ['news', 'drive', 'replies'];
+const TOPICS = ['news', 'drive', 'replies', 'dm'];
 
 const LIM = {
   body: 600, name: 40, bio: 160, page: 15,
