@@ -192,6 +192,7 @@
     const u = user(), slot = bar.querySelector('#e-slot'); if (!slot) return;
     const isAdm = u && (u.role === 'admin' || u.role === 'owner');
     slot.innerHTML =
+      (u ? `<a class="e-iconbtn" href="chat.html" title="${L() === 'ar' ? 'الرسائل الخاصة' : 'Private messages'}" aria-label="${L() === 'ar' ? 'الرسائل الخاصة' : 'Private messages'}">💬</a>` : '') +
       (isAdm ? `<a class="e-iconbtn shield" href="admin.html" title="${esc(t('admin'))}" aria-label="${esc(t('admin'))}">🛡️</a>` : '') +
       (u ? `<button type="button" class="e-chip" data-pop id="e-user" aria-haspopup="true">${avatar(u, 34)}<span class="n">${esc(u.name)}</span></button>`
          : `<a class="e-login" href="account.html?next=${encodeURIComponent((location.pathname.split('/').pop() || 'index.html') + location.search)}">🔑 ${t('login')}</a>`);
