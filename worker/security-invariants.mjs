@@ -185,6 +185,13 @@ check('Regular admins receive masked dispute identity data', () => {
   assert.match(s, /uniId:owner\?uni_id:'••••'/);
   assert.match(s, /email:owner\?reporter_email:maskEmail\(reporter_email\)/);
 });
+check('DM report review transitions match the schema default open status', () => {
+  const schema = section(worker, 'async function dmReport(c)', 'async function dmAdminReports(c)');
+  const review = section(worker, 'async function dmAdminReviewReport(c)', 'async function dmAdminReport(c)');
+  assert.ok(schema.includes("INSERT INTO dm_reports"));
+  assert.match(review, /status==='reviewing' \? "status='open'" : "status IN \('open','reviewing'\)"/);
+  assert.ok(!review.includes("status='pending'"));
+});
 check('Sensitive DM report content is owner-only and audited before return', () => {
   const s = section(worker, 'async function dmAdminReport(', 'async function dmCleanupTick(');
   assert.match(s, /sentinelRequireOwner\(c\)/);
