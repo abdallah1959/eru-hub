@@ -607,3 +607,12 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Ownership review: `/api/delete` requires the authenticated account to own the target message; moderation deletion is separately gated by `requireAdmin`. DM reactions require an accepted, active conversation membership and a live message in that conversation. Pending-request previews do not expose reaction controls, and the Worker rejects reactions until the conversation is accepted.
 - DM reports require conversation membership and only snapshot an explicitly selected, non-deleted, non-expired message; report detail is Owner-only and access is audited before content is returned. Regular Admin report listing and status review expose metadata/status only.
 - Parent-message deletion intentionally removes the associated reply thread, reactions, and public reports as a single D1 batch. Authenticated HTTP tests with multiple accounts, plus concurrent quota/reaction tests, remain outstanding; source invariants are not substitutes for runtime authorization tests.
+
+
+## DM report review lifecycle correction (2026-12-18)
+
+- The staging D1 schema defines `dm_reports.status` with default `open`, but the review handler previously expected `pending`. This made freshly submitted reports visible in the Admin list but impossible to transition through the review endpoint.
+- The Worker now accepts `open -> reviewing/resolved/dismissed` and `reviewing -> resolved/dismissed`. Terminal decisions remain immutable through the handler's conditional UPDATE.
+- Staging D1 inspection confirmed the actual table CHECK/default contract; there were no existing staging DM report rows to migrate. No schema migration is required.
+- The account-deletion policy currently cascades private conversations, their messages/reactions, and reports tied to the conversation or deleted reporter. This is destructive by design in the current schema; report-evidence retention after account deletion would require an explicit product/privacy policy and schema redesign, not an incidental FK change.
+- No per-message DM delete action exists in the current UI/API. Messages are removed by expiry, rejection/block cleanup for unaccepted requests, or account/conversation cascade. Do not imply users currently have an individual delete-for-everyone control.
