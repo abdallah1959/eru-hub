@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "worker/**"
+      - "core.js"
       - "*.html"
       - "schema-upgrade.sql"
       - ".github/workflows/worker-syntax.yml"
@@ -31,5 +32,7 @@ jobs:
           node-version: "22"
       - name: Parse Cloudflare Worker as an ES module
         run: node --input-type=module --check < worker/index.js
+      - name: Parse shared browser JavaScript
+        run: node --check core.js
       - name: Run security regression invariants
         run: node worker/security-invariants.mjs
