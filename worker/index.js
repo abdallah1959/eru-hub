@@ -169,13 +169,27 @@ function mailHtml(title, lead, code, foot) {
     <p style="color:#9fb0dd;font-size:13px;margin:18px 0 0;line-height:1.7">${escHtml(foot)}</p>
   </div><p style="text-align:center;color:#8fa0d0;font-size:12px;margin-top:14px">ERU Student Hub</p></body></html>`;
 }
+function gasMailUrl(env) {
+  let url;
+  try { url = new URL(String(env.MAIL_URL || '')); }
+  catch (_) { throw new HttpError(503, 'mail_unconfigured'); }
+  // The mail secret is sent in the request body: only allow the expected HTTPS
+  // Google Apps Script web-app deployment URL, never an arbitrary host.
+  if (url.protocol !== 'https:' || url.hostname !== 'script.google.com' ||
+      url.username || url.password || url.port || url.search || url.hash ||
+      !/^\/macros\/s\/[A-Za-z0-9_-]+\/exec\/?$/.test(url.pathname)) {
+    throw new HttpError(503, 'mail_unconfigured');
+  }
+  return url.href;
+}
 async function sendMail(c, to, subject, html, text) {
   const e = c.env, provider = (e.MAIL_PROVIDER || '').toLowerCase();
   if (provider === 'log') { (globalThis.__mailbox = globalThis.__mailbox || []).push({ to, subject, html, text }); return; }
   let res;
   try {
     if (provider === 'gas') {
-      res = await fetch(e.MAIL_URL, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      const mailUrl = gasMailUrl(e);
+      res = await fetch(mailUrl, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
         body: JSON.stringify({ secret: e.MAIL_SECRET, to, subject, html, text, name: 'ERU Hub' }) });
       const j = await res.json().catch(() => ({}));
       if (!res.ok || j.ok === false) throw new Error('gas ' + (j.error || res.status));
