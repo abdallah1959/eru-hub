@@ -1187,7 +1187,7 @@ async function oauthUser(c, provider, p) {
 
 async function oauthFacebookResend(c) {
   const b = await bodyOf(c), token = typeof b.token === 'string' ? b.token : '';
-  if (token.length < 32 || token.length > 80) throw new HttpError(400, 'oauth_pending');
+  if (token.length < 32 || token.length > 80) throw new HttpError(400, 'oauth_pending_expired');
   await rate(c, 'oauth-facebook-resend:' + clientIp(c), 5, 3600000);
   const tokenHash = await sha256hex(token);
   const pending = await c.env.DB.prepare("SELECT email,name FROM oauth_pending WHERE token_hash=? AND provider='facebook' AND expires_at>?")
@@ -1210,7 +1210,7 @@ async function oauthFacebookVerify(c) {
   await checkOtp(c, pending.email, 'oauth_facebook:' + tokenHash, code);
   const claimed = await c.env.DB.prepare("DELETE FROM oauth_pending WHERE token_hash=? AND provider='facebook' AND expires_at>? RETURNING provider_id,email,name,picture,next")
     .bind(tokenHash, Date.now()).first();
-  if (!claimed) throw new HttpError(409, 'oauth_pending_used');
+  if (!claimed) throw new HttpError(409, 'oauth_pending_expired');
   const profile = { id: claimed.provider_id, email: claimed.email, emailVerified: true, name: claimed.name, picture: claimed.picture, login: '' };
   const u = await oauthUser(c, 'facebook', profile);
   if (u.banned || await identityBanned(c, 'university_id', u.uni_id)) throw new HttpError(403, 'banned');
@@ -1257,7 +1257,7 @@ async function oauthCallback(c, provider) {
       try { await sendOtp(c, p.email, purpose, p.name); }
       catch (e) {
         await c.env.DB.prepare('DELETE FROM oauth_pending WHERE token_hash=?').bind(pendingHash).run();
-        return fail(e instanceof HttpError && e.code === 'mail_unconfigured' ? 'mail_unconfigured' : 'mail');
+        return fail('mail');
       }
       return backToSite(c, 'facebook_verify=' + pendingToken + '&emailHint=' + encodeURIComponent(maskEmail(p.email)) + '&next=' + encodeURIComponent(st.next || ''), provider);
     }
