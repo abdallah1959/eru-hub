@@ -734,9 +734,12 @@ async function authReset(c) {
   if (!u) throw new HttpError(404, 'notfound');
   if (u.banned) throw new HttpError(403, 'banned');
   const hash = await hashPassword(b.password, c.env);
+  const resetAt = Date.now();
   await c.env.DB.batch([
     c.env.DB.prepare('UPDATE users SET pass_hash=?, email_verified=1 WHERE id=?').bind(hash, u.id),
-    c.env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id)
+    c.env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id),
+    c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(resetAt, u.id),
+    c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND purpose='new_device' AND consumed_at IS NULL").bind(resetAt, u.id)
   ]);
   u.email_verified = 1;
   return sessionReply(c, u);
@@ -2886,9 +2889,12 @@ async function authReset(c) {
   if (!u) throw new HttpError(404, 'notfound');
   if (u.banned) throw new HttpError(403, 'banned');
   const hash = await hashPassword(b.password, c.env);
+  const resetAt = Date.now();
   await c.env.DB.batch([
     c.env.DB.prepare('UPDATE users SET pass_hash=?, email_verified=1 WHERE id=?').bind(hash, u.id),
-    c.env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id)
+    c.env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id),
+    c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(resetAt, u.id),
+    c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND purpose='new_device' AND consumed_at IS NULL").bind(resetAt, u.id)
   ]);
   u.email_verified = 1;
   return sessionReply(c, u);
