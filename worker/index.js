@@ -2006,6 +2006,37 @@ async function adminUserAct(c) {
   await audit(c, me, 'user.' + b.action, u.id);
   return c.send({ ok: true });
 }
+async function adminDeleteUser(c) {
+  const me=await requireAdmin(c);
+  if(me.role!=='owner') throw new HttpError(403,'owner_only');
+  const b=await bodyOf(c),id=toInt(b.id),DB=c.env.DB;
+  if(!id||id===me.id) throw new HttpError(400,'self');
+  const target=await DB.prepare('SELECT id,role FROM users WHERE id=?').bind(id).first();
+  if(!target) throw new HttpError(404,'notfound');
+  if(target.role==='owner') throw new HttpError(403,'forbidden');
+  const actorGuard="EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)";
+  const targetGuard="EXISTS (SELECT 1 FROM users WHERE id=? AND role<>'owner')";
+  const both=actorGuard+" AND "+targetGuard;
+  const bind=(...extra)=>[...extra,me.id,id];
+  const results=await DB.batch([
+    DB.prepare("DELETE FROM messages WHERE user_id=? AND visibility='private' AND "+both).bind(...bind(id)),
+    DB.prepare("UPDATE messages SET user_id=NULL,anon=1,nick='حساب محذوف',avatar='👤',device_hash='deleted' WHERE user_id=? AND "+both).bind(...bind(id)),
+    DB.prepare("DELETE FROM reactions WHERE device_hash=? AND "+both).bind(...bind('u'+id)),
+    DB.prepare("DELETE FROM reports WHERE device_hash=? AND "+both).bind(...bind('u'+id)),
+    DB.prepare("DELETE FROM sessions WHERE user_id=? AND "+actorGuard).bind(id,me.id),
+    DB.prepare("UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND "+actorGuard).bind(Date.now(),id,me.id),
+    DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND "+actorGuard).bind(Date.now(),id,me.id),
+    DB.prepare("DELETE FROM login_codes WHERE user_id=? AND "+actorGuard).bind(id,me.id),
+    DB.prepare("DELETE FROM push_subs WHERE user_id=? AND "+actorGuard).bind(id,me.id),
+    DB.prepare("DELETE FROM avatars WHERE user_id=? AND "+actorGuard).bind(id,me.id),
+    DB.prepare("DELETE FROM identities WHERE user_id=? AND "+actorGuard).bind(id,me.id),
+    DB.prepare("DELETE FROM users WHERE id=? AND role<>'owner' AND "+actorGuard).bind(id,me.id)
+  ]);
+  const deleted=results[results.length-1];
+  if(!deleted||!deleted.meta||deleted.meta.changes!==1) throw new HttpError(409,'user_changed');
+  await audit(c,me,'user.delete',id);
+  return c.send({ok:true,deleted:true});
+}
 async function adminAdmins(c) {
   const me = await requireAdmin(c);
   const rows = (await c.env.DB.prepare(`SELECT * FROM users WHERE role IN ('admin','owner') ORDER BY role DESC, id`).all()).results;
@@ -2546,7 +2577,7 @@ const ROUTES = {
   'POST /api/push/subscribe': pushSubscribe, 'POST /api/push/unsubscribe': pushUnsubscribe, 'POST /api/push/topics': pushTopics, 'POST /api/push/test': pushTest,
   'POST /api/admin/list': adminList, 'POST /api/admin/thread': adminThread, 'POST /api/admin/summary': adminSummary, 'POST /api/admin/act': adminAct,
   'POST /api/admin/reply': adminReply, 'POST /api/admin/post': adminPost, 'POST /api/admin/users': adminUsers, 'POST /api/admin/user-act': adminUserAct,
-  'POST /api/admin/admins': adminAdmins, 'POST /api/admin/add-admin': adminAddAdmin, 'POST /api/admin/remove-invite': adminRemoveInvite,
+  'POST /api/admin/admins': adminAdmins, 'POST /api/admin/user-delete': adminDeleteUser, 'POST /api/admin/add-admin': adminAddAdmin, 'POST /api/admin/remove-invite': adminRemoveInvite,
   'POST /api/admin/push-send': adminPushSend, 'POST /api/admin/push-jobs': adminPushJobs, 'POST /api/admin/announce-delete': adminAnnounceDelete,
   'POST /api/admin/drive-status': adminDriveStatus, 'POST /api/admin/drive-check': adminDriveCheck, 'POST /api/admin/status': adminStatus,
   'POST /api/admin/security/events': sentinelList, 'POST /api/admin/security/review': sentinelReview
