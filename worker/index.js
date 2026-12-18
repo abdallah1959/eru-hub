@@ -388,6 +388,7 @@ const byEmail = (c, email) => c.env.DB.prepare('SELECT * FROM users WHERE email=
 async function applyRole(c, u) {
   const DB = c.env.DB;
   const email = String(u.email || '').toLowerCase();
+  if (!u.email_verified) return u;
   if (ownerEmails(c.env).map(x => String(x).toLowerCase()).includes(email)) {
     await DB.prepare("UPDATE users SET role='owner' WHERE id=? AND lower(email)=? AND role!='owner'").bind(u.id, email).run();
   } else {
