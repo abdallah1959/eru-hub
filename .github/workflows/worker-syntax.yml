@@ -38,5 +38,7 @@ jobs:
         run: node --check core.js
       - name: Parse staging authorization E2E harness
         run: node --check worker/staging-authz-e2e.mjs
+      - name: Exercise browser session isolation behavior
+        run: node worker/core-session-behavior.mjs
       - name: Run security regression invariants
         run: node worker/security-invariants.mjs
