@@ -73,7 +73,7 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
   const ERR = { auth: 'الجلسة انتهت، ادخل تاني.', forbidden: 'مفيش صلاحية.', owner_only: 'ده للمالك بس.', self: 'مينفعش على نفسك.', notfound: 'مش موجود.', bad: 'بيانات غلط.', short: 'النص قصير أوي.', slow: 'استنى شوية.', net: 'مشكلة في الاتصال.', server: 'حصلت مشكلة، جرّب تاني.', banned: 'الحساب موقوف.', exam_data: 'بيانات الامتحانات غير مكتملة.', exam_date: 'تاريخ أحد الامتحانات غير صحيح.', exam_time: 'وقت أحد الامتحانات غير صحيح.', exam_status: 'حالة أحد الامتحانات غير صحيحة.' };
   const bad = e => E.toast(ERR[e.code] || ('خطأ: ' + e.code), true);
   const ago = ts => { if (!ts) return '—'; const s = Math.max(0, (Date.now() - ts) / 1000 | 0); if (s < 60) return 'الآن'; const m = s / 60 | 0; if (m < 60) return `منذ ${m} د`; const h = m / 60 | 0; if (h < 24) return `منذ ${h} س`; return `منذ ${h / 24 | 0} يوم`; };
-  let ME = null, tab = 'msgs', view = 'pending', sum = {}, items = [], open = {}, threads = {}, timer = null;
+  let ME = null, tab = 'exams', view = 'pending', sum = {}, items = [], open = {}, threads = {}, timer = null;
   const isOwner = () => ME && ME.role === 'owner';
   const call = async (p, b) => { try { return await E.api(p, b); } catch (e) { if (e.code === 'auth') return E.goLogin('admin.html'); throw e; } };
 
@@ -88,7 +88,7 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
     timer = setInterval(() => { if (document.visibilityState === 'visible' && !document.activeElement.matches('textarea,input')) refresh(true); }, 30000);
   }
   function shell() {
-    const T = [['msgs', '📥 الرسائل', (sum.pending || 0) + (sum.priv || 0) + (sum.reported || 0)], ['users', '👥 الأعضاء', 0], ['exams', '🗓️ الامتحانات', 0], ['push', '📣 الإشعارات', 0], ['drive', '📁 الدرايف', 0], ['admins', '🛡️ المشرفين', 0], ['status', '⚙️ الحالة', 0]];
+    const T = [['exams', '🗓️ الامتحانات', 0], ['msgs', '📥 الرسائل', (sum.pending || 0) + (sum.priv || 0) + (sum.reported || 0)], ['users', '👥 الأعضاء', 0], ['push', '📣 الإشعارات', 0], ['drive', '📁 الدرايف', 0], ['admins', '🛡️ المشرفين', 0], ['status', '⚙️ الحالة', 0]];
     if (isOwner()) T.push(['security', '🛡️ مركز الأمان', 0]);
     $('app').innerHTML = `<div class="tabs" id="tabs">${T.map(([k, l, n]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<b>${n}</b>` : ''}</button>`).join('')}</div><div id="pane"></div>`;
     $('tabs').onclick = e => { const b = e.target.closest('[data-t]'); if (b) { tab = b.dataset.t; open = {}; shell(); refresh(); } };
