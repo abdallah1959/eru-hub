@@ -2015,9 +2015,9 @@ async function dmMessages(c) {
     db.prepare("UPDATE dm_members SET last_read_at=? WHERE conversation_id=? AND user_id=?").bind(t,id,me.id),
     db.prepare("UPDATE dm_messages SET read_at=? WHERE conversation_id=? AND sender_id<>? AND read_at IS NULL AND deleted_at IS NULL AND expires_at>?").bind(t,id,me.id,t)
   ]);
-  const rows=await db.prepare("SELECT id,sender_id,body,created_at,delivered_at,read_at FROM dm_messages WHERE conversation_id=? AND deleted_at IS NULL AND expires_at>? AND (?=0 OR id<?) ORDER BY id DESC LIMIT 50")
-    .bind(id,t,before,before).all();
-  return c.send({ok:true,conversationId:id,expiresAt:conv.accepted_at+DM_TTL,messages:(rows.results||[]).reverse().map(m=>({id:m.id,senderId:m.sender_id,body:m.body,createdAt:m.created_at,deliveredAt:m.delivered_at,readAt:m.read_at}))});
+  const rows=await db.prepare("SELECT m.id,m.sender_id,m.body,m.created_at,m.delivered_at,m.read_at,(SELECT COUNT(*) FROM dm_message_reactions r WHERE r.message_id=m.id) AS reaction_count,(SELECT r.emoji FROM dm_message_reactions r WHERE r.message_id=m.id AND r.user_id=?) AS my_reaction FROM dm_messages m WHERE m.conversation_id=? AND m.deleted_at IS NULL AND m.expires_at>? AND (?=0 OR m.id<?) ORDER BY m.id DESC LIMIT 50")
+    .bind(me.id,id,t,before,before).all();
+  return c.send({ok:true,conversationId:id,expiresAt:conv.accepted_at+DM_TTL,messages:(rows.results||[]).reverse().map(m=>({id:m.id,senderId:m.sender_id,body:m.body,createdAt:m.created_at,deliveredAt:m.delivered_at,readAt:m.read_at,reactionCount:m.reaction_count,myReaction:m.my_reaction||null}))});
 }
 async function dmSend(c) {
   const me=await authUser(c),b=await bodyOf(c),db=c.env.DB,id=toInt(b.conversationId),body=clean(b.body||'');
@@ -2063,6 +2063,7 @@ async function dmBlock(c) {
 async function dmReport(c) {
   const me=await authUser(c),b=await bodyOf(c),db=c.env.DB,id=toInt(b.conversationId),mid=toInt(b.messageId)||null,reason=clean(b.reason||'');
   if(!id||reason.length<8||reason.length>500) throw new HttpError(400,'report');
+  await rate(c,'dm-report:'+me.id,5,3600000);
   if(!await db.prepare("SELECT 1 FROM dm_members WHERE conversation_id=? AND user_id=?").bind(id,me.id).first()) throw new HttpError(404,'conversation_unavailable');
   if(mid&&!await db.prepare("SELECT id FROM dm_messages WHERE id=? AND conversation_id=?").bind(mid,id).first()) throw new HttpError(404,'message_not_found');
   const rows=await db.prepare("SELECT id,sender_id,substr(body,1,300) AS body,created_at FROM dm_messages WHERE conversation_id=? AND deleted_at IS NULL ORDER BY id DESC LIMIT 10").bind(id).all();
