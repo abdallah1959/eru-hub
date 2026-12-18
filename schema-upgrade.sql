@@ -318,3 +318,18 @@ CREATE TABLE IF NOT EXISTS uni_id_disputes (
 );
 CREATE INDEX IF NOT EXISTS idx_uni_id_disputes_status ON uni_id_disputes(status, created_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_uni_id_disputes_open_id ON uni_id_disputes(uni_id_hash) WHERE status IN ('pending','reviewing');
+
+-- Facebook Graph API does not provide an explicit email_verified claim.
+-- Keep the OAuth identity pending until the user proves mailbox ownership via ERU OTP.
+CREATE TABLE IF NOT EXISTS oauth_pending (
+  token_hash TEXT PRIMARY KEY,
+  provider TEXT NOT NULL CHECK (provider='facebook'),
+  provider_id TEXT NOT NULL,
+  email TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  picture TEXT NOT NULL DEFAULT '',
+  next TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_pending_expiry ON oauth_pending(expires_at);
