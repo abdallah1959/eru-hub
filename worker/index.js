@@ -1211,6 +1211,7 @@ async function oauthFacebookVerify(c) {
   const claimed = await c.env.DB.prepare("DELETE FROM oauth_pending WHERE token_hash=? AND provider='facebook' AND expires_at>? RETURNING provider_id,email,name,picture,next")
     .bind(tokenHash, Date.now()).first();
   if (!claimed) throw new HttpError(409, 'oauth_pending_expired');
+  if (await identityBanned(c, 'email', claimed.email)) throw new HttpError(403, 'banned');
   const profile = { id: claimed.provider_id, email: claimed.email, emailVerified: true, name: claimed.name, picture: claimed.picture, login: '' };
   const u = await oauthUser(c, 'facebook', profile);
   if (u.banned || await identityBanned(c, 'university_id', u.uni_id)) throw new HttpError(403, 'banned');
