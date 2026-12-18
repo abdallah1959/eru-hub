@@ -2556,8 +2556,8 @@ async function adminPushSend(c) {
   await rate(c, 'pushsend:' + me.id, 20, 3600e3);
   const createdAt=Date.now(), DB=c.env.DB;
   const results=await DB.batch([
-    DB.prepare('INSERT INTO announcements (kind,title,body,url,created_at,created_by) VALUES (?,?,?,?,?,?)')
-      .bind('news',title,body,url,createdAt,me.id),
+    DB.prepare("INSERT INTO announcements (kind,title,body,url,created_at,created_by) SELECT 'news',?,?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(title,body,url,createdAt,me.id,me.id),
     DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'push.send',CAST(id AS TEXT),?,? FROM announcements WHERE changes()=1 AND created_by=? AND created_at=? AND kind='news' ORDER BY id DESC LIMIT 1")
       .bind(me.id,JSON.stringify({title}).slice(0,500),createdAt,me.id,createdAt)
   ]);
@@ -2671,9 +2671,10 @@ async function adminExamsSave(c) {
   const updatedAt = Date.now();
   const results=await c.env.DB.batch([
     c.env.DB.prepare(
-      `INSERT INTO exam_settings (id,data,updated_at,updated_by) VALUES (1,?,?,?)
+      `INSERT INTO exam_settings (id,data,updated_at,updated_by)
+       SELECT 1,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)
        ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at, updated_by=excluded.updated_by`
-    ).bind(JSON.stringify(exams), updatedAt, me.id),
+    ).bind(JSON.stringify(exams), updatedAt, me.id, me.id),
     c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'exams.update',NULL,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM exam_settings WHERE id=1 AND updated_at=? AND updated_by=?)")
       .bind(me.id,JSON.stringify({count:exams.length}),updatedAt,updatedAt,me.id)
   ]);
