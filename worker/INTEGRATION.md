@@ -331,3 +331,17 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Added POST /api/admin/user-delete, restricted to the current owner role. Regular admins cannot call it; owner accounts cannot be deleted through this route.
 - The operation removes private posts and account-linked data, anonymizes public wall posts, revokes sessions/trusted devices/challenges, removes OAuth identities and deletes the user in a guarded D1 batch. The admin dashboard shows the delete action only to the owner.
 - This route has not yet been exercised against staging. Confirm foreign-key behavior and the resulting anonymization/deletion scope before rollout.
+
+## University-ID account recovery — feature branch
+
+- The login recovery form now accepts either the registered e-mail or the six-digit university ID. The ID flow sends a one-time code to the e-mail already stored on that account and returns only a masked address hint (for example, a first character and masked domain).
+- Reset by university ID rechecks the ID-to-account mapping, consumes the purpose-scoped OTP, changes the password, and revokes active sessions, trusted devices, pending new-device challenges, and unexchanged OAuth login codes.
+- Only e-mail delivery is currently implemented as a recovery channel. No phone number or other recovery channel is stored/configured in this project. Unknown IDs receive a generic response without an address hint.
+- Runtime tests remain required for valid/unknown IDs, masked hints, OTP expiry/replay, rate limits, password reset, and session/device revocation.
+
+## Owner/admin privacy boundaries — feature branch
+
+- Regular admins receive masked e-mail addresses and university IDs in user/admin listings and masked e-mail addresses in appeal lists. The owner retains full values.
+- DM report metadata and status management remain available to admins, but opening the private-message snapshot is owner-only. The dashboard hides the content-view action from regular admins.
+- Existing owner-only controls include role promotion/demotion, admin invitations/removal, Security Sentinel, and account deletion. Regular admins cannot delete accounts or change admin roles; they can still perform routine moderation within the existing policy.
+- This is the current source-level permission boundary. Continue reviewing every admin route for sensitive data exposure and role-change races before deployment.
