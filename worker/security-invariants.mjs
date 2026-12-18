@@ -136,6 +136,7 @@ check('Facebook email is independently verified before identity linking', () => 
   assert.ok(start !== -1 && clean > start && next > clean && verifyMode > next, 'OAuth fragment must be cleaned and next validated before showing Facebook OTP');
   assert.ok(account.includes("if (e.code === 'otp_wait' && e.data.wait) startCountdown(e.data.wait)"));
   assert.ok(account.includes("location.href = S.next || 'index.html'"));
+  assert.equal((account.match(/e_oauth_pending:/g) || []).length, 2, 'Facebook invalid-pending error must be translated in Arabic and English');
 });
 check('All inline scripts in edited HTML pages parse', () => {
   for (const [name, html] of Object.entries({ chat, account, admin, disputePage })) {
