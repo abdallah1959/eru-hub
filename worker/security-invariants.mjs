@@ -225,6 +225,36 @@ check('Public report quota uses the atomic D1 rate limiter', () => {
 });
 
 // Administrative boundaries and sensitive report access are explicit.
+check('Content moderation endpoints enforce admin access and bounded state transitions', () => {
+  for (const [name, next] of [
+    ['adminList', 'async function adminThread(c)'],
+    ['adminThread', 'async function adminSummary(c)'],
+    ['adminSummary', 'async function adminAct(c)'],
+    ['adminAct', 'async function adminReply(c)']
+  ]) {
+    const start = worker.indexOf('async function ' + name + '(c)');
+    const end = worker.indexOf(next, start + 1);
+    assert.ok(start >= 0 && end > start, 'missing moderation handler: ' + name);
+    assert.match(worker.slice(start, end), /requireAdmin\(c\)/);
+  }
+  const act = section(worker, 'async function adminAct(c)', 'async function adminReply(c)');
+  assert.match(act, /case 'publish':[\s\S]{0,180}if \(m\.parent_id\) throw new HttpError\(400,'bad'\)/);
+  assert.match(act, /if \(isAdminRole\(target\.role\)\) throw new HttpError\(403,'forbidden'\)/);
+  assert.match(act, /default: throw new HttpError\(400, 'bad'\)/);
+});
+check('Deleting a moderated post removes its replies, reactions, and reports together', () => {
+  const del = section(worker, 'async function deleteMessage(c, m)', '/* ===================== notifications');
+  assert.match(del, /DELETE FROM reactions WHERE message_id IN \(SELECT id FROM messages WHERE id=\? OR parent_id=\?\)/);
+  assert.match(del, /DELETE FROM reports WHERE message_id IN \(SELECT id FROM messages WHERE id=\? OR parent_id=\?\)/);
+  assert.match(del, /DELETE FROM messages WHERE id=\? OR parent_id=\?/);
+  assert.match(del, /await DB\.batch\(st\)/);
+});
+check('Administrative replies inherit parent visibility and cannot publish into a private thread', () => {
+  const reply = section(worker, 'async function adminReply(c)', 'async function adminPost(c)');
+  assert.match(reply, /const live = par\.status === 'approved' && par\.visibility === 'public'/);
+  assert.match(reply, /VALUES \([\s\S]*?\?,'approved',/);
+  assert.match(reply, /par\.visibility, t, t, me\.id/);
+});
 check('Only owner can delete user accounts', () => {
   const s = section(worker, 'async function adminDeleteUser(', 'async function adminAdmins(');
   assert.match(s, /if\(me\.role!=='owner'\) throw new HttpError\(403,'owner_only'\)/);
