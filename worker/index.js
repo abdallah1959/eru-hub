@@ -2174,14 +2174,14 @@ async function adminUserAct(c) {
     case 'promote': {
       if (!ownerOnly) throw new HttpError(403, 'owner_only');
       const changed = await DB.prepare(`UPDATE users SET role='admin'
-        WHERE id=? AND role='user' AND banned=0`).bind(u.id).run();
+        WHERE id=? AND role='user' AND banned=0 AND ${mutationGuard.sql}`).bind(u.id,...mutationGuard.values).run();
       if (!changed.meta || changed.meta.changes !== 1) throw new HttpError(409, 'role_changed');
       break;
     }
     case 'demote': {
       if (!ownerOnly) throw new HttpError(403, 'owner_only');
       const changed = await DB.prepare(`UPDATE users SET role='user'
-        WHERE id=? AND role='admin'`).bind(u.id).run();
+        WHERE id=? AND role='admin' AND ${mutationGuard.sql}`).bind(u.id,...mutationGuard.values).run();
       if (!changed.meta || changed.meta.changes !== 1) throw new HttpError(409, 'role_changed');
       break;
     }
@@ -2241,7 +2241,8 @@ async function adminAddAdmin(c) {
   if (u) {
     if (u.banned) throw new HttpError(400, 'banned');
     const changed = await DB.prepare(`UPDATE users SET role='admin'
-      WHERE id=? AND role='user' AND banned=0`).bind(u.id).run();
+      WHERE id=? AND role='user' AND banned=0
+        AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)`).bind(u.id, me.id).run();
     if (!changed.meta || changed.meta.changes !== 1) {
       const current = await DB.prepare('SELECT role,banned,name FROM users WHERE id=?').bind(u.id).first();
       if (!current || current.banned || current.role !== 'admin' && current.role !== 'owner') {
@@ -2253,7 +2254,9 @@ async function adminAddAdmin(c) {
     return c.send({ ok: true, user: u.name });
   }
   if (!isEmail(id)) throw new HttpError(404, 'notfound');
-  await DB.prepare('INSERT OR REPLACE INTO admin_invites (email,invited_by,created_at) VALUES (?,?,?)').bind(id, me.id, Date.now()).run();
+  const invited = await DB.prepare(`INSERT OR REPLACE INTO admin_invites (email,invited_by,created_at)
+    SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)`).bind(id, me.id, Date.now(), me.id).run();
+  if (!invited.meta || invited.meta.changes !== 1) throw new HttpError(409, 'role_changed');
   await audit(c, me, 'admin.invite', id);
   return c.send({ ok: true, invited: id });
 }
@@ -2262,7 +2265,9 @@ async function adminRemoveInvite(c) {
   if (me.role !== 'owner') throw new HttpError(403, 'owner_only');
   const b = await bodyOf(c);
   const email=oneLine(b.email).toLowerCase();
-  const result=await c.env.DB.prepare('DELETE FROM admin_invites WHERE email=?').bind(email).run();
+  const result=await c.env.DB.prepare(`DELETE FROM admin_invites WHERE email=?
+    AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)`).bind(email, me.id).run();
+  if (!result.meta) throw new HttpError(409, 'role_changed');
   if(result.meta&&result.meta.changes) await audit(c,me,'admin.invite.remove',email);
   return c.send({ ok: true, removed: !!(result.meta&&result.meta.changes) });
 }
