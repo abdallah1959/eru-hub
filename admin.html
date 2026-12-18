@@ -151,7 +151,7 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
           .map(([v,l]) => '<option value="' + v + '"' + (r.status === v ? ' selected' : '') + '>' + l + '</option>').join('');
         return '<article class="card2"><div class="row"><b>بلاغ #' + Number(r.id) + '</b><span class="chip">' + (labels[r.status] || esc(r.status)) + '</span><span class="meta">' + ago(r.created_at) + '</span></div>' +
           '<p class="body"><b>السبب:</b> ' + esc(r.reason) + '</p><div class="meta">المُبلّغ: #' + Number(r.reporter_user_id) + ' · المحادثة: #' + Number(r.conversation_id) + (r.message_id ? ' · الرسالة: #' + Number(r.message_id) : '') + '</div>' +
-          '<div class="acts"><button class="e-btn sm" data-dm-view="' + Number(r.id) + '">عرض السياق المحدود</button><select data-dm-status="' + Number(r.id) + '">' + opts + '</select><button class="e-btn sm" data-dm-save="' + Number(r.id) + '">حفظ الحالة</button></div>' +
+          '<div class="acts">' + (isOwner() ? '<button class="e-btn sm" data-dm-view="' + Number(r.id) + '">عرض السياق المحدود</button>' : '<span class="meta">عرض محتوى البلاغ متاح للمالك فقط</span>') + '<select data-dm-status="' + Number(r.id) + '">' + opts + '</select><button class="e-btn sm" data-dm-save="' + Number(r.id) + '">حفظ الحالة</button></div>' +
           '<div id="dm-context-' + Number(r.id) + '" hidden></div></article>';
       }).join('') : '<div class="empty">لا توجد بلاغات رسائل خاصة.</div>';
       $('dm-report-list').querySelectorAll('[data-dm-view]').forEach(btn => btn.onclick = async () => {
