@@ -2451,7 +2451,6 @@ async function adminUserAct(c) {
     }
     default: throw new HttpError(400, 'bad');
   }
-  await audit(c, me, 'user.' + b.action, u.id);
   return c.send({ ok: true });
 }
 async function adminDeleteUser(c) {
