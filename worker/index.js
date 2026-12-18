@@ -226,14 +226,6 @@ function checkPasswordPolicy(pw, email) {
 }
 
 /* ---------- sessions ---------- */
-async function createSession(c, userId) {
-  const token = randomToken(32), t = Date.now();
-  await c.env.DB.prepare('INSERT INTO sessions (token_hash,user_id,created_at,expires_at,ua) VALUES (?,?,?,?,?)')
-    .bind(await sha256hex(token), userId, t, t + LIM.sessionDays * 86400000, (c.req.headers.get('User-Agent') || '').slice(0, 120)).run();
-  await c.env.DB.prepare('UPDATE users SET last_login=? WHERE id=?').bind(t, userId).run();
-  if (Math.random() < 0.05) await c.env.DB.prepare('DELETE FROM sessions WHERE expires_at<?').bind(t).run();
-  return token;
-}
 async function tokenOf(c) {
   const h = (c.req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
   if (h) return h;
