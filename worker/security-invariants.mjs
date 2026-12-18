@@ -62,6 +62,13 @@ check('Accepted DM messages expire 24 hours after their own read', () => {
   assert.match(s, /bind\(t,t\+DM_TTL,id,me\.id,t\)/);
   assert.match(s, /read_at IS NULL/);
 });
+
+check('Accepting a DM request does not start a message expiry timer', () => {
+  const s = section(worker, 'async function dmRespond(', 'async function dmConversations(');
+  assert.doesNotMatch(s, /UPDATE dm_messages SET[^\\n]*expires_at/);
+  assert.match(s, /return c\\.send\\(\\{ok:true,status:expected\\}\\)/);
+  assert.doesNotMatch(s, /expiresAt:/);
+});
 check('Pending DM UI does not offer reactions before acceptance', () => {
   assert.match(chat, /drawMessages\(r\.messages\|\|\[\],true\)/);
   assert.match(chat, /!pendingRequest\?/);
