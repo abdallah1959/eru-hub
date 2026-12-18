@@ -79,7 +79,7 @@
   const D = {
     ar: {
       t_login: 'أهلاً بيك تاني 👋', s_login: 'سجّل دخولك عشان تكتب وتتفاعل وتوصلك الإشعارات', t_register: 'انضم لمجتمع ERU ✨', s_register: 'حساب واحد لكل حاجة في الموقع',
-      login: 'دخول', register: 'إنشاء حساب', id: 'البريد أو اسم المستخدم', pw: 'كلمة المرور', name: 'الاسم', uni: 'رقم الجامعة (ID)', email: 'البريد الإلكتروني', forgot: 'نسيت كلمة المرور؟',
+      login: 'دخول', register: 'إنشاء حساب', id: 'البريد أو اسم المستخدم', pw: 'كلمة المرور', name: 'الاسم', uni: 'رقم الجامعة (ID)', email: 'البريد الإلكتروني', forgot: 'نسيت كلمة المرور؟', appeal: 'طلب مراجعة إيقاف الحساب',
       or: 'أو كمّل بـ', google: 'المتابعة بجوجل', github: 'المتابعة بجيت هب', create: 'إنشاء الحساب', uniHint: 'بيظهر للإدارة بس، ومبيظهرش لحد تاني.', pwHint: '8 حروف على الأقل.',
       m0: 'ضعيفة', m1: 'ضعيفة', m2: 'متوسطة', m3: 'قوية', m4: 'ممتازة 💪', show: 'إظهار', hide: 'إخفاء',
       t_verify: 'اكتب الرمز اللي وصلك 📬', s_verify: 'بعتنا رمز من 6 أرقام على', resend: 'إعادة إرسال الرمز', resendIn: n => `إعادة الإرسال بعد ${n} ثانية`, change: 'غيّر البريد', verify: 'تأكيد', checking: 'بنتأكد…',
@@ -98,7 +98,7 @@
     },
     en: {
       t_login: 'Welcome back 👋', s_login: 'Sign in to write, react and get notifications', t_register: 'Join the ERU community ✨', s_register: 'One account for everything on the site',
-      login: 'Sign in', register: 'Create account', id: 'E-mail or username', pw: 'Password', name: 'Name', uni: 'University ID', email: 'E-mail', forgot: 'Forgot password?',
+      login: 'Sign in', register: 'Create account', id: 'E-mail or username', pw: 'Password', name: 'Name', uni: 'University ID', email: 'E-mail', forgot: 'Forgot password?', appeal: 'Request an account suspension review',
       or: 'or continue with', google: 'Continue with Google', github: 'Continue with GitHub', create: 'Create account', uniHint: 'Only admins can see it, nobody else.', pwHint: 'At least 8 characters.',
       m0: 'Weak', m1: 'Weak', m2: 'Okay', m3: 'Strong', m4: 'Excellent 💪', show: 'Show', hide: 'Hide',
       t_verify: 'Enter the code we sent 📬', s_verify: 'We sent a 6-digit code to', resend: 'Resend code', resendIn: n => `Resend in ${n}s`, change: 'Change e-mail', verify: 'Verify', checking: 'Checking…',
@@ -164,7 +164,7 @@
     view.innerHTML = `<form id="f" novalidate><label class="e-field"><span>${d('id')}</span><div class="e-in"><input id="id" autocomplete="username" autocapitalize="off" spellcheck="false" dir="ltr"></div></label>
       <label class="e-field"><span>${d('pw')}</span><div class="e-in"><input id="pw" type="password" class="hasEye" autocomplete="current-password" dir="ltr">${eye()}</div></label>
       <div style="text-align:end;margin-top:4px"><button type="button" class="e-link" id="fg">${d('forgot')}</button></div>
-      <div class="e-err" id="err" role="alert"></div><button class="e-btn block" id="go">${d('login')}</button></form>${oauthHTML()}`;
+      <div class="e-err" id="err" role="alert"></div><button class="e-btn block" id="go">${d('login')}</button></form><div style="text-align:center;margin-top:12px"><a class="e-link" href="appeal.html">🧾 ${d('appeal')}</a></div>${oauthHTML()}`;
     bindEyes(view); $('fg').onclick = () => go('forgot');
     $('f').onsubmit = async ev => {
       ev.preventDefault(); const b = $('go'); err(''); const id = $('id').value.trim(), pw = $('pw').value; if (!id || !pw) return err(d('e_bad'));
