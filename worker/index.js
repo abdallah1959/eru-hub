@@ -1898,6 +1898,23 @@ async function adminExamsSave(c) {
 const DM_TTL = 86400000;
 const DM_REACTIONS = new Set(['👍','❤️','😂','😮','😢','🙏']);
 
+async function notificationsList(c) {
+  const me=await authUser(c),b=await bodyOf(c),limit=Math.max(1,Math.min(toInt(b.limit)||40,60)),before=toInt(b.before);
+  const r=await c.env.DB.prepare("SELECT id,kind,title,body,url,created_at,read_at FROM notifications WHERE user_id=? AND (?=0 OR id<?) ORDER BY id DESC LIMIT ?")
+    .bind(me.id,before,before,limit).all();
+  return c.send({ok:true,items:(r.results||[]).map(x=>({id:x.id,kind:x.kind,title:x.title,body:x.body,url:x.url,createdAt:x.created_at,readAt:x.read_at}))});
+}
+async function notificationsRead(c) {
+  const me=await authUser(c),b=await bodyOf(c),t=Date.now();
+  if(b.all===true) {
+    const r=await c.env.DB.prepare("UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL").bind(t,me.id).run();
+    return c.send({ok:true,updated:Number(r.meta&&r.meta.changes)||0});
+  }
+  const id=toInt(b.id);
+  if(!id) throw new HttpError(400,'notification');
+  const r=await c.env.DB.prepare("UPDATE notifications SET read_at=? WHERE id=? AND user_id=? AND read_at IS NULL").bind(t,id,me.id).run();
+  return c.send({ok:true,updated:Number(r.meta&&r.meta.changes)||0});
+}
 async function dmPrivacyGet(c) {
   const me=await authUser(c);
   const row=await c.env.DB.prepare("SELECT show_uni_id,profile_visibility,dm_policy FROM user_privacy_settings WHERE user_id=?").bind(me.id).first();
@@ -2118,6 +2135,7 @@ const ROUTES = {
   'POST /api/auth/device-verify': authDeviceVerify, 'POST /api/auth/device-resend': authDeviceResend,
   'POST /api/auth/devices': authDevices, 'POST /api/auth/device-revoke': authDeviceRevoke,
   'POST /api/auth/logout': authLogout, 'POST /api/auth/logout-all': authLogoutAll, 'POST /api/auth/exchange': authExchange, 'POST /api/auth/complete': authComplete,
+  'POST /api/notifications': notificationsList, 'POST /api/notifications/read': notificationsRead,
   'POST /api/me': meGet, 'GET /api/me/privacy': dmPrivacyGet, 'POST /api/me/privacy': dmPrivacy,
   'POST /api/dm/request': dmRequest, 'POST /api/dm/respond': dmRespond,
   'POST /api/dm/conversations': dmConversations, 'POST /api/dm/messages': dmMessages,
