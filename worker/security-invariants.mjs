@@ -236,8 +236,8 @@ check('Password resets and account bans detach all push subscriptions', () => {
   const emailReset = section(worker, 'async function authReset(', 'async function authLogout(');
   assert.ok(uniReset.includes('UPDATE push_subs SET user_id=NULL WHERE user_id=?'));
   assert.ok(emailReset.includes('UPDATE push_subs SET user_id=NULL WHERE user_id=?'));
-  assert.ok(worker.includes('UPDATE push_subs SET user_id=NULL WHERE user_id=? AND '+ 'banGuard.sql'));
-  assert.ok(worker.includes('UPDATE push_subs SET user_id=NULL WHERE user_id=? AND '+ 'mutationGuard.sql'));
+  assert.ok(worker.includes("UPDATE push_subs SET user_id=NULL WHERE user_id=? AND '+banGuard.sql"));
+  assert.ok(worker.includes("UPDATE push_subs SET user_id=NULL WHERE user_id=? AND '+mutationGuard.sql"));
 });
 check('All inline scripts in edited HTML pages parse', () => {
   for (const [name, html] of Object.entries({ chat, account, admin, disputePage })) {
