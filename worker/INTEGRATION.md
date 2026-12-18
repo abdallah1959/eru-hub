@@ -109,3 +109,8 @@ Appeals still require email-delivery and two-account staging tests before deploy
 
 - `GET /api/me/notification-preferences` and `POST /api/me/notification-preferences` expose only the signed-in user's `dmEnabled` preference. It defaults to enabled. Disabling it suppresses new persistent DM notification rows and DM push delivery; per-device push topics remain a separate control.
 - A DM request's opening message has no TTL until acceptance. To avoid retaining unaccepted content indefinitely, rejecting a request deletes that pending message. Blocking a pair also deletes any unaccepted request messages; accepted messages retain their existing 24-hour conversation expiry.
+
+
+### Expired-message report boundary
+
+DM report submission now rejects a referenced message if it is deleted or expired, and the bounded report snapshot selects only messages that are not deleted and either have no expiry (an unaccepted request opening message) or have an expiry later than the current time. This prevents the cron cleanup interval from creating a window where expired private content could still be copied into a new report.
