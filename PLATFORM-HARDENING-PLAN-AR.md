@@ -1,0 +1,63 @@
+# ERU Hub v3 — Platform hardening plan
+
+This branch is an additive foundation for the requested platform upgrade. It is not a claim that all eight feature groups are already implemented.
+
+## Baseline audit (18 Dec 2026)
+
+- The live D1 database already contains `users`, `sessions`, `otps`, `identities`, `bans`, `messages`, `reports`, `announcements`, `push_subs`, `push_jobs`, `drive_files`, `drive_folders`, `audit`, and the exam settings table.
+- The current registration handler inserts into `users` before email delivery and OTP verification. This must be replaced with a pending-registration flow.
+- The current OAuth providers are Google and GitHub. Facebook requires a separate Meta app, callback URL registration, and server-side credentials; never put the client secret in frontend code.
+- Current sessions are 45-day bearer tokens stored as hashes in D1. There is no trusted-device verification flow yet.
+- Current Drive integration uses a service account with `drive.readonly` and a Changes API cursor polled by Cron. This cannot support upload, folder creation, rename, move, or delete.
+- The Worker still exposes a generic `/api/hooks/drive` hook and admin status labels it as an Instinct webhook. Remove both if external hook ingestion is no longer required.
+- Push delivery already has a durable `push_jobs` table and optional Cloudflare Queue. Chunk processing currently sends sequentially; use bounded concurrency and retain queue retries rather than fire-and-forget fan-out.
+- The site is published on GitHub Pages. A repository `_headers` file will not automatically configure response headers on GitHub Pages. CSP/security headers need a supported edge/CDN configuration or a hosting migration; meta CSP is only a partial fallback.
+- Existing `bans` stores device/IP hashes only. It is not a reliable hardware-ban system and does not represent email or university-ID bans.
+- Existing wall attachments, DM conversations, per-user notification history, privacy settings, appeals, and security-event tables are not present in D1.
+
+## Security decisions
+
+1. Do not fingerprint hardware or treat IP as a person identifier. Use a random, revocable trusted-device credential plus risk signals (IP/ASN changes, UA changes, rate limits, Turnstile) and email verification. Hash credentials at rest.
+2. Do not permanently ban automatically from a single heuristic or honeypot hit. Record events, rate-limit, challenge, revoke the affected session when confidence is high, and require admin review for account/device bans.
+3. Never log passwords, OTPs, OAuth tokens, session tokens, raw private-message payloads, or full request bodies. Security alerts go to the owner role only.
+4. A DM report should disclose the review scope before submission and store a bounded conversation excerpt only after explicit confirmation. Unreported conversations remain private.
+5. Use server-side authorization for every admin, privacy, file, and DM operation. Client-side hiding is not access control.
+6. Use content-type allowlists plus magic-byte inspection, size limits, image re-encoding, malware scanning where available, and private object storage for uploads. Never serve uploaded HTML/SVG as active same-origin content.
+7. For notification reliability, persist the in-app notification first; push is a best-effort wake-up channel with retries and stale-subscription cleanup.
+
+## Delivery phases
+
+### Phase 0 — Safe foundation
+- Back up D1 and apply `schema-upgrade.sql` once.
+- Keep existing data and endpoints working.
+- Add tests/migrations before wiring any new feature to the schema.
+
+### Phase 1 — Authentication and privacy
+- Pending registration + OTP transaction; failed email must not create a user.
+- Trusted-device challenge and session revocation.
+- Facebook OAuth after Meta app credentials and callback registration are configured.
+- Separate HTML email templates for verification, password reset, new-device alert, and appeal decisions.
+- Profile privacy, university-ID visibility, and DM policy enforced in the Worker.
+
+### Phase 2 — Messaging and uploads
+- DM request/accept/reject/block state machine.
+- Per-message expiry starts on acceptance for request-held messages.
+- Delivery/read receipts with server-side transitions.
+- Upload pipeline using private object storage, byte sniffing, re-encoding and size limits.
+- Explicit DM report consent and bounded report snapshots.
+
+### Phase 3 — Drive and announcements
+- Remove the unused external hook and its admin UI status.
+- Upgrade service-account scopes only after confirming the Drive folder sharing and least-privilege needs.
+- Admin Drive API operations with audit records and confirmation for destructive actions.
+- Drive Changes API polling remains the reliable baseline; push notifications/watch can reduce latency but require channel renewal and a fallback poll.
+- Persist per-user notifications before queueing Push.
+
+### Phase 4 — Security operations and release
+- Owner-only security event center, appeals, account/device revocation, and risk-based throttling.
+- Edge security headers/CSP, CSRF review, input/output encoding, OAuth state/PKCE where supported, and endpoint authorization tests.
+- Test migration on a copy of D1, then staging Worker, then production with rollback plan.
+
+## Important deployment note
+
+This branch contains only the additive D1 schema and the audit/implementation plan. It does not deploy schema changes, change live user records, or claim feature completion. The migration is intentionally additive and should be applied only after a D1 backup and code paths are ready.
