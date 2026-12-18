@@ -176,16 +176,50 @@
   async function paintBell() {
     if (!bellBtn) return;
     try {
-      const r = await api('/api/news'), seen = LS.get(NEWS_SEEN, 0), n = r.items.filter(i => i.id > seen).length;
-      bellBtn._items = r.items; bellBtn.querySelector('.e-dot') && bellBtn.querySelector('.e-dot').remove();
-      if (n) bellBtn.insertAdjacentHTML('beforeend', `<span class="e-dot">${n > 9 ? '9+' : n}</span>`);
+      const r = await api('/api/news'), seen = LS.get(NEWS_SEEN, 0);
+      let nr = { items: [] };
+      if (token()) { try { nr = await api('/api/notifications'); } catch (_) {} }
+      const items = Array.isArray(r.items) ? r.items : [];
+      const notices = Array.isArray(nr.items) ? nr.items : [];
+      bellBtn._items = items; bellBtn._notices = notices;
+      const unreadNews = items.filter(i => i.id > seen).length;
+      const unreadNotices = notices.filter(i => !i.readAt).length;
+      bellBtn.querySelector('.e-dot') && bellBtn.querySelector('.e-dot').remove();
+      const n = unreadNews + unreadNotices;
+      if (n) bellBtn.insertAdjacentHTML('beforeend', '<span class="e-dot">' + (n > 9 ? '9+' : n) + '</span>');
     } catch (_) {}
   }
   function openNews() {
-    const items = bellBtn._items || [], seen = LS.get(NEWS_SEEN, 0);
-    const html = `<div class="e-news"><b style="display:block;padding:8px 12px 6px">${t('news')}</b>${items.length ? items.map(i => `<a class="item${i.id > seen ? ' new' : ''}" ${i.url ? `href="${esc(i.url)}" target="_blank" rel="noopener"` : 'href="#" onclick="return false"'}><b>${esc(i.title)}</b><p>${esc(i.body)}</p><small>${ago(i.ts)}</small></a>`).join('') : `<div class="empty">${t('newsEmpty')}</div>`}</div>`;
-    popover(bellBtn, html, 'news');
-    if (items.length) { LS.set(NEWS_SEEN, items[0].id); const d = bellBtn.querySelector('.e-dot'); if (d) d.remove(); }
+    const items = bellBtn._items || [], notices = bellBtn._notices || [], seen = LS.get(NEWS_SEEN, 0);
+    const noticeTitle = L() === 'ar' ? 'إشعاراتك' : 'Your notifications';
+    const allLabel = L() === 'ar' ? 'تحديد الكل كمقروء' : 'Mark all as read';
+    const noticeHtml = notices.length
+      ? notices.map(i => '<a class="item' + (!i.readAt ? ' new' : '') + '" data-notice="' + Number(i.id) + '" href="' + esc(i.url || '#') + '"><b>' + esc(i.title) + '</b>' + (i.body ? '<p>' + esc(i.body) + '</p>' : '') + '<small>' + ago(i.createdAt) + '</small></a>').join('')
+      : '<div class="empty">' + (L() === 'ar' ? 'لا توجد إشعارات.' : 'No notifications.') + '</div>';
+    const newsHtml = items.length
+      ? items.map(i => '<a class="item' + (i.id > seen ? ' new' : '') + '" ' + (i.url ? 'href="' + esc(i.url) + '" target="_blank" rel="noopener"' : 'href="#" onclick="return false"') + '><b>' + esc(i.title) + '</b><p>' + esc(i.body) + '</p><small>' + ago(i.ts) + '</small></a>').join('')
+      : '<div class="empty">' + t('newsEmpty') + '</div>';
+    const html = '<div class="e-news"><b style="display:block;padding:8px 12px 6px">' + noticeTitle + '</b>' +
+      (notices.some(i => !i.readAt) ? '<button type="button" class="e-mi" id="e-notice-all">' + allLabel + '</button>' : '') +
+      noticeHtml + '<hr><b style="display:block;padding:8px 12px 6px">' + t('news') + '</b>' + newsHtml + '</div>';
+    const p = popover(bellBtn, html, 'news');
+    p.querySelectorAll('[data-notice]').forEach(a => {
+      a.onclick = async e => {
+        e.preventDefault();
+        const id = Number(a.getAttribute('data-notice')), href = a.getAttribute('href');
+        try { await api('/api/notifications/read', { id }); } catch (_) {}
+        if (href && href !== '#') location.href = href;
+        else { await paintBell(); openNews(); }
+      };
+    });
+    const markAll = p.querySelector('#e-notice-all');
+    if (markAll) markAll.onclick = async () => {
+      try { await api('/api/notifications/read', { all: true }); } catch (_) {}
+      await paintBell(); openNews();
+    };
+    if (items.length) { LS.set(NEWS_SEEN, items[0].id); }
+    const d = bellBtn.querySelector('.e-dot');
+    if (d && !notices.some(i => !i.readAt)) d.remove();
   }
   function paintBar() {
     if (!bar) return;
