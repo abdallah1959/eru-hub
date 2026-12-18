@@ -209,6 +209,19 @@ check('Push subscription ownership is enforced for registration, settings and re
   assert.ok(topics.includes("throw new HttpError(404, 'push_notfound')"));
   assert.ok(core.includes('await push.disable().catch(() => {}); try { await api(\'/api/auth/logout\')'));
 });
+check('Single-device logout and expired sessions clean only that device push ownership', () => {
+  const logout = section(worker, 'async function authLogout(', 'async function authLogoutAll(');
+  assert.ok(logout.includes('SELECT user_id FROM sessions WHERE token_hash=?'));
+  assert.ok(logout.includes('SELECT device_id FROM session_device_links WHERE session_hash=?'));
+  assert.ok(logout.includes('DELETE FROM push_subs WHERE endpoint=? AND user_id=?'));
+  assert.ok(logout.indexOf('DELETE FROM push_subs') < logout.indexOf('DELETE FROM sessions'));
+  const auth = section(worker, 'async function authUser(', 'async function requireAdmin(');
+  assert.ok(auth.includes('s.expires_at<=?'));
+  assert.ok(auth.includes('NOT EXISTS (SELECT 1 FROM sessions s JOIN session_device_links'));
+  const subscribe = section(worker, 'async function pushSubscribe(', 'async function pushUnsubscribe(');
+  assert.ok(subscribe.includes('linked ? me.id : null'));
+  assert.ok(account.includes("await E.push.disable().catch(() => {}); try { await E.api('/api/auth/logout')"));
+});
 check('Global logout revokes sessions, trusted devices and account-owned push delivery', () => {
   const logoutAll = section(worker, 'async function authLogoutAll(', 'async function authExchange(');
   assert.ok(logoutAll.includes('DELETE FROM sessions WHERE user_id=?'));
