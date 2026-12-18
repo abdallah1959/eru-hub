@@ -434,3 +434,7 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Repaired a malformed GitHub social-login SVG string in account.html that the new inline-script parser caught. The SVG block is now valid JavaScript.
 - GitHub Actions run 50361704153 for head 7b80d41148389205163307ee6874367bb1c11fec completed successfully. It passed Worker ES-module parsing, all security invariants, and inline-script syntax parsing for the edited HTML pages.
 - Current staging Worker deployment 81c9e6bb3f584b6a9f7c8e77ffea2ac4 includes fail-closed CAPTCHA and the Facebook OTP routes. Its D1 binding remains staging-only; oauth_pending table/index are present and empty.
+
+### Facebook pending-flow D1 check
+- On staging D1, inserted a disposable pending Facebook OAuth row, consumed it with the same conditional DELETE ... RETURNING pattern used by the handler, then verified a second consume returned no row. The table CHECK rejected a non-Facebook provider. All test rows were deleted; final count was zero.
+- This checks the pending-record schema and single-use SQL pattern only. It does not test Meta redirects, OTP email delivery, or browser completion.
