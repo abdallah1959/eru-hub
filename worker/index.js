@@ -931,6 +931,7 @@ async function authComplete(c) {
 
 const OAUTH = {
   google: { auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', scope: 'openid email profile', id: 'GOOGLE_CLIENT_ID', secret: 'GOOGLE_CLIENT_SECRET' },
+  facebook: { auth: 'https://www.facebook.com/v27.0/dialog/oauth', token: 'https://graph.facebook.com/v27.0/oauth/access_token', scope: 'email,public_profile', id: 'FACEBOOK_CLIENT_ID', secret: 'FACEBOOK_CLIENT_SECRET' },
   github: { auth: 'https://github.com/login/oauth/authorize', token: 'https://github.com/login/oauth/access_token', scope: 'read:user user:email', id: 'GITHUB_CLIENT_ID', secret: 'GITHUB_CLIENT_SECRET' }
 };
 const safeNext = n => (typeof n === 'string' && /^[A-Za-z0-9_\-./?=&%]{0,200}$/.test(n) && !n.startsWith('//') && !n.includes('..')) ? n : '';
@@ -977,6 +978,13 @@ async function importAvatar(c, userId, url) {
 }
 
 async function oauthProfile(provider, access) {
+  if (provider === 'facebook') {
+    const q = new URLSearchParams({ fields: 'id,name,email,picture.type(large)', access_token: access });
+    const r = await fetch('https://graph.facebook.com/v27.0/me?' + q.toString());
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.id || typeof j.email !== 'string' || !isEmail(j.email.trim())) return null;
+    return { id: String(j.id), email: j.email.trim().toLowerCase(), emailVerified: true, name: j.name || '', login: '', picture: j.picture && j.picture.data && !j.picture.data.is_silhouette ? j.picture.data.url : '' };
+  }
   if (provider === 'google') {
     const r = await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { Authorization: 'Bearer ' + access } });
     const j = await r.json();
@@ -1076,10 +1084,10 @@ async function oauthCallback(c, provider) {
     .bind(state, provider, Date.now() - 10 * 60e3).first();
   if (!st) return fail('state');
   try {
-    const tr = await fetch(cfg.token, {
-      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-      body: new URLSearchParams({ client_id: c.env[cfg.id], client_secret: c.env[cfg.secret], code, redirect_uri: c.url.origin + '/api/auth/' + provider + '/callback', grant_type: 'authorization_code' })
-    });
+    const tokenParams = new URLSearchParams({ client_id: c.env[cfg.id], client_secret: c.env[cfg.secret], code, redirect_uri: c.url.origin + '/api/auth/' + provider + '/callback', grant_type: 'authorization_code' });
+    const tr = provider === 'facebook'
+      ? await fetch(cfg.token + '?' + tokenParams.toString())
+      : await fetch(cfg.token, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body: tokenParams });
     const tj = await tr.json();
     if (!tr.ok || !tj.access_token) return fail('token');
     const p = await oauthProfile(provider, tj.access_token);
@@ -1615,7 +1623,7 @@ async function pushCronTick(env) {
 async function appConfig(c) {
   const e = c.env;
   return c.send({
-    ok: true, site: siteUrl(e), google: !!(e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET), github: !!(e.GITHUB_CLIENT_ID && e.GITHUB_CLIENT_SECRET),
+    ok: true, site: siteUrl(e), google: !!(e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET), github: !!(e.GITHUB_CLIENT_ID && e.GITHUB_CLIENT_SECRET), facebook: !!(e.FACEBOOK_CLIENT_ID && e.FACEBOOK_CLIENT_SECRET),
     mail: ['gas', 'brevo', 'resend', 'log'].includes((e.MAIL_PROVIDER || '').toLowerCase()), captcha: e.TURNSTILE_SITEKEY || '', push: pushReady(e), vapid: e.VAPID_PUBLIC || ''
   });
 }
@@ -2537,7 +2545,7 @@ export default {
     try {
       if (!env.DB) throw new HttpError(500, 'nodb');
       const path = url.pathname.replace(/\/+$/, '');
-      const oa = /^\/api\/auth\/(google|github)\/(start|callback)$/.exec(path);
+      const oa = /^\/api\/auth\/(google|github|facebook)\/(start|callback)$/.exec(path);
       if (req.method === 'GET' && oa) return oa[2] === 'start' ? await oauthStart(c, oa[1]) : await oauthCallback(c, oa[1]);
       const fn = ROUTES[`${req.method} ${path}`];
       if (!fn) throw new HttpError(404, 'notfound');
