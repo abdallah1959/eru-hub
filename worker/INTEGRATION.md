@@ -287,3 +287,10 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - The general audit helper remains best-effort for ordinary actions, but viewing a DM report detail now uses a strict audit insert. If the audit row cannot be persisted, the endpoint fails rather than returning the private reported-message snapshot without an access record.
 - The report-state guard now allows `pending -> reviewing` only once; terminal decisions may be made from pending or reviewing. A repeated/concurrent attempt to enter reviewing no longer counts as a successful state transition.
 - Source-level change only. Verify audit-table failure behavior, authorized/unauthorized detail access, and concurrent status transitions against a full staging Worker before release.
+
+
+## Admin invitation privacy and audit (2026-12-18)
+
+- The administrator directory remains available to authorized admins, but pending invitation e-mail addresses are now returned only to the owner. Regular admins receive an empty invitation list and cannot enumerate pending invitees through this endpoint.
+- Removing an invitation now records an audit event when a row was actually deleted and returns whether a removal occurred. The owner-only authorization remains enforced before the delete.
+- Source-level verification only. Runtime tests for owner/admin role separation, invite listing/removal, and audit persistence remain pending until the full admin API is available in staging.
