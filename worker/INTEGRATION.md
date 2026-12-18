@@ -264,3 +264,10 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - A review found that a regular administrator could use the `unban` action against an account whose role was administrator, even though regular administrators could not ban administrator accounts. The `unban` path now applies the same owner-only restriction to privileged targets.
 - This is a source-level authorization fix. Runtime authorization tests for owner/admin/user role combinations, concurrent role changes, and invite verification are still required; the current staging Worker exposes only read-only health/schema endpoints.
 - No production deployment, migration, data change, or PR merge was performed.
+
+
+## Concurrent ban-appeal review guard (2026-12-18)
+
+- Review found that appeal approval previously read a pending appeal, then batched a conditional appeal-status update alongside unconditional account-unban and identity-ban-clear statements. Two concurrent reviewers could race: a losing approval request could still execute its unban side effects after another review had already decided the appeal.
+- Account unban and each identity-ban clear now require the same appeal row to be in `approved` state and attributed to the approving reviewer. A losing concurrent review therefore cannot perform those side effects.
+- This is a source-level race-condition fix. A staging concurrency test with opposing approve/reject requests is still required; the current staging Worker does not expose the full admin API.
