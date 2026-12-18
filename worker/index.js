@@ -384,15 +384,25 @@ function pubUser(c, u, extra) {
 }
 const byEmail = (c, email) => c.env.DB.prepare('SELECT * FROM users WHERE email=?').bind(email).first();
 
-/* owners / invited admins get their role the moment the e-mail is verified */
+/* Apply owner/invitation roles without racing invite revocation or newer role changes. */
 async function applyRole(c, u) {
-  let role = u.role;
-  if (ownerEmails(c.env).includes(u.email)) role = 'owner';
-  else if (role === 'user') {
-    const inv = await c.env.DB.prepare('SELECT email FROM admin_invites WHERE email=?').bind(u.email).first();
-    if (inv) { role = 'admin'; await c.env.DB.prepare('DELETE FROM admin_invites WHERE email=?').bind(u.email).run(); }
+  const DB = c.env.DB;
+  const email = String(u.email || '').toLowerCase();
+  if (ownerEmails(c.env).map(x => String(x).toLowerCase()).includes(email)) {
+    await DB.prepare("UPDATE users SET role='owner' WHERE id=? AND lower(email)=? AND role!='owner'").bind(u.id, email).run();
+  } else {
+    await DB.batch([
+      DB.prepare(`UPDATE users SET role='admin'
+        WHERE id=? AND lower(email)=? AND role='user'
+          AND EXISTS (SELECT 1 FROM admin_invites WHERE lower(email)=?)`).bind(u.id, email, email),
+      DB.prepare(`DELETE FROM admin_invites
+        WHERE lower(email)=? AND EXISTS (
+          SELECT 1 FROM users WHERE id=? AND lower(email)=? AND role='admin'
+        )`).bind(email, u.id, email)
+    ]);
   }
-  if (role !== u.role) { await c.env.DB.prepare('UPDATE users SET role=? WHERE id=?').bind(role, u.id).run(); u.role = role; }
+  const current = await DB.prepare('SELECT role FROM users WHERE id=?').bind(u.id).first();
+  if (current) u.role = current.role;
   return u;
 }
 async function uniqueUsername(c, base) {
@@ -1960,8 +1970,20 @@ async function adminUserAct(c) {
       await DB.batch([DB.prepare('UPDATE users SET banned=0 WHERE id=?').bind(u.id),...identityStatements]);
       break;
     }
-    case 'promote': if (!ownerOnly) throw new HttpError(403, 'owner_only'); await DB.prepare(`UPDATE users SET role='admin' WHERE id=?`).bind(u.id).run(); break;
-    case 'demote': if (!ownerOnly) throw new HttpError(403, 'owner_only'); await DB.prepare(`UPDATE users SET role='user' WHERE id=?`).bind(u.id).run(); break;
+    case 'promote': {
+      if (!ownerOnly) throw new HttpError(403, 'owner_only');
+      const changed = await DB.prepare(`UPDATE users SET role='admin'
+        WHERE id=? AND role='user' AND banned=0`).bind(u.id).run();
+      if (!changed.meta || changed.meta.changes !== 1) throw new HttpError(409, 'role_changed');
+      break;
+    }
+    case 'demote': {
+      if (!ownerOnly) throw new HttpError(403, 'owner_only');
+      const changed = await DB.prepare(`UPDATE users SET role='user'
+        WHERE id=? AND role='admin'`).bind(u.id).run();
+      if (!changed.meta || changed.meta.changes !== 1) throw new HttpError(409, 'role_changed');
+      break;
+    }
     default: throw new HttpError(400, 'bad');
   }
   await audit(c, me, 'user.' + b.action, u.id);
@@ -1984,7 +2006,20 @@ async function adminAddAdmin(c) {
   const id = oneLine(b.ident).toLowerCase();
   if (!id) throw new HttpError(400, 'bad');
   let u = id.includes('@') ? await byEmail(c, id) : await DB.prepare('SELECT * FROM users WHERE username=? OR lower(uni_id)=? LIMIT 1').bind(id, id).first();
-  if (u) { if (u.banned) throw new HttpError(400, 'banned'); await DB.prepare(`UPDATE users SET role=CASE WHEN role='owner' THEN role ELSE 'admin' END WHERE id=?`).bind(u.id).run(); await audit(c, me, 'admin.add', u.id); return c.send({ ok: true, user: u.name }); }
+  if (u) {
+    if (u.banned) throw new HttpError(400, 'banned');
+    const changed = await DB.prepare(`UPDATE users SET role='admin'
+      WHERE id=? AND role='user' AND banned=0`).bind(u.id).run();
+    if (!changed.meta || changed.meta.changes !== 1) {
+      const current = await DB.prepare('SELECT role,banned,name FROM users WHERE id=?').bind(u.id).first();
+      if (!current || current.banned || current.role !== 'admin' && current.role !== 'owner') {
+        throw new HttpError(409, 'role_changed');
+      }
+      if (current.role === 'owner') throw new HttpError(403, 'forbidden');
+    }
+    await audit(c, me, 'admin.add', u.id);
+    return c.send({ ok: true, user: u.name });
+  }
   if (!isEmail(id)) throw new HttpError(404, 'notfound');
   await DB.prepare('INSERT OR REPLACE INTO admin_invites (email,invited_by,created_at) VALUES (?,?,?)').bind(id, me.id, Date.now()).run();
   await audit(c, me, 'admin.invite', id);
