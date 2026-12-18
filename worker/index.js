@@ -912,9 +912,14 @@ async function authLogout(c) {
 }
 async function authLogoutAll(c) {
   const u = await authUser(c);
+  const revokedAt = Date.now();
   await c.env.DB.batch([
     c.env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id),
-    c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(Date.now(), u.id)
+    c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(revokedAt, u.id),
+    // Stop server-side delivery to every browser after a global sign-out.
+    // The browser may retain its native push subscription; it can be claimed
+    // again by the next authenticated sign-in through pushSubscribe().
+    c.env.DB.prepare('UPDATE push_subs SET user_id=NULL WHERE user_id=?').bind(u.id)
   ]);
   return c.send({ ok: true });
 }
