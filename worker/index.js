@@ -2697,9 +2697,11 @@ async function dmNotify(c,uid,kind,title,url,payload) {
   try {
     const pref=await c.env.DB.prepare("SELECT dm_enabled FROM notification_preferences WHERE user_id=?").bind(uid).first();
     if(pref&&pref.dm_enabled===0) return;
-    await c.env.DB.prepare("INSERT OR IGNORE INTO notifications (user_id,kind,title,body,url,payload_json,created_at) VALUES (?,?,?,'',?,?,?)")
+    const inserted=await c.env.DB.prepare("INSERT OR IGNORE INTO notifications (user_id,kind,title,body,url,payload_json,created_at) VALUES (?,?,?,'',?,?,?)")
       .bind(uid,kind,title,url,JSON.stringify(payload||{}),Date.now()).run();
-    await notifyUser(c,uid,title,'لديك إشعار جديد في الرسائل الخاصة',url,'dm');
+    // A duplicate in-app notification must not fan out another web push.
+    if(Number(inserted.meta&&inserted.meta.changes)===1)
+      await notifyUser(c,uid,title,'لديك إشعار جديد في الرسائل الخاصة',url,'dm');
   } catch(e) { console.error('dm notification',String(e&&e.message||e)); }
 }
 async function dmRequest(c) {
