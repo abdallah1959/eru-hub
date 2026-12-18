@@ -1980,7 +1980,7 @@ function userRow(u, extra) {
     created: u.created_at, lastLogin: u.last_login || null, avatar: null, ...extra };
 }
 async function adminUsers(c) {
-  await requireAdmin(c);
+  const me = await requireAdmin(c);
   const b = await bodyOf(c), DB = c.env.DB;
   const q = oneLine(b.q || '').slice(0, 60).toLowerCase();
   let rows;
@@ -1994,7 +1994,7 @@ async function adminUsers(c) {
     const ph = ids.map(() => '?').join(',');
     for (const r of (await DB.prepare(`SELECT uni_id, COUNT(*) AS n FROM users WHERE uni_id IN (${ph}) GROUP BY uni_id`).bind(...ids).all()).results) dup[r.uni_id] = r.n;
   }
-  return c.send({ items: rows.map(u => userRow(u, { avatar: avatarUrl(c, u), dupUni: (dup[u.uni_id] || 0) > 1 })) });
+  return c.send({ items: rows.map(u => userRow(u, { avatar: avatarUrl(c, u), dupUni: (dup[u.uni_id] || 0) > 1, ...(me.role === 'owner' ? {} : { email: maskEmail(u.email), uniId: u.uni_id ? '••••' + String(u.uni_id).slice(-2) : '' }) })) });
 }
 async function adminUserAct(c) {
   const me = await requireAdmin(c);
@@ -2083,7 +2083,7 @@ async function adminAdmins(c) {
   const inv = me.role === 'owner'
     ? (await c.env.DB.prepare('SELECT email, created_at FROM admin_invites ORDER BY created_at DESC').all()).results
     : [];
-  return c.send({ items: rows.map(u => userRow(u, { avatar: avatarUrl(c, u) })), invites: inv.map(i => ({ email: i.email, ts: i.created_at })) });
+  return c.send({ items: rows.map(u => userRow(u, { avatar: avatarUrl(c, u), ...(me.role === 'owner' ? {} : { email: maskEmail(u.email), uniId: u.uni_id ? '••••' + String(u.uni_id).slice(-2) : '' }) })), invites: inv.map(i => ({ email: i.email, ts: i.created_at })) });
 }
 /* owner adds an admin by e-mail / username / university id (or invites an e-mail that has not registered yet) */
 async function adminAddAdmin(c) {
@@ -2285,7 +2285,7 @@ async function adminAppeals(c) {
   await requireAdmin(c);
   const b=await bodyOf(c),limit=Math.max(1,Math.min(toInt(b.limit)||50,100)),before=toInt(b.before);
   const r=await c.env.DB.prepare("SELECT id,user_id,email,reason,status,admin_note,created_at,updated_at,reviewed_by,reviewed_at FROM ban_appeals WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT ?").bind(before,before,limit).all();
-  return c.send({ok:true,appeals:r.results||[]});
+  return c.send({ok:true,appeals:(r.results||[]).map(x=>({...x,email:me.role==='owner'?x.email:maskEmail(x.email)}))});
 }
 async function adminAppealReview(c) {
   const me=await requireAdmin(c),b=await bodyOf(c),id=toInt(b.appealId),status=String(b.status||''),note=clean(b.adminNote||'');
@@ -2569,7 +2569,7 @@ async function dmAdminReviewReport(c) {
   return c.send({ok:true,status});
 }
 async function dmAdminReport(c) {
-  const me=await requireAdmin(c);
+  const me=await sentinelRequireOwner(c);
   const b=await bodyOf(c),id=toInt(b.reportId);
   if(!id) throw new HttpError(400,'report');
   const r=await c.env.DB.prepare("SELECT id,conversation_id,reporter_user_id,message_id,reason,snapshot_json,status,created_at,reviewed_at,reviewed_by FROM dm_reports WHERE id=?").bind(id).first();
