@@ -564,3 +564,13 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - CI run `50371500181` passed Worker ES-module parsing, shared browser JS parsing, and all 27 security invariants.
 - Worker deployed to isolated staging: deployment `db5ecb88-e187-49e6-be6d-4c5c51807679`, version `f735700e-ef46-4d94-b9ab-dfefe0b7d345`, 100% traffic. Verified the staging D1 binding and all six expected bindings.
 - This remains source/CI/staging SQL verification. Authenticated browser tests across two real accounts and actual push-provider delivery are still outstanding. No production resources, static frontend publication, or PR merge were changed.
+
+
+## Security Sentinel failed-login telemetry — 2026-12-18
+
+- Added `login_failed` events for incorrect passwords and unknown identifiers on the password-login route.
+- The event stores only the bounded reason `invalid_credentials`; it does not store the submitted email, username, password, or account identifier. Existing 30-second duplicate suppression limits repeated identical event noise by IP hash and route.
+- Confirmed Sentinel event listing and review handlers both enforce Owner authority server-side. Review remains a one-way guarded update (`reviewed_at IS NULL`) so concurrent reviewers cannot overwrite the first review.
+- CI run `50371930575` passed Worker ES-module parsing, shared browser JS parsing, and the security regression invariant suite, including the new failed-login and Owner-only checks.
+- Staging Worker deployment: `1cd8a4eb71fe4114aa51697ac718cce1`, 100% traffic. No database migration was needed.
+- Authenticated HTTP validation of real failed-login event creation and Owner/Admin/Student access remains pending because staging has no disposable accounts configured. The Sentinel list and review UI remain Owner-only; regular Admin and Student requests are denied by the Worker.
