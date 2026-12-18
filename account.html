@@ -263,7 +263,7 @@
           const r = await E.api('/api/auth/forgot-id', { uniId: value, cf: S.cf });
           go('reset', { uniId: value, email: '', emailHint: r.emailHint || '' });
         } else {
-          const em = value.toLowerCase(); if (!/^\\S+@\\S+\\.\\S+$/.test(em)) { busy(b, false); return err(d('e_email')); }
+          const em = value.toLowerCase(); if (!/^\S+@\S+\.\S+$/.test(em)) { busy(b, false); return err(d('e_email')); }
           await E.api('/api/auth/forgot', { email: em, cf: S.cf });
           go('reset', { email: em, uniId: '', emailHint: '' });
         }
