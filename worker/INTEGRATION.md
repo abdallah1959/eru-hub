@@ -206,3 +206,11 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 
 - Single-device logout deletes only the presented session hash. Logout-all deletes all sessions for the authenticated user and revokes that user's active trusted-device credentials; it does not affect other accounts.
 - Per-device revocation is scoped by both device ID and authenticated user ID, then removes sessions linked to that device. Staging tests must still verify session-device link cleanup/cascade behavior and that unrelated devices/accounts remain active.
+
+
+## OAuth verified-email linking guard — 2026-12-18
+
+- Google profile acceptance now requires `email_verified === true`; missing, false, or malformed verification metadata is rejected. GitHub continues to select only an explicitly verified email (preferring the verified primary email).
+- The normalized provider email is tagged internally as verified, and `oauthUser` refuses account lookup/linking unless that explicit verification flag is present.
+- Existing provider-ID mappings no longer fall through to email lookup if their user row is missing. When linking a new provider ID to an existing account by verified email, the code re-reads the identity after `INSERT OR IGNORE` and continues only if the mapping belongs to the selected account; a uniqueness race/conflict fails closed.
+- Required tests: Google verified=true / false / missing; GitHub primary verified and unverified-only cases; existing verified-email account linking; provider ID already linked to another account; concurrent identity-link attempts; stale identity mapping. These changes are source-level only and have not been deployed.
