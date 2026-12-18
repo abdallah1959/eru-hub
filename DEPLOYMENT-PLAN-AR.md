@@ -14,6 +14,8 @@
 - Cloudflare Pages project: `eru-hub-staging-qa`.
 - رابط الواجهة: `https://eru-hub-staging-qa.pages.dev`.
 - المشروع مضبوط على الفرع `feature/staging-frontend` كـproduction branch داخل مشروع Staging فقط. هذا لا يجعله Production الحقيقي.
+- مقارنة مصدر `worker/index.js` بين `feature/staging-frontend` و`feature/platform-hardening` أظهرت اختلافات فعلية، وليست مجرد اختلافات توثيق: فرع Staging يتضمن `publicTeam`، بينما Hardening يتضمن نسخًا أحدث من بعض وظائف الإدارة والحالة. لذلك لا يجوز افتراض أن واجهة Staging وWorker Hardening زوج إصدار متطابق.
+- قبل الدمج يجب حسم مصدر الحقيقة للواجهة والـWorker، ونقل أي تغييرات لازمة من فرع Staging (مع استبعاد صفحة الفريق إذا بقيت خارج النطاق) أو إعادة تطبيقها بصورة مراجعة على فرع الإصدار. ثم تشغيل CI على رأس الإصدار النهائي نفسه.
 - ملف `voice-config.js` في هذا الفرع يوجّه إلى Worker Staging، وليس Worker الإنتاج.
 - Worker Staging مربوط بقاعدة `eru-voice-staging-qa` فقط. فحص القراءة أكد وجود 44 جدولًا إجمالًا، وكل جداول الـ21 الجديدة موجودة، ونتيجة `PRAGMA foreign_key_check` فارغة.
 - يوجد حساب Owner تجريبي وحساب Admin تجريبي منفصلان. لا توجد بلاغات DM محفوظة حاليًا، ولذلك اختبار صلاحيات البلاغات الآلي لم يُشغّل بعد.
