@@ -856,14 +856,19 @@ async function adminUniIdDisputeReview(c) {
   if(!id||!['reviewing','resolved','dismissed'].includes(status)||note.length>500) throw new HttpError(400,'dispute_review');
   const actorRole=me.role==='owner'?"role='owner'":"role='admin'";
   const from=status==='reviewing'?"status='pending'":"status IN ('pending','reviewing')";
-  const result=await c.env.DB.prepare("UPDATE uni_id_disputes SET status=?,admin_note=?,updated_at=?,reviewed_by=?,reviewed_at=? WHERE id=? AND "+from+" AND EXISTS (SELECT 1 FROM users WHERE id=? AND "+actorRole+" AND banned=0)")
-    .bind(status,note,Date.now(),me.id,Date.now(),id,me.id).run();
-  if(!result.meta||result.meta.changes!==1) {
+  const t=Date.now();
+  const results=await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE uni_id_disputes SET status=?,admin_note=?,updated_at=?,reviewed_by=?,reviewed_at=? WHERE id=? AND "+from+" AND EXISTS (SELECT 1 FROM users WHERE id=? AND "+actorRole+" AND banned=0)")
+      .bind(status,note,t,me.id,t,id,me.id),
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM uni_id_disputes WHERE id=? AND status=? AND reviewed_by=? AND reviewed_at=? AND updated_at=?)")
+      .bind(me.id,'uni_id.dispute.review',String(id),JSON.stringify({status}).slice(0,500),t,id,status,me.id,t,t)
+  ]);
+  if(!results[0]||!results[0].meta||results[0].meta.changes!==1) {
     const row=await c.env.DB.prepare("SELECT status FROM uni_id_disputes WHERE id=?").bind(id).first();
     if(!row) throw new HttpError(404,'dispute_not_found');
     throw new HttpError(409,'dispute_already_updated');
   }
-  await audit(c,me,'uni_id.dispute.review',String(id),{status});
+  if(!results[1]||!results[1].meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
   return c.send({ok:true,status});
 }
 
@@ -2586,7 +2591,12 @@ async function adminAppealReview(c) {
   if(!row) throw new HttpError(404,'appeal_not_found');
   if(row.status!=='pending') throw new HttpError(409,'appeal_reviewed');
   const t=Date.now();
-  const statements=[c.env.DB.prepare("UPDATE ban_appeals SET status=?,admin_note=?,updated_at=?,reviewed_by=?,reviewed_at=? WHERE id=? AND status='pending'").bind(status,note,t,me.id,t,id)];
+  const statements=[
+    c.env.DB.prepare("UPDATE ban_appeals SET status=?,admin_note=?,updated_at=?,reviewed_by=?,reviewed_at=? WHERE id=? AND status='pending'").bind(status,note,t,me.id,t,id),
+    // The audit insert is in the same D1 batch and only follows the winning transition.
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM ban_appeals WHERE id=? AND status=? AND reviewed_by=? AND reviewed_at=? AND updated_at=?)")
+      .bind(me.id,'ban.appeal.'+status,String(id),JSON.stringify({userId:row.user_id}).slice(0,500),t,id,status,me.id,t,t)
+  ];
   if(status==='approved'&&row.user_id) {
     const appealedUser=await c.env.DB.prepare('SELECT email,uni_id FROM users WHERE id=?').bind(row.user_id).first();
     if(appealedUser) {
@@ -2598,7 +2608,7 @@ async function adminAppealReview(c) {
   }
   const results=await c.env.DB.batch(statements);
   if(!results[0]||!results[0].meta||results[0].meta.changes!==1) throw new HttpError(409,'appeal_reviewed');
-  await audit(c,me,'ban.appeal.'+status,String(id),{userId:row.user_id});
+  if(!results[1]||!results[1].meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
   return c.send({ok:true,status});
 }
 async function notificationsList(c) {
