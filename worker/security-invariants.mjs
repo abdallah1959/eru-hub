@@ -226,7 +226,9 @@ check('Trusted-device revocation also removes only its linked push subscription'
   assert.ok(subscribe.includes('JOIN session_device_links l ON l.session_hash=s.token_hash'));
   assert.ok(subscribe.includes('INSERT INTO push_device_links'));
   assert.ok(subscribe.includes("throw new HttpError(409, 'push_device_owner')"));
-  assert.match(schema, /CREATE TABLE IF NOT EXISTS push_device_links[\\s\\S]*?REFERENCES push_subs\\(endpoint\\) ON DELETE CASCADE[\\s\\S]*?REFERENCES trusted_devices\\(id\\) ON DELETE CASCADE/);
+  assert.ok(schema.includes('CREATE TABLE IF NOT EXISTS push_device_links'));
+  assert.ok(schema.includes('endpoint TEXT PRIMARY KEY REFERENCES push_subs(endpoint) ON DELETE CASCADE'));
+  assert.ok(schema.includes('device_id INTEGER NOT NULL REFERENCES trusted_devices(id) ON DELETE CASCADE'));
 });
 
 check('All inline scripts in edited HTML pages parse', () => {
