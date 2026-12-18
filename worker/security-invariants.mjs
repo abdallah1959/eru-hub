@@ -213,6 +213,7 @@ check('Single-device logout and expired sessions clean only that device push own
   const logout = section(worker, 'async function authLogout(', 'async function authLogoutAll(');
   assert.ok(logout.includes('SELECT user_id FROM sessions WHERE token_hash=?'));
   assert.ok(logout.includes('SELECT device_id FROM session_device_links WHERE session_hash=?'));
+  assert.ok(logout.includes('active.token_hash<>? AND active.expires_at>?'));
   assert.ok(logout.includes('DELETE FROM push_subs WHERE endpoint=? AND user_id=?'));
   assert.ok(logout.indexOf('DELETE FROM push_subs') < logout.indexOf('DELETE FROM sessions'));
   const auth = section(worker, 'async function authUser(', 'async function requireAdmin(');
