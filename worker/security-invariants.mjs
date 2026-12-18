@@ -597,9 +597,12 @@ check('Trusted-device inventory exposes no raw device token, IP address or user-
 
 
 check('Account bans are enforced across registration, password login and OAuth identity', () => {
-  const identity = section(worker, 'async function identityHash(c,type,value)', '/* ---------- endpoints ---------- */');
+  const identity = section(worker, 'async function identityBanned(c,type,value)', 'async function identityBanSetStatements(c,u,actor,guard=null)');
   assert.ok(identity.includes("identifier_type=? AND identifier_hash=? AND active=1"));
-  assert.ok(identity.includes("reason='account_ban'"));
+  const banSet = section(worker, 'async function identityBanSetStatements(c,u,actor,guard=null)', 'async function identityBanClearStatements(c,u,guard=null)');
+  assert.ok(banSet.includes("'account_ban'"));
+  const banClear = section(worker, 'async function identityBanClearStatements(c,u,guard=null)', '/* ---------- endpoints ---------- */');
+  assert.ok(banClear.includes("reason='account_ban'"));
   const register = section(worker, 'async function authRegister(c)', 'async function authVerify(c)');
   assert.ok(register.includes("identityBanned(c, 'email', email)"));
   assert.ok(register.includes("identityBanned(c, 'university_id', uni)"));
