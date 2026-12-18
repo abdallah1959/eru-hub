@@ -1017,19 +1017,23 @@ function anonIdentity() {
 
 /* one SELECT used everywhere: the message + its author + the quoted message */
 const MSG_SQL = `SELECT m.*, u.name AS un, u.username AS uu, u.role AS ur, u.avatar_ver AS uv, u.avatar_ext AS ue,
-    q.id AS qid, COALESCE(CASE WHEN q.anon=0 THEN qu.name END, q.nick) AS qn, substr(q.body,1,90) AS qb
+    COALESCE(up.profile_visibility,'public') AS profile_visibility,
+    q.id AS qid, COALESCE(CASE WHEN q.anon=0 AND COALESCE(qp.profile_visibility,'public')<>'private' THEN qu.name END, q.nick, CASE WHEN qp.profile_visibility='private' THEN 'طالب' END) AS qn, substr(q.body,1,90) AS qb
   FROM messages m
   LEFT JOIN users u ON u.id=m.user_id
+  LEFT JOIN user_privacy_settings up ON up.user_id=u.id
   LEFT JOIN messages q ON q.id=m.quote_id AND q.status='approved'
-  LEFT JOIN users qu ON qu.id=q.user_id`;
+  LEFT JOIN users qu ON qu.id=q.user_id
+  LEFT JOIN user_privacy_settings qp ON qp.user_id=qu.id`;
 
 function pub(c, m, me, mineR) {
-  const named = m.user_id && !m.anon && m.un != null;
+  const privateProfile = m.profile_visibility === 'private' && !(me && (me.id === m.user_id || isAdminRole(me.role)));
+  const named = m.user_id && !m.anon && m.un != null && !privateProfile;
   const admin = named ? isAdminRole(m.ur) : !!m.is_admin;
   return {
     id: m.id, parent: m.parent_id, tag: m.tag, body: m.body,
     author: named ? { id: m.user_id, name: m.un, username: m.uu, role: m.ur, avatar: avatarUrl(c, { id: m.user_id, avatar_ver: m.uv, avatar_ext: m.ue }) } : null,
-    nick: named ? m.un : (m.is_admin && !m.user_id ? 'الإدارة' : m.nick), avatar: m.avatar, hue: m.hue,
+    nick: named ? m.un : (m.is_admin && !m.user_id ? 'الإدارة' : (privateProfile ? 'طالب' : m.nick)), avatar: m.avatar, hue: m.hue,
     admin, owner: named && m.ur === 'owner', anon: !named,
     progress: m.progress || null, pinned: !!m.pinned, replies: m.reply_count,
     reactions: safeJson(m.react_json), my: (mineR && mineR[m.id]) || null,
