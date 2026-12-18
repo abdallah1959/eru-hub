@@ -1453,9 +1453,19 @@ async function meAvatarRemove(c) {
 }
 async function avatarGet(c) {
   const id = toInt(c.url.searchParams.get('u'));
-  const row = id && await c.env.DB.prepare('SELECT mime,data FROM avatars WHERE user_id=?').bind(id).first();
-  if (!row) return new Response('', { status: 404, headers: { ...c.cors, 'Cache-Control': 'public, max-age=300' } });
-  return new Response(unb64(row.data), { headers: { ...c.cors, 'Content-Type': row.mime, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'cross-origin' } });
+  if (!id) return new Response('', { status: 404, headers: { ...c.cors, 'Cache-Control': 'private, no-store' } });
+  const owner = await c.env.DB.prepare('SELECT id,banned FROM users WHERE id=?').bind(id).first();
+  if (!owner || owner.banned) return new Response('', { status: 404, headers: { ...c.cors, 'Cache-Control': 'private, no-store' } });
+  const privacy = await c.env.DB.prepare('SELECT profile_visibility FROM user_privacy_settings WHERE user_id=?').bind(id).first();
+  if (privacy && privacy.profile_visibility === 'private') {
+    const viewer = await authUser(c, false);
+    if (!viewer || (viewer.id !== id && !isAdminRole(viewer.role)))
+      return new Response('', { status: 404, headers: { ...c.cors, 'Cache-Control': 'private, no-store' } });
+  }
+  const row = await c.env.DB.prepare('SELECT mime,data FROM avatars WHERE user_id=?').bind(id).first();
+  if (!row) return new Response('', { status: 404, headers: { ...c.cors, 'Cache-Control': 'private, no-store' } });
+  // Do not let a shared cache retain an avatar after its owner switches the profile to private.
+  return new Response(unb64(row.data), { headers: { ...c.cors, 'Content-Type': row.mime, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'cross-origin' } });
 }
 async function meDelete(c) {
   const u = await authUser(c);
@@ -1511,7 +1521,7 @@ const MSG_SQL = `SELECT m.*, u.name AS un, u.username AS uu, u.role AS ur, u.ava
   FROM messages m
   LEFT JOIN users u ON u.id=m.user_id
   LEFT JOIN user_privacy_settings up ON up.user_id=u.id
-  LEFT JOIN messages q ON q.id=m.quote_id AND q.status='approved'
+  LEFT JOIN messages q ON q.id=m.quote_id AND q.status='approved' AND q.visibility='public'
   LEFT JOIN users qu ON qu.id=q.user_id
   LEFT JOIN user_privacy_settings qp ON qp.user_id=qu.id`;
 
@@ -1578,7 +1588,7 @@ async function repliesList(c) {
   const parent = toInt(b.parent) || toInt(c.url.searchParams.get('parent'));
   const par = parent && await c.env.DB.prepare('SELECT id,status,visibility,parent_id FROM messages WHERE id=?').bind(parent).first();
   if (!par || par.parent_id !== null || par.status !== 'approved' || par.visibility !== 'public') throw new HttpError(404, 'notfound');
-  const rows = (await c.env.DB.prepare(`${MSG_SQL} WHERE m.parent_id=? AND m.status='approved' ORDER BY m.id ASC LIMIT 100`).bind(parent).all()).results;
+  const rows = (await c.env.DB.prepare(`${MSG_SQL} WHERE m.parent_id=? AND m.status='approved' AND m.visibility='public' ORDER BY m.id ASC LIMIT 100`).bind(parent).all()).results;
   const mineR = await myReactions(c, me, rows.map(r => r.id));
   return c.send({ items: rows.map(r => pub(c, r, me, mineR)) });
 }
@@ -1642,7 +1652,7 @@ async function createMessage(c, kind) {
     if (!par || par.parent_id !== null || par.status !== 'approved' || par.visibility !== 'public') throw new HttpError(404, 'notfound');
     const qid = toInt(b.quote);
     if (qid) {
-      const qm = await c.env.DB.prepare(`SELECT id,nick,body FROM messages WHERE id=? AND parent_id=? AND status='approved'`).bind(qid, parentId).first();
+      const qm = await c.env.DB.prepare(`SELECT id,nick,body FROM messages WHERE id=? AND parent_id=? AND status='approved' AND visibility='public'`).bind(qid, parentId).first();
       if (qm) { quoteId = qm.id; quote = { id: qm.id, nick: qm.nick, body: qm.body.slice(0, 90) }; }
     }
   }
@@ -1727,26 +1737,42 @@ async function deleteOwn(c) {
 }
 
 /* ---------- moderation helpers ---------- */
-async function setStatus(c, m, ns) {
+function adminAuditInsertStatement(DB, actor, action, target, meta) {
+  return DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+    .bind(actor.id,action,target==null?null:String(target),meta?JSON.stringify(meta).slice(0,500):null,Date.now(),actor.id);
+}
+async function setStatus(c, m, ns, auditInfo=null) {
   const wasLive = m.status === 'approved' && m.visibility === 'public';
   const nowLive = ns === 'approved' && m.visibility === 'public';
-  const st = [c.env.DB.prepare('UPDATE messages SET status=?, pub_at=? WHERE id=?').bind(ns, nowLive && !wasLive ? Date.now() : m.pub_at, m.id)];
+  const DB=c.env.DB;
+  const st = [auditInfo
+    ? DB.prepare("UPDATE messages SET status=?, pub_at=? WHERE id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(ns, nowLive && !wasLive ? Date.now() : m.pub_at, m.id,auditInfo.actor.id)
+    : DB.prepare('UPDATE messages SET status=?, pub_at=? WHERE id=?').bind(ns, nowLive && !wasLive ? Date.now() : m.pub_at, m.id)];
+  if(auditInfo) st.push(adminAuditInsertStatement(DB,auditInfo.actor,auditInfo.action,m.id,auditInfo.meta));
   if (m.parent_id && wasLive !== nowLive) {
     const d = nowLive ? 1 : -1;
-    st.push(c.env.DB.prepare('UPDATE messages SET reply_count=MAX(0,reply_count+?), score=MAX(0,score+?) WHERE id=?').bind(d, 2 * d, m.parent_id));
+    st.push(DB.prepare('UPDATE messages SET reply_count=MAX(0,reply_count+?), score=MAX(0,score+?) WHERE id=? AND changes()=1 AND EXISTS (SELECT 1 FROM messages WHERE id=? AND status=?)').bind(d, 2 * d, m.parent_id,m.id,ns));
   }
-  await c.env.DB.batch(st);
+  const results=await DB.batch(st);
+  if(auditInfo&&(!results[1]?.meta||results[1].meta.changes!==1)) throw new HttpError(500,'audit_failed');
 }
-async function deleteMessage(c, m) {
+async function deleteMessage(c, m, auditInfo=null) {
   const wasLive = m.status === 'approved' && m.visibility === 'public';
   const DB = c.env.DB;
+  const actorSql=auditInfo?" AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)":"";
+  const actorValues=auditInfo?[auditInfo.actor.id]:[];
   const st = [
-    DB.prepare('DELETE FROM reactions WHERE message_id IN (SELECT id FROM messages WHERE id=? OR parent_id=?)').bind(m.id, m.id),
-    DB.prepare('DELETE FROM reports WHERE message_id IN (SELECT id FROM messages WHERE id=? OR parent_id=?)').bind(m.id, m.id),
-    DB.prepare('DELETE FROM messages WHERE id=? OR parent_id=?').bind(m.id, m.id)
+    DB.prepare('DELETE FROM reactions WHERE message_id IN (SELECT id FROM messages WHERE id=? OR parent_id=?)'+actorSql).bind(m.id,m.id,...actorValues),
+    DB.prepare('DELETE FROM reports WHERE message_id IN (SELECT id FROM messages WHERE id=? OR parent_id=?)'+actorSql).bind(m.id,m.id,...actorValues),
+    DB.prepare('DELETE FROM messages WHERE (id=? OR parent_id=?)'+actorSql).bind(m.id,m.id,...actorValues)
   ];
-  if (m.parent_id && wasLive) st.push(DB.prepare('UPDATE messages SET reply_count=MAX(0,reply_count-1), score=MAX(0,score-2) WHERE id=?').bind(m.parent_id));
-  await DB.batch(st);
+  if(auditInfo) st.push(DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()>0 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+    .bind(auditInfo.actor.id,auditInfo.action,String(m.id),auditInfo.meta?JSON.stringify(auditInfo.meta).slice(0,500):null,Date.now(),auditInfo.actor.id));
+  if (m.parent_id && wasLive) st.push(auditInfo
+    ? DB.prepare('UPDATE messages SET reply_count=MAX(0,reply_count-1), score=MAX(0,score-2) WHERE id=? AND changes()=1').bind(m.parent_id)
+    : DB.prepare('UPDATE messages SET reply_count=MAX(0,reply_count-1), score=MAX(0,score-2) WHERE id=?').bind(m.parent_id));
+  const results=await DB.batch(st);
+  if(auditInfo&&(!results[3]?.meta||results[3].meta.changes!==1)) throw new HttpError(500,'audit_failed');
 }
 
 /* ===================== notifications: Web Push + news feed ===================== */
@@ -1850,7 +1876,10 @@ async function processChunk(env, jobId, ids) {
   const job = await DB.prepare('SELECT * FROM push_jobs WHERE id=?').bind(jobId).first();
   if (!job || !ids.length) return { sent: 0, failed: 0 };
   const ph = ids.map(() => '?').join(',');
-  const subs = (await DB.prepare(`SELECT * FROM push_subs WHERE id IN (${ph})`).bind(...ids).all()).results;
+  // Revalidate the audience at delivery time, not only when the job was queued.
+  // User-targeted jobs must not reach subscriptions detached by logout or password reset.
+  const { sql, params } = audienceSql(job);
+  const subs = (await DB.prepare(`SELECT * FROM push_subs WHERE id IN (${ph}) AND ${sql}`).bind(...ids, ...params).all()).results;
   const body = enc.encode(JSON.stringify({ title: job.title, body: job.body, url: job.url || siteUrl(env), tag: `${job.topic}-${job.id}`, ts: Date.now() })).slice(0, 3000);
   const eph = await newEphemeral();              // one ephemeral key per chunk keeps CPU low
   let sent = 0, failed = 0; const dead = [], bumped = [];
@@ -2181,35 +2210,72 @@ async function adminAct(c) {
   const b = await bodyOf(c), DB = c.env.DB;
   const m = await DB.prepare('SELECT * FROM messages WHERE id=?').bind(toInt(b.id)).first();
   if (!m) throw new HttpError(404, 'notfound');
+  const auditInfo = action => ({ actor: me, action: 'msg.' + action, meta: null });
   switch (b.action) {
     case 'approve':
-      if (m.visibility === 'private') await DB.prepare(`UPDATE messages SET status='approved' WHERE id=?`).bind(m.id).run();
-      else {
-        await setStatus(c, m, 'approved');
+      if (m.visibility === 'private') {
+        const results=await DB.batch([
+          DB.prepare("UPDATE messages SET status='approved' WHERE id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(m.id,me.id),
+          adminAuditInsertStatement(DB,me,'msg.approve',m.id,null)
+        ]);
+        if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'message_changed');
+        if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+      } else {
+        await setStatus(c, m, 'approved', auditInfo('approve'));
         if (!m.parent_id && m.user_id) await notifyUser(c, m.user_id, '✅ رسالتك اتنشرت', m.body.slice(0, 80), siteUrl(c.env) + '#vw', 'replies');
       }
       break;
-    case 'hide': await setStatus(c, m, 'hidden'); break;
-    case 'dismiss':
-      await DB.batch([DB.prepare('DELETE FROM reports WHERE message_id=?').bind(m.id), DB.prepare('UPDATE messages SET report_count=0 WHERE id=?').bind(m.id)]);
-      if (m.status === 'hidden') await setStatus(c, m, 'approved');
+    case 'hide':
+      await setStatus(c, m, 'hidden', auditInfo('hide'));
       break;
-    case 'publish':
+    case 'dismiss': {
+      const restored=m.status==='hidden'&&m.visibility==='public',t=Date.now();
+      const statements=[
+        DB.prepare("DELETE FROM reports WHERE message_id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(m.id,me.id),
+        DB.prepare("UPDATE messages SET report_count=0,status=CASE WHEN status='hidden' THEN 'approved' ELSE status END,pub_at=CASE WHEN status='hidden' AND visibility='public' THEN ? ELSE pub_at END WHERE id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(t,m.id,me.id),
+        adminAuditInsertStatement(DB,me,'msg.dismiss',m.id,null)
+      ];
+      if(restored&&m.parent_id) statements.push(DB.prepare("UPDATE messages SET reply_count=reply_count+1,score=score+2 WHERE id=? AND changes()=1 AND EXISTS (SELECT 1 FROM messages WHERE id=? AND status='approved' AND visibility='public')").bind(m.parent_id,m.id));
+      const results=await DB.batch(statements);
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(409,'message_changed');
+      if(!results[2]?.meta||results[2].meta.changes!==1) throw new HttpError(500,'audit_failed');
+      break;
+    }
+    case 'publish': {
       if (m.parent_id) throw new HttpError(400, 'bad');
-      await DB.prepare(`UPDATE messages SET visibility='public', status='approved', pub_at=? WHERE id=?`).bind(Date.now(), m.id).run();
+      const results=await DB.batch([
+        DB.prepare("UPDATE messages SET visibility='public',status='approved',pub_at=? WHERE id=? AND parent_id IS NULL AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(Date.now(),m.id,me.id),
+        adminAuditInsertStatement(DB,me,'msg.publish',m.id,null)
+      ]);
+      if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'message_changed');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
       break;
-    case 'pin': case 'unpin':
+    }
+    case 'pin': case 'unpin': {
       if (m.parent_id) throw new HttpError(400, 'bad');
-      await DB.prepare('UPDATE messages SET pinned=? WHERE id=?').bind(b.action === 'pin' ? 1 : 0, m.id).run();
+      const results=await DB.batch([
+        DB.prepare("UPDATE messages SET pinned=? WHERE id=? AND parent_id IS NULL AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(b.action === 'pin' ? 1 : 0,m.id,me.id),
+        adminAuditInsertStatement(DB,me,'msg.'+b.action,m.id,null)
+      ]);
+      if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'message_changed');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
       break;
+    }
     case 'progress': {
       const v = b.value == null || b.value === '' ? null : String(b.value);
       if (v !== null && !PROGRESS.includes(v)) throw new HttpError(400, 'bad');
-      await DB.prepare('UPDATE messages SET progress=? WHERE id=?').bind(v, m.id).run();
+      const results=await DB.batch([
+        DB.prepare("UPDATE messages SET progress=? WHERE id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(v,m.id,me.id),
+        adminAuditInsertStatement(DB,me,'msg.progress',m.id,{progress:v})
+      ]);
+      if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'message_changed');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
       if (v && m.user_id) await notifyUser(c, m.user_id, v === 'done' ? '🎉 اقتراحك اتنفّذ!' : v === 'studying' ? '👀 اقتراحك بيتدرس' : '📝 تحديث على رسالتك', m.body.slice(0, 80), siteUrl(c.env) + '#vw', 'replies');
       break;
     }
-    case 'delete': await deleteMessage(c, m); break;
+    case 'delete':
+      await deleteMessage(c, m, auditInfo('delete'));
+      break;
     case 'ban': {
       if (!m.user_id) throw new HttpError(400, 'bad');
       const target = await DB.prepare('SELECT * FROM users WHERE id=?').bind(m.user_id).first();
@@ -2223,20 +2289,25 @@ async function adminAct(c) {
       const revokedAt=Date.now();
       const results=await DB.batch([
         DB.prepare('UPDATE users SET banned=1 WHERE id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
+        DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.ban',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)")
+          .bind(me.id,String(target.id),Date.now(),target.id),
+        DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'msg.ban',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM messages WHERE id=?) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+          .bind(me.id,String(m.id),Date.now(),m.id,me.id),
         DB.prepare('DELETE FROM sessions WHERE user_id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
-         DB.prepare('UPDATE push_subs SET user_id=NULL WHERE user_id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
+        DB.prepare('UPDATE push_subs SET user_id=NULL WHERE user_id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
         DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND '+banGuard.sql).bind(revokedAt,target.id,...banGuard.values),
         DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND '+banGuard.sql).bind(revokedAt,target.id,...banGuard.values),
         DB.prepare('DELETE FROM login_codes WHERE user_id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
         ...identityStatements
       ]);
       if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'user_changed');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+      if(!results[2]?.meta||results[2].meta.changes!==1) throw new HttpError(500,'audit_failed');
       if (m.status !== 'hidden') await setStatus(c, m, 'hidden');
       break;
     }
     default: throw new HttpError(400, 'bad');
   }
-  await audit(c, me, 'msg.' + b.action, m.id);
   return c.send({ ok: true });
 }
 async function adminReply(c) {
@@ -2249,29 +2320,40 @@ async function adminReply(c) {
   let quoteId = null; const qid = toInt(b.quote);
   if (qid) { const qm = await DB.prepare('SELECT id FROM messages WHERE id=? AND parent_id=?').bind(qid, par.id).first(); if (qm) quoteId = qm.id; }
   const live = par.status === 'approved' && par.visibility === 'public', t = Date.now();
-  const ins = await DB.prepare(
-    `INSERT INTO messages (parent_id,quote_id,tag,body,nick,avatar,hue,device_hash,ip_hash,is_admin,visibility,status,created_at,pub_at,user_id,anon)
-     VALUES (?,?,?,?,?,?,?,?,?,1,?,'approved',?,?,?,0)`
-  ).bind(par.id, quoteId, par.tag, body, me.name, '🛡️', 45, 'u' + me.id, 'admin', par.visibility, t, t, me.id).run();
-  if (live) await DB.prepare('UPDATE messages SET reply_count=reply_count+1, score=score+2 WHERE id=?').bind(par.id).run();
+  const statements=[
+    DB.prepare(`INSERT INTO messages (parent_id,quote_id,tag,body,nick,avatar,hue,device_hash,ip_hash,is_admin,visibility,status,created_at,pub_at,user_id,anon)
+     SELECT ?,?,?,?,?,?,?,?,?,1,?,'approved',?,?,?,0
+     WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)`)
+      .bind(par.id,quoteId,par.tag,body,me.name,'🛡️',45,'u'+me.id,'admin',par.visibility,t,t,me.id,me.id),
+    DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'msg.reply',CAST(last_insert_rowid() AS TEXT),NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(me.id,Date.now(),me.id)
+  ];
+  if(live) statements.push(DB.prepare("UPDATE messages SET reply_count=reply_count+1,score=score+2 WHERE id=? AND changes()=1 AND status='approved' AND visibility='public'").bind(par.id));
+  const results=await DB.batch(statements);
+  if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(403,'forbidden');
+  if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+  const replyId=results[0].meta.last_row_id;
   if (par.user_id) await notifyUser(c, par.user_id, `🛡️ رد من ${me.name}`, body.slice(0, 90), siteUrl(c.env) + '#vw', 'replies');
-  await audit(c, me, 'msg.reply', par.id);
-  return c.send({ ok: true, id: ins.meta.last_row_id });
+  return c.send({ ok: true, id: replyId });
 }
 async function adminPost(c) {
   const me = await requireAdmin(c);
-  const b = await bodyOf(c);
+  const b = await bodyOf(c), DB=c.env.DB;
   const body = clean(b.body);
   if (body.length < 2 || body.length > LIM.body) throw new HttpError(400, 'short');
   const tag = TAGS.includes(b.tag) ? b.tag : 'opinion', t = Date.now();
-  const ins = await c.env.DB.prepare(
-    `INSERT INTO messages (tag,body,nick,avatar,hue,device_hash,ip_hash,is_admin,visibility,status,pinned,created_at,pub_at,user_id,anon)
-     VALUES (?,?,?,?,?,?,?,1,'public','approved',?,?,?,?,0)`
-  ).bind(tag, body, me.name, '🛡️', 45, 'u' + me.id, 'admin', b.pin ? 1 : 0, t, t, me.id).run();
-  await audit(c, me, 'msg.post', ins.meta.last_row_id);
-  return c.send({ ok: true, id: ins.meta.last_row_id });
+  const results=await DB.batch([
+    DB.prepare(`INSERT INTO messages (tag,body,nick,avatar,hue,device_hash,ip_hash,is_admin,visibility,status,pinned,created_at,pub_at,user_id,anon)
+     SELECT ?,?,?,?,?,?,?,1,'public','approved',?,?,?,?,0
+     WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)`)
+      .bind(tag,body,me.name,'🛡️',45,'u'+me.id,'admin',b.pin?1:0,t,t,me.id,me.id),
+    DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'msg.post',CAST(last_insert_rowid() AS TEXT),NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(me.id,Date.now(),me.id)
+  ]);
+  if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(403,'forbidden');
+  if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+  return c.send({ ok: true, id: results[0].meta.last_row_id });
 }
-
 /* ---------- people ---------- */
 function userRow(u, extra) {
   return { id: u.id, name: u.name, username: u.username, email: u.email, uniId: u.uni_id || '', role: u.role, banned: !!u.banned, verified: !!u.email_verified,
@@ -2316,6 +2398,8 @@ async function adminUserAct(c) {
       const revokedAt=Date.now();
       const results=await DB.batch([
         DB.prepare('UPDATE users SET banned=1 WHERE id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
+        DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.ban',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)")
+          .bind(me.id,String(u.id),Date.now(),u.id),
         DB.prepare('DELETE FROM sessions WHERE user_id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
          DB.prepare('UPDATE push_subs SET user_id=NULL WHERE user_id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
         DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND '+mutationGuard.sql).bind(revokedAt,u.id,...mutationGuard.values),
@@ -2324,6 +2408,7 @@ async function adminUserAct(c) {
         ...identityStatements
       ]);
       if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'user_changed');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
       break;
     }
     case 'unban': {
@@ -2332,28 +2417,40 @@ async function adminUserAct(c) {
       const identityStatements=await identityBanClearStatements(c,u,mutationGuard);
       const results=await DB.batch([
         DB.prepare('UPDATE users SET banned=0 WHERE id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
+        DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.unban',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)")
+          .bind(me.id,String(u.id),Date.now(),u.id),
         ...identityStatements
       ]);
       if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'user_changed');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
       break;
     }
     case 'promote': {
       if (!ownerOnly) throw new HttpError(403, 'owner_only');
-      const changed = await DB.prepare(`UPDATE users SET role='admin'
-        WHERE id=? AND role='user' AND banned=0 AND ${mutationGuard.sql}`).bind(u.id,...mutationGuard.values).run();
-      if (!changed.meta || changed.meta.changes !== 1) throw new HttpError(409, 'role_changed');
+      const results = await DB.batch([
+        DB.prepare(`UPDATE users SET role='admin'
+          WHERE id=? AND role='user' AND banned=0 AND ${mutationGuard.sql}`).bind(u.id,...mutationGuard.values),
+        DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.promote',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='admin')")
+          .bind(me.id,String(u.id),Date.now(),u.id)
+      ]);
+      if (!results[0]?.meta || results[0].meta.changes !== 1) throw new HttpError(409, 'role_changed');
+      if (!results[1]?.meta || results[1].meta.changes !== 1) throw new HttpError(500, 'audit_failed');
       break;
     }
     case 'demote': {
       if (!ownerOnly) throw new HttpError(403, 'owner_only');
-      const changed = await DB.prepare(`UPDATE users SET role='user'
-        WHERE id=? AND role='admin' AND ${mutationGuard.sql}`).bind(u.id,...mutationGuard.values).run();
-      if (!changed.meta || changed.meta.changes !== 1) throw new HttpError(409, 'role_changed');
+      const results = await DB.batch([
+        DB.prepare(`UPDATE users SET role='user'
+          WHERE id=? AND role='admin' AND ${mutationGuard.sql}`).bind(u.id,...mutationGuard.values),
+        DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.demote',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='user')")
+          .bind(me.id,String(u.id),Date.now(),u.id)
+      ]);
+      if (!results[0]?.meta || results[0].meta.changes !== 1) throw new HttpError(409, 'role_changed');
+      if (!results[1]?.meta || results[1].meta.changes !== 1) throw new HttpError(500, 'audit_failed');
       break;
     }
     default: throw new HttpError(400, 'bad');
   }
-  await audit(c, me, 'user.' + b.action, u.id);
   return c.send({ ok: true });
 }
 async function adminDeleteUser(c) {
@@ -2382,20 +2479,14 @@ async function adminDeleteUser(c) {
     DB.prepare("DELETE FROM push_subs WHERE user_id=? AND "+actorGuard).bind(id,me.id),
     DB.prepare("DELETE FROM avatars WHERE user_id=? AND "+actorGuard).bind(id,me.id),
     DB.prepare("DELETE FROM identities WHERE user_id=? AND "+actorGuard).bind(id,me.id),
-    DB.prepare("DELETE FROM users WHERE id=? AND role<>'owner' AND "+actorGuard).bind(id,me.id)
+    DB.prepare("DELETE FROM users WHERE id=? AND role<>'owner' AND "+actorGuard).bind(id,me.id),
+    DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.delete',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)")
+      .bind(me.id,String(id),Date.now(),me.id)
   ]);
-  const deleted=results[results.length-1];
+  const deleted=results[results.length-2], auditResult=results[results.length-1];
   if(!deleted||!deleted.meta||deleted.meta.changes!==1) throw new HttpError(409,'user_changed');
-  await audit(c,me,'user.delete',id);
+  if(!auditResult||!auditResult.meta||auditResult.meta.changes!==1) throw new HttpError(500,'audit_failed');
   return c.send({ok:true,deleted:true});
-}
-async function publicTeam(c) {
-  const rows = (await c.env.DB.prepare(
-    "SELECT id,name,username,role,avatar_ver,avatar_ext FROM users WHERE role IN ('owner','admin') AND banned=0 AND email_verified=1 ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END, name COLLATE NOCASE"
-  ).all()).results;
-  return c.send({ items: rows.map(u => ({
-    name: u.name, username: u.username, role: u.role, avatar: avatarUrl(c, u)
-  })) });
 }
 async function adminAdmins(c) {
   const me = await requireAdmin(c);
@@ -2416,24 +2507,35 @@ async function adminAddAdmin(c) {
   let u = id.includes('@') ? await byEmail(c, id) : await DB.prepare('SELECT * FROM users WHERE username=? OR lower(uni_id)=? LIMIT 1').bind(id, id).first();
   if (u) {
     if (u.banned) throw new HttpError(400, 'banned');
-    const changed = await DB.prepare(`UPDATE users SET role='admin'
-      WHERE id=? AND role='user' AND banned=0
-        AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)`).bind(u.id, me.id).run();
+    const results = await DB.batch([
+      DB.prepare(`UPDATE users SET role='admin'
+        WHERE id=? AND role='user' AND banned=0
+          AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)`).bind(u.id, me.id),
+      DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'admin.add',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='admin' AND banned=0)")
+        .bind(me.id,String(u.id),Date.now(),u.id)
+    ]);
+    const changed=results[0];
     if (!changed.meta || changed.meta.changes !== 1) {
       const current = await DB.prepare('SELECT role,banned,name FROM users WHERE id=?').bind(u.id).first();
       if (!current || current.banned || current.role !== 'admin' && current.role !== 'owner') {
         throw new HttpError(409, 'role_changed');
       }
       if (current.role === 'owner') throw new HttpError(403, 'forbidden');
+    } else if (!results[1]?.meta || results[1].meta.changes !== 1) {
+      throw new HttpError(500, 'audit_failed');
     }
-    await audit(c, me, 'admin.add', u.id);
     return c.send({ ok: true, user: u.name });
   }
   if (!isEmail(id)) throw new HttpError(404, 'notfound');
-  const invited = await DB.prepare(`INSERT OR REPLACE INTO admin_invites (email,invited_by,created_at)
-    SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)`).bind(id, me.id, Date.now(), me.id).run();
-  if (!invited.meta || invited.meta.changes !== 1) throw new HttpError(409, 'role_changed');
-  await audit(c, me, 'admin.invite', id);
+  const inviteTime=Date.now();
+  const inviteResults = await DB.batch([
+    DB.prepare(`INSERT OR REPLACE INTO admin_invites (email,invited_by,created_at)
+      SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)`).bind(id, me.id, inviteTime, me.id),
+    DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'admin.invite',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)")
+      .bind(me.id,id,inviteTime,me.id)
+  ]);
+  if (!inviteResults[0]?.meta || inviteResults[0].meta.changes !== 1) throw new HttpError(409, 'role_changed');
+  if (!inviteResults[1]?.meta || inviteResults[1].meta.changes !== 1) throw new HttpError(500, 'audit_failed');
   return c.send({ ok: true, invited: id });
 }
 async function adminRemoveInvite(c) {
@@ -2441,10 +2543,16 @@ async function adminRemoveInvite(c) {
   if (me.role !== 'owner') throw new HttpError(403, 'owner_only');
   const b = await bodyOf(c);
   const email=oneLine(b.email).toLowerCase();
-  const result=await c.env.DB.prepare(`DELETE FROM admin_invites WHERE email=?
-    AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)`).bind(email, me.id).run();
-  if (!result.meta) throw new HttpError(409, 'role_changed');
-  if(result.meta&&result.meta.changes) await audit(c,me,'admin.invite.remove',email);
+  const removeTime=Date.now();
+  const results=await c.env.DB.batch([
+    c.env.DB.prepare(`DELETE FROM admin_invites WHERE email=?
+      AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)`).bind(email, me.id),
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'admin.invite.remove',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)")
+      .bind(me.id,email,removeTime,me.id)
+  ]);
+  const result=results[0];
+  if (!result?.meta) throw new HttpError(409, 'role_changed');
+  if(Number(result.meta.changes)>0 && (!results[1]?.meta || results[1].meta.changes!==1)) throw new HttpError(500,'audit_failed');
   return c.send({ ok: true, removed: !!(result.meta&&result.meta.changes) });
 }
 
@@ -2456,9 +2564,18 @@ async function adminPushSend(c) {
   if (title.length < 2 || body.length < 2) throw new HttpError(400, 'short');
   const url = typeof b.url === 'string' && /^https?:\/\//.test(b.url) ? b.url.slice(0, 400) : null;
   await rate(c, 'pushsend:' + me.id, 20, 3600e3);
-  const r = await announce(c, { kind: 'news', title, body, url, by: me.id, push: true });
-  await audit(c, me, 'push.send', r.id, { title });
-  return c.send({ ok: true, announcement: r.id, job: r.job, pushEnabled: pushReady(c.env) });
+  const createdAt=Date.now(), DB=c.env.DB;
+  const results=await DB.batch([
+    DB.prepare("INSERT INTO announcements (kind,title,body,url,created_at,created_by) SELECT 'news',?,?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(title,body,url,createdAt,me.id,me.id),
+    DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'push.send',CAST(id AS TEXT),?,? FROM announcements WHERE changes()=1 AND created_by=? AND created_at=? AND kind='news' ORDER BY id DESC LIMIT 1")
+      .bind(me.id,JSON.stringify({title}).slice(0,500),createdAt,me.id,createdAt)
+  ]);
+  if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(500,'announcement_failed');
+  if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+  const announcementId=results[0].meta.last_row_id;
+  const job=pushReady(c.env)?await enqueuePush(c,{title,body,url,topic:'news',by:me.id}):null;
+  return c.send({ ok: true, announcement: announcementId, job, pushEnabled: pushReady(c.env) });
 }
 async function adminPushJobs(c) {
   await requireAdmin(c);
@@ -2470,9 +2587,15 @@ async function adminPushJobs(c) {
 async function adminAnnounceDelete(c) {
   const me = await requireAdmin(c);
   const b = await bodyOf(c);
-  await c.env.DB.prepare('DELETE FROM announcements WHERE id=?').bind(toInt(b.id)).run();
-  await audit(c, me, 'announce.delete', b.id);
-  return c.send({ ok: true });
+  const id=toInt(b.id);
+  const results=await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM announcements WHERE id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(id,me.id),
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'announce.delete',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(me.id,String(id),Date.now(),me.id)
+  ]);
+  if(!results[0]?.meta) throw new HttpError(409,'announcement_changed');
+  if(Number(results[0].meta.changes)>0&&(!results[1]?.meta||results[1].meta.changes!==1)) throw new HttpError(500,'audit_failed');
+  return c.send({ ok: true, removed: !!results[0].meta.changes });
 }
 
 /* ---------- drive + health ---------- */
@@ -2488,9 +2611,25 @@ async function adminDriveStatus(c) {
 async function adminDriveCheck(c) {
   const me = await requireAdmin(c);
   await rate(c, 'drivecheck', 12, 600e3);
-  const r = await driveTick(c.env, c);
-  await audit(c, me, 'drive.check', null, r);
-  return c.send({ ok: true, result: r });
+  const DB=c.env.DB, startedAt=Date.now();
+  const started=await DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'drive.check',NULL,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+    .bind(me.id,JSON.stringify({state:'started'}),startedAt,me.id).run();
+  if(!started?.meta||started.meta.changes!==1||!started.meta.last_row_id) throw new HttpError(500,'audit_failed');
+  const auditId=started.meta.last_row_id;
+  let result;
+  try {
+    result=await driveTick(c.env,c);
+  } catch(e) {
+    const failure={state:'failed',error:String(e&&e.message||e).slice(0,120)};
+    const saved=await DB.prepare("UPDATE audit SET meta=? WHERE rowid=? AND user_id=? AND action='drive.check' AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(JSON.stringify(failure),auditId,me.id,me.id).run();
+    if(!saved?.meta||saved.meta.changes!==1) throw new HttpError(500,'audit_failed');
+    throw e;
+  }
+  const completed=await DB.prepare("UPDATE audit SET meta=? WHERE rowid=? AND user_id=? AND action='drive.check' AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+    .bind(JSON.stringify({state:'completed',result}).slice(0,500),auditId,me.id,me.id).run();
+  if(!completed?.meta||completed.meta.changes!==1) throw new HttpError(500,'audit_failed');
+  return c.send({ ok: true, result });
 }
 async function adminStatus(c) {
   await requireAdmin(c);
@@ -2556,11 +2695,17 @@ async function adminExamsSave(c) {
   if (incoming.size !== DEFAULT_EXAMS.length) throw new HttpError(400, 'exam_data');
   const exams = DEFAULT_EXAMS.map(base => ({ ...base, ...incoming.get(base.id) }));
   const updatedAt = Date.now();
-  await c.env.DB.prepare(
-    `INSERT INTO exam_settings (id,data,updated_at,updated_by) VALUES (1,?,?,?)
-     ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at, updated_by=excluded.updated_by`
-  ).bind(JSON.stringify(exams), updatedAt, me.id).run();
-  await audit(c, me, 'exams.update', null, { count: exams.length });
+  const results=await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO exam_settings (id,data,updated_at,updated_by)
+       SELECT 1,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)
+       ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at, updated_by=excluded.updated_by`
+    ).bind(JSON.stringify(exams), updatedAt, me.id, me.id),
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'exams.update',NULL,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM exam_settings WHERE id=1 AND updated_at=? AND updated_by=?)")
+      .bind(me.id,JSON.stringify({count:exams.length}),updatedAt,updatedAt,me.id)
+  ]);
+  if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'exam_update_failed');
+  if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
   return c.send({ ok: true, exams, updatedAt });
 }
 
@@ -2702,9 +2847,11 @@ async function dmNotify(c,uid,kind,title,url,payload) {
   try {
     const pref=await c.env.DB.prepare("SELECT dm_enabled FROM notification_preferences WHERE user_id=?").bind(uid).first();
     if(pref&&pref.dm_enabled===0) return;
-    await c.env.DB.prepare("INSERT OR IGNORE INTO notifications (user_id,kind,title,body,url,payload_json,created_at) VALUES (?,?,?,'',?,?,?)")
+    const inserted=await c.env.DB.prepare("INSERT OR IGNORE INTO notifications (user_id,kind,title,body,url,payload_json,created_at) VALUES (?,?,?,'',?,?,?)")
       .bind(uid,kind,title,url,JSON.stringify(payload||{}),Date.now()).run();
-    await notifyUser(c,uid,title,'لديك إشعار جديد في الرسائل الخاصة',url,'dm');
+    // A duplicate in-app notification must not fan out another web push.
+    if(Number(inserted.meta&&inserted.meta.changes)===1)
+      await notifyUser(c,uid,title,'لديك إشعار جديد في الرسائل الخاصة',url,'dm');
   } catch(e) { console.error('dm notification',String(e&&e.message||e)); }
 }
 async function dmRequest(c) {
@@ -2781,7 +2928,7 @@ async function dmRespond(c) {
   const after=await db.prepare("SELECT status FROM dm_conversations WHERE id=?").bind(id).first();
   const expected=action==='accept'?'accepted':'rejected';
   if(!after||after.status!==expected) throw new HttpError(409,'request_changed');
-  await dmNotify(c,other,action==='accept'?'dm_accepted':'dm_rejected',action==='accept'?'تم قبول طلب المراسلة':'لم يتم قبول طلب المراسلة','chat.html?c='+id,{conversationId:id});
+  await dmNotify(c,other,action==='accept'?'dm_accepted':'dm_rejected',action==='accept'?'تم قبول طلب المراسلة':'لم يتم قبول طلب المراسلة',action==='accept'?'chat.html?c='+id:'chat.html',{conversationId:id});
   // Expiry starts only when each incoming message is first read, never on acceptance.
   return c.send({ok:true,status:expected});
 }
@@ -2945,7 +3092,7 @@ const ROUTES = {
   'GET /api/health': c => c.send({ ok: true, v: 3 }),
   'POST /api/exams': examsGet, 'POST /api/admin/exams': adminExamsSave,
   'GET /api/config': appConfig, 'POST /api/config': appConfig,
-  'GET /api/avatar': avatarGet, 'GET /api/team': publicTeam, 'POST /api/team': publicTeam,
+  'GET /api/avatar': avatarGet,
   'GET /api/news': newsList, 'POST /api/news': newsList,
   'POST /api/uni-id/dispute/request': uniIdDisputeRequest, 'POST /api/uni-id/dispute/submit': uniIdDisputeSubmit,
   'POST /api/admin/uni-id/disputes': adminUniIdDisputes, 'POST /api/admin/uni-id/dispute/review': adminUniIdDisputeReview,
