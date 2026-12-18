@@ -88,7 +88,7 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
     timer = setInterval(() => { if (document.visibilityState === 'visible' && !document.activeElement.matches('textarea,input')) refresh(true); }, 30000);
   }
   function shell() {
-    const T = [['exams', '🗓️ الامتحانات', 0], ['msgs', '📥 الرسائل', (sum.pending || 0) + (sum.priv || 0) + (sum.reported || 0)], ['dmreports', '🔒 بلاغات الخاص', 0], ['users', '👥 الأعضاء', 0], ['push', '📣 الإشعارات', 0], ['drive', '📁 الدرايف', 0], ['admins', '🛡️ المشرفين', 0], ['status', '⚙️ الحالة', 0]];
+    const T = [['exams', '🗓️ الامتحانات', 0], ['msgs', '📥 الرسائل', (sum.pending || 0) + (sum.priv || 0) + (sum.reported || 0)], ['appeals', '🧾 التظلمات', 0], ['dmreports', '🔒 بلاغات الخاص', 0], ['users', '👥 الأعضاء', 0], ['push', '📣 الإشعارات', 0], ['drive', '📁 الدرايف', 0], ['admins', '🛡️ المشرفين', 0], ['status', '⚙️ الحالة', 0]];
     if (isOwner()) T.push(['security', '🛡️ مركز الأمان', 0]);
     $('app').innerHTML = `<div class="tabs" id="tabs">${T.map(([k, l, n]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<b>${n}</b>` : ''}</button>`).join('')}</div><div id="pane"></div>`;
     $('tabs').onclick = e => { const b = e.target.closest('[data-t]'); if (b) { tab = b.dataset.t; open = {}; shell(); refresh(); } };
@@ -97,12 +97,46 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
     try {
       sum = await call('/api/admin/summary');
       const old = $('tabs'); const keep = old ? old.scrollLeft : 0; shell(); $('tabs').scrollLeft = keep;
-      const renderers = { msgs: tMsgs, dmreports: tDmReports, users: tUsers, exams: tExams, push: tPush, drive: tDrive, admins: tAdmins, status: tStatus, security: tSecurity };
+      const renderers = { msgs: tMsgs, appeals: tAppeals, dmreports: tDmReports, users: tUsers, exams: tExams, push: tPush, drive: tDrive, admins: tAdmins, status: tStatus, security: tSecurity };
       if (!renderers[tab] || (tab === 'security' && !isOwner())) tab = 'msgs';
       await renderers[tab]();
     } catch (e) { if (!quiet) bad(e); }
   }
 
+
+  /* ================= account suspension appeals ================= */
+  async function tAppeals() {
+    $('pane').innerHTML = '<div class="card2"><div class="row"><b>🧾 طلبات مراجعة إيقاف الحساب</b><button class="e-btn sm" id="appeals-refresh">تحديث</button></div><p class="meta">الطلبات لا تُقبل إلا بعد تأكيد البريد الإلكتروني برمز تحقق. الموافقة ترفع إيقاف الحساب؛ والقرار يُسجل في سجل التدقيق.</p><div id="appeals-list"><div class="empty">جارٍ تحميل الطلبات…</div></div></div>';
+    const load = async () => {
+      const result = await call('/api/admin/appeals', { limit: 50 });
+      const rows = result.appeals || [];
+      const labels = { pending:'قيد المراجعة', approved:'تمت الموافقة', rejected:'مرفوض' };
+      $('appeals-list').innerHTML = rows.length ? rows.map(r => {
+        const opts = [['approved','موافقة ورفع الإيقاف'],['rejected','رفض الطلب']]
+          .map(([v,l]) => '<option value="' + v + '"' + (r.status === v ? ' selected' : '') + '>' + l + '</option>').join('');
+        return '<article class="card2"><div class="row"><b>طلب #' + Number(r.id) + '</b><span class="chip">' + (labels[r.status] || esc(r.status)) + '</span><span class="meta">' + ago(r.created_at) + '</span></div>' +
+          '<div class="meta">الحساب: #' + Number(r.user_id || 0) + ' · البريد: <span class="mono">' + esc(r.email || '') + '</span></div>' +
+          '<div class="body">' + esc(r.reason) + '</div>' +
+          (r.admin_note ? '<div class="meta">ملاحظة الإدارة: ' + esc(r.admin_note) + '</div>' : '') +
+          '<div class="box"><textarea data-appeal-note="' + Number(r.id) + '" maxlength="500" placeholder="ملاحظة إدارية اختيارية…">' + esc(r.admin_note || '') + '</textarea><div class="row"><select data-appeal-status="' + Number(r.id) + '">' + opts + '</select><button class="e-btn sm" data-appeal-save="' + Number(r.id) + '">حفظ القرار</button></div></div></article>';
+      }).join('') : '<div class="empty">لا توجد طلبات مراجعة.</div>';
+      $('appeals-list').querySelectorAll('[data-appeal-save]').forEach(btn => btn.onclick = async () => {
+        const id = Number(btn.dataset.appealSave), card = btn.closest('article');
+        const status = card.querySelector('[data-appeal-status]').value;
+        const adminNote = card.querySelector('[data-appeal-note]').value.trim();
+        if (status === 'approved' && !confirm('الموافقة ستلغي إيقاف الحساب. هل تريد المتابعة؟')) return;
+        btn.disabled = true;
+        try {
+          await call('/api/admin/appeals/review', { appealId: id, status, adminNote });
+          E.toast(status === 'approved' ? 'تمت الموافقة ورفع الإيقاف ✅' : 'تم رفض الطلب.');
+          await load();
+        } catch (e) { bad(e); }
+        finally { btn.disabled = false; }
+      });
+    };
+    $('appeals-refresh').onclick = () => load().catch(bad);
+    await load();
+  }
 
   /* ================= private message reports ================= */
   async function tDmReports() {
