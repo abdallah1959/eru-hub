@@ -119,9 +119,7 @@
       $('sendForm').hidden=false;
       $('threadActions').innerHTML='<button class="e-btn ghost" id="blockUser">'+tr().block+'</button><button class="e-btn ghost" id="reportChat">'+tr().report+'</button>';
       $('blockUser').onclick=blockUser;$('reportChat').onclick=reportChat;
-      const expiry=Number(r.expiresAt||0);
-      $('expiry').textContent=tr().expires;
-      expiryTimer=setInterval(()=>{const left=expiry-Date.now();if(left<=0){$('expiry').textContent=tr().expired;$('sendForm').hidden=true;clearInterval(expiryTimer);}else $('expiry').textContent=tr().time+': '+Math.floor(left/3600000)+'h '+Math.floor(left%3600000/60000)+'m';},1000);
+      $('expiry').textContent='';
     }catch(e){error(e);}
   }
   function drawMessages(messages){
