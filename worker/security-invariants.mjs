@@ -117,6 +117,7 @@ check('Owner role mutations recheck live authority inside each database write', 
   assert.ok(actions.includes("role='user' AND banned=0 AND ${mutationGuard.sql}"));
   assert.ok(actions.includes("role='admin' AND ${mutationGuard.sql}"));
   assert.ok(actions.includes(".bind(u.id,...mutationGuard.values)"));
+  assert.ok(!actions.includes("await audit(c, me, 'user.' + b.action"), 'account action must not create a duplicate best-effort audit row');
   const add = section(worker, 'async function adminAddAdmin(c)', 'async function adminRemoveInvite(c)');
   assert.ok(add.includes("role='owner' AND banned=0"));
   assert.ok(add.includes("INSERT OR REPLACE INTO admin_invites"));
@@ -126,6 +127,19 @@ check('Owner role mutations recheck live authority inside each database write', 
   assert.ok(remove.includes("role='owner' AND banned=0"));
 });
 
+check('Drive sync audit is persisted before external work and finalized with its outcome', () => {
+  const drive = section(worker, 'async function adminDriveCheck(c)', 'async function adminDriveStatus(c)');
+  const start = drive.indexOf("INSERT INTO audit");
+  const sync = drive.indexOf("driveTick(c.env,c)");
+  const finish = drive.indexOf("UPDATE audit SET meta=?");
+  assert.ok(start >= 0 && sync > start && finish > sync);
+  assert.ok(drive.includes("state:'started'"));
+  assert.ok(drive.includes("state:'completed'"));
+  assert.ok(drive.includes("state:'failed'"));
+  assert.ok(drive.includes("started.meta.last_row_id"));
+  assert.ok(drive.includes("WHERE rowid=? AND user_id=? AND action='drive.check'"));
+  assert.ok(!drive.includes("await audit(c, me, 'drive.check'"));
+});
 check('University-ID password recovery has per-ID throttling and ban-safe session creation', () => {
   const reset = section(worker, 'async function authResetByUni(', 'async function authReset(');
   assert.match(reset, /identityHash\(c,'university_id',uni\)/);
