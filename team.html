@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ar" dir="rtl" class="e-html">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1535">
+<meta name="robots" content="noindex,nofollow">
+<title>فريق الإدارة · ERU Hub</title>
+<link rel="icon" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.json">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="eru.css">
+<style>
+.team-head{position:relative;text-align:center;padding:26px 18px 22px;overflow:hidden;margin-bottom:18px}
+.team-head:before{content:"";position:absolute;inset:0 0 auto;height:105px;background:conic-gradient(from 210deg at 50% 130%,#c4121f,#3b6df0,#9db9ff,#c4121f);opacity:.9}
+.team-head:after{content:"★";position:absolute;inset-inline-end:-10px;top:-38px;font-size:145px;color:rgba(255,255,255,.13);transform:rotate(14deg)}
+.team-head>*{position:relative;z-index:1}
+.team-mark{display:grid;place-items:center;width:76px;height:76px;margin:12px auto 10px;border-radius:24px;background:rgba(8,18,48,.82);border:1px solid rgba(255,255,255,.25);box-shadow:0 12px 30px rgba(0,0,0,.25);font-size:2rem;animation:ePulse 3s ease-in-out infinite}
+.team-head h1{font-size:1.5rem;font-weight:800;margin:8px 0 2px}
+.team-head p{margin:0;color:#d7e0fb;font-size:.9rem}
+.team-sec{margin-top:18px}
+.team-sec h2{display:flex;align-items:center;gap:9px;font-size:1.08rem;font-weight:800;margin:0 0 10px}
+.team-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:12px}
+.team-card{position:relative;display:flex;align-items:center;gap:13px;min-width:0;padding:15px;border-radius:18px;background:var(--g);border:1.5px solid var(--gb);backdrop-filter:blur(12px);animation:eRise .45s var(--sp) both;transition:transform .25s var(--sp),border-color .25s,box-shadow .25s}
+.team-card:hover{transform:translateY(-3px);border-color:rgba(157,185,255,.55);box-shadow:0 14px 30px rgba(0,0,0,.2)}
+.team-card.owner{border-color:rgba(255,211,90,.42);background:linear-gradient(145deg,rgba(201,138,10,.16),var(--g))}
+.team-card .e-av{flex:none}
+.team-info{min-width:0;flex:1}
+.team-name{font-weight:800;font-size:1rem;overflow-wrap:anywhere}
+.team-handle{font-size:.8rem;color:#9fb0dd;direction:ltr;text-align:start;overflow-wrap:anywhere}
+.team-note{margin-top:5px;color:var(--soft);font-size:.8rem}
+.team-empty,.team-loading{padding:22px;text-align:center;color:var(--soft);border:1px solid var(--gb);border-radius:16px;background:var(--g)}
+.team-error{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap}
+.team-refresh{margin-top:12px}
+@media(prefers-reduced-motion:reduce){.team-card,.team-mark{animation:none;transition:none}}
+</style>
+</head>
+<body class="e-page">
+<div class="e-wrap e-narrow">
+  <div class="e-bar bar"><button class="e-lang" id="lang" aria-label="Change language"></button></div>
+  <main id="root"><div class="e-loader"></div></main>
+</div>
+<script src="voice-config.js"></script>
+<script src="core.js"></script>
+<script>
+(() => {
+  'use strict';
+  const E=window.ERU,$=id=>document.getElementById(id),esc=E.esc;
+  const T={
+    ar:{title:'فريق الإدارة',sub:'الأشخاص المسؤولون عن إدارة وتنظيم مجتمع ERU Hub.',owner:'مالك المنصة',admins:'المشرفون',ownerNote:'المسؤول عن المنصة والإشراف العام عليها.',adminNote:'فريق الإشراف ومتابعة المجتمع.',empty:'لا يوجد مشرفون حاليًا.',loading:'جارٍ تحميل فريق الإدارة…',error:'مقدرناش نحمّل فريق الإدارة.',retry:'إعادة المحاولة',home:'العودة للرئيسية',ownerBadge:'👑 المالك',adminBadge:'🛡️ مشرف'},
+    en:{title:'Administration Team',sub:'The people responsible for managing and supporting the ERU Hub community.',owner:'Platform owner',admins:'Administrators',ownerNote:'Responsible for the platform and its overall direction.',adminNote:'The team helping moderate and support the community.',empty:'There are no administrators at the moment.',loading:'Loading the administration team…',error:'We could not load the administration team.',retry:'Try again',home:'Back to home',ownerBadge:'👑 Owner',adminBadge:'🛡️ Admin'}
+  };
+  const d=k=>T[E.L()][k];
+  function lang(){document.documentElement.lang=E.L();document.documentElement.dir=E.L()==='ar'?'rtl':'ltr';$('lang').textContent='🌐 '+(E.L()==='ar'?'English':'العربية');}
+  $('lang').onclick=()=>{try{localStorage.setItem('eru_lang',E.L()==='ar'?'en':'ar')}catch(_){}lang();E.mountBar();load();};
+  function card(u,owner,i){
+    const badge=owner?d('ownerBadge'):d('adminBadge');
+    return `<article class="team-card ${owner?'owner':''}" style="animation-delay:${Math.min(i,8)*55}ms">${E.avatar(u,58)}<div class="team-info"><div class="team-name">${esc(u.name||'')}</div><div class="team-handle" dir="ltr">@${esc(u.username||'')}</div><div class="team-note">${badge}</div></div></article>`;
+  }
+  async function load(){
+    $('root').innerHTML='<section class="team-loading">'+d('loading')+'</section>';
+    try{
+      const r=await E.api('/api/team');
+      const items=Array.isArray(r.items)?r.items:[];
+      const owners=items.filter(u=>u.role==='owner'),admins=items.filter(u=>u.role==='admin');
+      $('root').innerHTML=`<section class="e-card team-head"><div class="team-mark" aria-hidden="true">🛡️</div><h1>${d('title')}</h1><p>${d('sub')}</p></section>
+      <section class="team-sec"><h2>👑 ${d('owner')}</h2><div class="team-grid">${owners.length?owners.map((u,i)=>card(u,true,i)).join(''):'<div class="team-empty">—</div>'}</div></section>
+      <section class="team-sec"><h2>🛡️ ${d('admins')} <span class="team-count">(${admins.length})</span></h2><p class="team-note">${d('adminNote')}</p><div class="team-grid">${admins.length?admins.map((u,i)=>card(u,false,i)).join(''):'<div class="team-empty">'+d('empty')+'</div>'}</div></section>
+      <div class="team-refresh" style="text-align:center"><a class="e-btn ghost" href="index.html">← ${d('home')}</a></div>`;
+    }catch(e){
+      $('root').innerHTML=`<section class="team-empty team-error">⚠️ ${d('error')} <button type="button" class="e-btn sm" id="retry">${d('retry')}</button></section>`;
+      $('retry').onclick=load;
+    }
+  }
+  lang();E.mountBar();load();
+})();
+</script>
+</body>
+</html>
