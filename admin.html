@@ -224,13 +224,7 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
       <div class="acts"><button class="e-btn" id="dc" ${r.configured ? '' : 'disabled'}>🔄 افحص الدرايف دلوقتي</button></div>
       ${r.configured ? '<p class="meta" style="margin-top:8px">الفحص التلقائي بيحصل كل دقيقة أو اتنين (Cron). أي ملف أو فولدر جديد جوه الفولدر المراقَب بيتبعت عنه إشعار لكل المشتركين.</p>' : '<p class="meta" style="margin-top:8px">فعّلها من SETUP-AR.md (خطوة الدرايف): Service Account + مشاركة الفولدر + المتغيرات.</p>'}</div>
       ${r.recent.length ? '<h3 style="margin:16px 4px 0">آخر اللي اتلقط</h3>' + r.recent.map(f => `<div class="card2"><div class="row"><span>${f.folder ? '📂' : '📄'}</span><b>${esc(f.name)}</b><span class="meta">${ago(f.ts)}</span></div><div class="meta">${esc(f.path || '')}</div>${f.link ? `<div class="acts"><a class="e-btn sm ghost" href="${esc(f.link)}" target="_blank" rel="noopener">فتح في الدرايف</a></div>` : ''}</div>`).join('') : ''}
-      <div class="card2"><div class="row"><b>🤖 ربط Instinct (اختياري)</b><span class="chip ${r.hook ? 'g' : 'w'}">${r.hook ? 'Webhook جاهز' : 'محتاج HOOK_SECRET'}</span></div>
-        <p class="meta">لو عايز Instinct يبلّغ الناس فوراً أول ما يرفع ملف (من غير ما تستنى الفحص)، خليه يعمل الطلب ده بعد الرفع:</p>
-        <pre class="code">POST ${esc(api)}/api/hooks/drive
-X-Hook-Secret: &lt;HOOK_SECRET&gt;
-Content-Type: application/json
-
-{"name":"ورقة عمل 3.pdf","folder":"الإحصاء","url":"https://drive.google.com/file/d/…/view"}</pre></div>`;
+`;
     const dc = $('dc'); if (dc) dc.onclick = async () => { dc.disabled = true; dc.classList.add('load'); try { const x = await call('/api/admin/drive-check'); E.toast(x.result.init ? 'تمام، بدأنا نراقب من دلوقتي' : `لقينا ${x.result.found || 0} جديد`); refresh(); } catch (e) { dc.disabled = false; dc.classList.remove('load'); bad(e); } };
   }
 
