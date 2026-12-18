@@ -530,7 +530,7 @@ async function identityBanned(c,type,value) {
     .bind(type,hash,Date.now()).first();
   return !!row;
 }
-async function identityBanSetStatements(c,u,actor) {
+async function identityBanSetStatements(c,u,actor,guard=null) {
   const entries=[];
   if(u.email) entries.push(['email',u.email]);
   if(u.uni_id) {
@@ -540,8 +540,15 @@ async function identityBanSetStatements(c,u,actor) {
   const t=Date.now(),st=[];
   for(const [type,value] of entries) {
     const hash=await identityHash(c,type,value);
-    st.push(c.env.DB.prepare("INSERT OR IGNORE INTO identity_bans (identifier_type,identifier_hash,reason,active,created_by,created_at) VALUES (?,?, 'account_ban',1,?,?)")
-      .bind(type,hash,actor.id,t));
+    if(guard) {
+      st.push(c.env.DB.prepare(`INSERT OR IGNORE INTO identity_bans
+        (identifier_type,identifier_hash,reason,active,created_by,created_at)
+        SELECT ?,?, 'account_ban',1,?,? WHERE ${guard.sql}`)
+        .bind(type,hash,actor.id,t,...guard.values));
+    } else {
+      st.push(c.env.DB.prepare("INSERT OR IGNORE INTO identity_bans (identifier_type,identifier_hash,reason,active,created_by,created_at) VALUES (?,?, 'account_ban',1,?,?)")
+        .bind(type,hash,actor.id,t));
+    }
   }
   return st;
 }
@@ -1923,16 +1930,21 @@ async function adminAct(c) {
       const target = await DB.prepare('SELECT * FROM users WHERE id=?').bind(m.user_id).first();
       if (!target) throw new HttpError(404, 'notfound');
       if (isAdminRole(target.role)) throw new HttpError(403, 'forbidden');
-      const identityStatements=await identityBanSetStatements(c,target,me);
+      const banGuard={
+        sql:"EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='user')",
+        values:[me.id,target.id]
+      };
+      const identityStatements=await identityBanSetStatements(c,target,me,banGuard);
       const revokedAt=Date.now();
-      await DB.batch([
-        DB.prepare('UPDATE users SET banned=1 WHERE id=?').bind(m.user_id),
-        DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(m.user_id),
-        DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(revokedAt,m.user_id),
-        DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL').bind(revokedAt,m.user_id),
-        DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(m.user_id),
+      const results=await DB.batch([
+        DB.prepare('UPDATE users SET banned=1 WHERE id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
+        DB.prepare('DELETE FROM sessions WHERE user_id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
+        DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND '+banGuard.sql).bind(revokedAt,target.id,...banGuard.values),
+        DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND '+banGuard.sql).bind(revokedAt,target.id,...banGuard.values),
+        DB.prepare('DELETE FROM login_codes WHERE user_id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
         ...identityStatements
       ]);
+      if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'user_changed');
       if (m.status !== 'hidden') await setStatus(c, m, 'hidden');
       break;
     }
@@ -2004,26 +2016,38 @@ async function adminUserAct(c) {
   if (u.id === me.id && b.action !== 'noop') throw new HttpError(400, 'self');
   if (u.role === 'owner') throw new HttpError(403, 'forbidden');
   const ownerOnly = me.role === 'owner';
+  const actorRole = ownerOnly ? "role='owner'" : "role='admin'";
+  const targetRole = ownerOnly ? "role<>'owner'" : "role='user'";
+  const mutationGuard = {
+    sql: `EXISTS (SELECT 1 FROM users WHERE id=? AND ${actorRole} AND banned=0)
+      AND EXISTS (SELECT 1 FROM users WHERE id=? AND ${targetRole})`,
+    values: [me.id, u.id]
+  };
   switch (b.action) {
     case 'ban': {
       if (isAdminRole(u.role) && !ownerOnly) throw new HttpError(403, 'forbidden');
-      const identityStatements=await identityBanSetStatements(c,u,me);
+      const identityStatements=await identityBanSetStatements(c,u,me,mutationGuard);
       const revokedAt=Date.now();
-      await DB.batch([
-        DB.prepare('UPDATE users SET banned=1 WHERE id=?').bind(u.id),
-        DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id),
-        DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(revokedAt,u.id),
-        DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL').bind(revokedAt,u.id),
-        DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(u.id),
+      const results=await DB.batch([
+        DB.prepare('UPDATE users SET banned=1 WHERE id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
+        DB.prepare('DELETE FROM sessions WHERE user_id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
+        DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND '+mutationGuard.sql).bind(revokedAt,u.id,...mutationGuard.values),
+        DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND '+mutationGuard.sql).bind(revokedAt,u.id,...mutationGuard.values),
+        DB.prepare('DELETE FROM login_codes WHERE user_id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
         ...identityStatements
       ]);
+      if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'user_changed');
       break;
     }
     case 'unban': {
-      // A regular admin must not reverse an owner's ban of another administrator.
+      // A regular admin cannot unban another administrator; the role and actor are rechecked in the write batch.
       if (isAdminRole(u.role) && !ownerOnly) throw new HttpError(403, 'forbidden');
-      const identityStatements=await identityBanClearStatements(c,u);
-      await DB.batch([DB.prepare('UPDATE users SET banned=0 WHERE id=?').bind(u.id),...identityStatements]);
+      const identityStatements=await identityBanClearStatements(c,u,mutationGuard);
+      const results=await DB.batch([
+        DB.prepare('UPDATE users SET banned=0 WHERE id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
+        ...identityStatements
+      ]);
+      if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'user_changed');
       break;
     }
     case 'promote': {
