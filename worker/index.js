@@ -1588,7 +1588,7 @@ async function repliesList(c) {
   const parent = toInt(b.parent) || toInt(c.url.searchParams.get('parent'));
   const par = parent && await c.env.DB.prepare('SELECT id,status,visibility,parent_id FROM messages WHERE id=?').bind(parent).first();
   if (!par || par.parent_id !== null || par.status !== 'approved' || par.visibility !== 'public') throw new HttpError(404, 'notfound');
-  const rows = (await c.env.DB.prepare(`${MSG_SQL} WHERE m.parent_id=? AND m.status='approved' ORDER BY m.id ASC LIMIT 100`).bind(parent).all()).results;
+  const rows = (await c.env.DB.prepare(`${MSG_SQL} WHERE m.parent_id=? AND m.status='approved' AND m.visibility='public' ORDER BY m.id ASC LIMIT 100`).bind(parent).all()).results;
   const mineR = await myReactions(c, me, rows.map(r => r.id));
   return c.send({ items: rows.map(r => pub(c, r, me, mineR)) });
 }
@@ -1652,7 +1652,7 @@ async function createMessage(c, kind) {
     if (!par || par.parent_id !== null || par.status !== 'approved' || par.visibility !== 'public') throw new HttpError(404, 'notfound');
     const qid = toInt(b.quote);
     if (qid) {
-      const qm = await c.env.DB.prepare(`SELECT id,nick,body FROM messages WHERE id=? AND parent_id=? AND status='approved'`).bind(qid, parentId).first();
+      const qm = await c.env.DB.prepare(`SELECT id,nick,body FROM messages WHERE id=? AND parent_id=? AND status='approved' AND visibility='public'`).bind(qid, parentId).first();
       if (qm) { quoteId = qm.id; quote = { id: qm.id, nick: qm.nick, body: qm.body.slice(0, 90) }; }
     }
   }
