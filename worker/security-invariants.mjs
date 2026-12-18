@@ -740,7 +740,8 @@ check('Account ban atomically revokes sessions, trusted devices, challenges and 
   assert.ok(ban.includes('DELETE FROM sessions'));
   assert.ok(ban.includes('UPDATE trusted_devices SET revoked_at'));
   assert.ok(ban.includes('UPDATE auth_challenges SET consumed_at'));
-  assert.ok(ban.includes('DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND '+banGuard.sql));
+  assert.ok(ban.includes("DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND ' + banGuard.sql"));
+  assert.ok(ban.includes('.bind(target.id,target.id,...banGuard.values)'));
   assert.ok(ban.includes('results[0].meta.changes!==1'));
   assert.ok(ban.includes("UPDATE dm_conversations SET status='blocked'"));
   assert.ok(ban.includes("UPDATE dm_members SET state='left'"));
