@@ -60,10 +60,11 @@ async function authRegister(c) {
   const previous = await c.env.DB.prepare('SELECT username FROM pending_registrations WHERE email=?').bind(email).first();
   const passHash = await hashPassword(b.password, c.env);
   let username = (existingUser && existingUser.username) || (previous && previous.username) || await uniqueUsername(c, email.split('@')[0]);
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 12; i++) {
     const collision = await c.env.DB.prepare('SELECT 1 FROM pending_registrations WHERE username=? AND email<>?').bind(username, email).first();
     if (!collision) break;
-    username = await uniqueUsername(c, email.split('@')[0] + String(i + 1));
+    if (i === 11) throw new HttpError(409, 'exists');
+    username = await uniqueUsername(c, email.split('@')[0] + randomToken(3));
   }
 
   // No users row is created or modified until the email OTP is verified.
@@ -101,28 +102,33 @@ async function authVerify(c) {
     }
     if (u && (u.banned || u.email_verified)) throw new HttpError(u.banned ? 403 : 409, u.banned ? 'banned' : 'exists');
     const t = Date.now();
-    const stmts = [];
+    const claim = c.env.DB.prepare(`UPDATE pending_registrations SET otp_hash='consumed'
+      WHERE email=? AND otp_hash=? AND expires_at>?`).bind(email, verifiedOtpHash, t);
+    const stmts = [claim];
     if (u) {
-      stmts.push(c.env.DB.prepare('UPDATE users SET name=?,pass_hash=?,uni_id=?,profile_done=1,email_verified=1 WHERE id=? AND email_verified=0')
-        .bind(pending.name, pending.pass_hash, pending.uni_id, u.id));
+      stmts.push(c.env.DB.prepare(`UPDATE users SET name=?,pass_hash=?,uni_id=?,profile_done=1,email_verified=1
+        WHERE id=? AND email_verified=0 AND EXISTS (SELECT 1 FROM pending_registrations WHERE email=? AND otp_hash='consumed')`)
+        .bind(pending.name, pending.pass_hash, pending.uni_id, u.id, email));
     } else {
       stmts.push(c.env.DB.prepare(`INSERT INTO users (email,email_verified,username,name,pass_hash,uni_id,role,profile_done,created_at)
-        SELECT ?,1,?,?,?,?,'user',1,? WHERE NOT EXISTS (SELECT 1 FROM users WHERE email=?)`)
-        .bind(email, pending.username, pending.name, pending.pass_hash, pending.uni_id, t, email));
+        SELECT ?,1,?,?,?,?,'user',1,? WHERE EXISTS (SELECT 1 FROM pending_registrations WHERE email=? AND otp_hash='consumed')
+        AND NOT EXISTS (SELECT 1 FROM users WHERE email=?)`)
+        .bind(email, pending.username, pending.name, pending.pass_hash, pending.uni_id, t, email, email));
     }
-    stmts.push(c.env.DB.prepare('DELETE FROM otps WHERE email=? AND purpose=?').bind(email, 'verify'));
-    stmts.push(c.env.DB.prepare('DELETE FROM pending_registrations WHERE email=?').bind(email));
-    await c.env.DB.batch(stmts);
+    stmts.push(c.env.DB.prepare(`DELETE FROM otps WHERE email=? AND purpose='verify'
+      AND EXISTS (SELECT 1 FROM pending_registrations WHERE email=? AND otp_hash='consumed')`).bind(email, email));
+    stmts.push(c.env.DB.prepare(`DELETE FROM pending_registrations WHERE email=? AND otp_hash='consumed'`).bind(email));
+    const results = await c.env.DB.batch(stmts);
+    if (!results[0] || !results[0].meta || results[0].meta.changes !== 1) throw new HttpError(400, 'otp');
     u = await byEmail(c, email);
   } else {
     // Backward compatibility for unverified accounts created before this migration.
     if (!u) throw new HttpError(404, 'notfound');
     if (u.banned) throw new HttpError(403, 'banned');
     if (u.email_verified) throw new HttpError(409, 'exists');
-    await c.env.DB.batch([
-      c.env.DB.prepare('UPDATE users SET email_verified=1 WHERE id=?').bind(u.id),
-      c.env.DB.prepare('DELETE FROM otps WHERE email=? AND purpose=?').bind(email, 'verify')
-    ]);
+    const result = await c.env.DB.prepare('UPDATE users SET email_verified=1 WHERE id=? AND email_verified=0').bind(u.id).run();
+    if (!result.meta || result.meta.changes !== 1) throw new HttpError(409, 'exists');
+    await c.env.DB.prepare('DELETE FROM otps WHERE email=? AND purpose=?').bind(email, 'verify').run();
     u.email_verified = 1;
   }
   if (!u || !u.email_verified) throw new HttpError(409, 'verify_retry');
