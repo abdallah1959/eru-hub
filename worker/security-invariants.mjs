@@ -195,7 +195,7 @@ check('Duplicate in-app DM notifications do not send duplicate web pushes', () =
   assert.ok(notify.indexOf('Number(inserted.meta&&inserted.meta.changes)===1') < notify.indexOf('await notifyUser'));
   assert.ok(notify.includes('if(Number(inserted.meta&&inserted.meta.changes)===1)'));
   const notificationTable = section(schema, 'CREATE TABLE IF NOT EXISTS notifications', 'CREATE INDEX IF NOT EXISTS idx_notifications_user_unread');
-  assert.match(notificationTable, /UNIQUE\\(user_id,\\s*kind,\\s*payload_json\\)/);
+  assert.match(notificationTable, /UNIQUE\(user_id,\s*kind,\s*payload_json\)/);
 });
 check('Rejected DM request alerts do not deep-link to an unavailable conversation', () => {
   const respond = section(worker, 'async function dmRespond(c)', 'async function dmConversations(c)');
