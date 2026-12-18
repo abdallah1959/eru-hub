@@ -87,3 +87,8 @@ Private profiles are hidden by the user-card endpoint and their public wall post
 A read-only inspection of the current D1 schema confirmed that the existing base tables are present and `sessions.token_hash` is defined as the table primary key. This validates the referenced-key shape for `session_device_links`; it does not validate the full migration. No SQL writes, DDL, migration, or production data changes were performed. The complete migration still requires a disposable staging D1 test before deployment.
 
 The `dm` push topic is now allowlisted and included by default for new push subscriptions; existing subscriptions can opt in through the notification preferences UI. In-app notification history remains independent of browser push delivery.
+
+
+### Admin review of explicit DM reports
+
+The admin dashboard now has a dedicated private-message reports tab. It lists report metadata without conversation content; an administrator must explicitly open a report to retrieve its bounded snapshot, and can set its status to reviewing/resolved/dismissed. Review actions are audited. The `dm` push topic is available in notification preferences and included for new subscriptions.
