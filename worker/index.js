@@ -1850,7 +1850,10 @@ async function processChunk(env, jobId, ids) {
   const job = await DB.prepare('SELECT * FROM push_jobs WHERE id=?').bind(jobId).first();
   if (!job || !ids.length) return { sent: 0, failed: 0 };
   const ph = ids.map(() => '?').join(',');
-  const subs = (await DB.prepare(`SELECT * FROM push_subs WHERE id IN (${ph})`).bind(...ids).all()).results;
+  // Revalidate the audience at delivery time, not only when the job was queued.
+  // User-targeted jobs must not reach subscriptions detached by logout or password reset.
+  const { sql, params } = audienceSql(job);
+  const subs = (await DB.prepare(`SELECT * FROM push_subs WHERE id IN (${ph}) AND ${sql}`).bind(...ids, ...params).all()).results;
   const body = enc.encode(JSON.stringify({ title: job.title, body: job.body, url: job.url || siteUrl(env), tag: `${job.topic}-${job.id}`, ts: Date.now() })).slice(0, 3000);
   const eph = await newEphemeral();              // one ephemeral key per chunk keeps CPU low
   let sent = 0, failed = 0; const dead = [], bumped = [];
