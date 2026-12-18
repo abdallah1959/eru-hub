@@ -201,7 +201,23 @@ async function hashPassword(password, env, iter = pwIterations(env)) {
   return `p1$${iter}$${b64(salt)}$${b64(bits)}`;
 }
 async function verifyPassword(password, stored, env) {
-  const p = String(stored || '').split('
+  const p = String(stored || '').split(String.fromCharCode(36));
+  if (p.length !== 4 || p[0] !== 'p1' || !/^[0-9]+$/.test(p[1])) return { ok: false };
+  const iter = Number(p[1]);
+  // Reject malformed or excessive work factors before invoking PBKDF2.
+  if (!Number.isSafeInteger(iter) || iter < 10000 || iter > 100000) return { ok: false };
+  let salt, expected;
+  try {
+    salt = unb64(p[2]);
+    expected = unb64(p[3]);
+  } catch (_) {
+    return { ok: false };
+  }
+  if (salt.length !== 16 || expected.length !== 32) return { ok: false };
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, await pwKey(password, env), 256);
+  return { ok: safeEq(b64(bits), p[3]), iter };
+}
+
 function checkPasswordPolicy(pw, email) {
   if (typeof pw !== 'string' || pw.length < 8) throw new HttpError(400, 'pw_short');
   if (pw.length > 128) throw new HttpError(400, 'pw_long');
