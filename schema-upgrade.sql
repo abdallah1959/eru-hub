@@ -92,14 +92,14 @@ CREATE TABLE IF NOT EXISTS dm_conversations (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_low_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   user_high_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  CHECK (user_low_id < user_high_id),
   status TEXT NOT NULL DEFAULT 'request'
     CHECK (status IN ('request','accepted','rejected','blocked','closed')),
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   accepted_at INTEGER,
   rejected_at INTEGER,
-  last_message_at INTEGER
+  last_message_at INTEGER,
+  CHECK (user_low_id < user_high_id)
 );
 CREATE INDEX IF NOT EXISTS idx_dm_conversations_status
   ON dm_conversations(status, updated_at);
