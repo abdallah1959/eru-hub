@@ -1185,6 +1185,18 @@ async function oauthUser(c, provider, p) {
   return DB.prepare('SELECT * FROM users WHERE id=?').bind(u.id).first();
 }
 
+async function oauthFacebookResend(c) {
+  const b = await bodyOf(c), token = typeof b.token === 'string' ? b.token : '';
+  if (token.length < 32 || token.length > 80) throw new HttpError(400, 'oauth_pending');
+  await rate(c, 'oauth-facebook-resend:' + clientIp(c), 5, 3600000);
+  const tokenHash = await sha256hex(token);
+  const pending = await c.env.DB.prepare("SELECT email,name FROM oauth_pending WHERE token_hash=? AND provider='facebook' AND expires_at>?")
+    .bind(tokenHash, Date.now()).first();
+  if (!pending) throw new HttpError(400, 'oauth_pending_expired');
+  await sendOtp(c, pending.email, 'oauth_facebook:' + tokenHash, pending.name);
+  return c.send({ ok: true });
+}
+
 async function oauthFacebookVerify(c) {
   const b = await bodyOf(c), token = typeof b.token === 'string' ? b.token : '';
   const code = String(b.code || '').replace(/\D/g, '');
@@ -2720,7 +2732,7 @@ const ROUTES = {
   'POST /api/uni-id/dispute/request': uniIdDisputeRequest, 'POST /api/uni-id/dispute/submit': uniIdDisputeSubmit,
   'POST /api/admin/uni-id/disputes': adminUniIdDisputes, 'POST /api/admin/uni-id/dispute/review': adminUniIdDisputeReview,
   'POST /api/auth/register': authRegister, 'POST /api/auth/verify': authVerify, 'POST /api/auth/resend': authResend,
-  'POST /api/auth/login': authLogin, 'POST /api/auth/forgot': authForgot, 'POST /api/auth/reset': authReset, 'POST /api/auth/forgot-id': authForgotByUni, 'POST /api/auth/reset-by-id': authResetByUni, 'POST /api/auth/facebook/verify': oauthFacebookVerify,
+  'POST /api/auth/login': authLogin, 'POST /api/auth/forgot': authForgot, 'POST /api/auth/reset': authReset, 'POST /api/auth/forgot-id': authForgotByUni, 'POST /api/auth/reset-by-id': authResetByUni, 'POST /api/auth/facebook/verify': oauthFacebookVerify, 'POST /api/auth/facebook/resend': oauthFacebookResend,
   'POST /api/auth/device-verify': authDeviceVerify, 'POST /api/auth/device-resend': authDeviceResend,
   'POST /api/auth/devices': authDevices, 'POST /api/auth/device-revoke': authDeviceRevoke,
   'POST /api/auth/logout': authLogout, 'POST /api/auth/logout-all': authLogoutAll, 'POST /api/auth/exchange': authExchange, 'POST /api/auth/complete': authComplete,
