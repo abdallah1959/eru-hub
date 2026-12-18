@@ -1968,9 +1968,12 @@ async function adminUserAct(c) {
   return c.send({ ok: true });
 }
 async function adminAdmins(c) {
-  await requireAdmin(c);
+  const me = await requireAdmin(c);
   const rows = (await c.env.DB.prepare(`SELECT * FROM users WHERE role IN ('admin','owner') ORDER BY role DESC, id`).all()).results;
-  const inv = (await c.env.DB.prepare('SELECT email, created_at FROM admin_invites ORDER BY created_at DESC').all()).results;
+  // Pending invite e-mail addresses are visible only to the owner who manages them.
+  const inv = me.role === 'owner'
+    ? (await c.env.DB.prepare('SELECT email, created_at FROM admin_invites ORDER BY created_at DESC').all()).results
+    : [];
   return c.send({ items: rows.map(u => userRow(u, { avatar: avatarUrl(c, u) })), invites: inv.map(i => ({ email: i.email, ts: i.created_at })) });
 }
 /* owner adds an admin by e-mail / username / university id (or invites an e-mail that has not registered yet) */
@@ -1991,8 +1994,10 @@ async function adminRemoveInvite(c) {
   const me = await requireAdmin(c);
   if (me.role !== 'owner') throw new HttpError(403, 'owner_only');
   const b = await bodyOf(c);
-  await c.env.DB.prepare('DELETE FROM admin_invites WHERE email=?').bind(oneLine(b.email).toLowerCase()).run();
-  return c.send({ ok: true });
+  const email=oneLine(b.email).toLowerCase();
+  const result=await c.env.DB.prepare('DELETE FROM admin_invites WHERE email=?').bind(email).run();
+  if(result.meta&&result.meta.changes) await audit(c,me,'admin.invite.remove',email);
+  return c.send({ ok: true, removed: !!(result.meta&&result.meta.changes) });
 }
 
 /* ---------- notifications ---------- */
