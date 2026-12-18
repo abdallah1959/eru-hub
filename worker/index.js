@@ -2586,7 +2586,8 @@ async function dmRespond(c) {
   const expected=action==='accept'?'accepted':'rejected';
   if(!after||after.status!==expected) throw new HttpError(409,'request_changed');
   await dmNotify(c,other,action==='accept'?'dm_accepted':'dm_rejected',action==='accept'?'تم قبول طلب المراسلة':'لم يتم قبول طلب المراسلة','chat.html?c='+id,{conversationId:id});
-  return c.send({ok:true,status:expected,expiresAt:action==='accept'?t+DM_TTL:null});
+  // Expiry starts only when each incoming message is first read, never on acceptance.
+  return c.send({ok:true,status:expected});
 }
 async function dmConversations(c) {
   const me=await authUser(c),t=Date.now();
