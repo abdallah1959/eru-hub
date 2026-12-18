@@ -759,10 +759,14 @@ async function authLogin(c) {
   if (!u || !u.pass_hash) {
     DUMMY_HASH = DUMMY_HASH || await hashPassword('dummy-password-for-timing', c.env);
     await verifyPassword(pw, DUMMY_HASH, c.env);
+    if (!u || u.pass_hash) await sentinelEvent(c, 'login_failed', 'medium', null, { reason: 'invalid_credentials' });
     throw new HttpError(401, u && !u.pass_hash ? 'oauth_only' : 'bad');
   }
   const v = await verifyPassword(pw, u.pass_hash, c.env);
-  if (!v.ok) throw new HttpError(401, 'bad');
+  if (!v.ok) {
+    await sentinelEvent(c, 'login_failed', 'medium', null, { reason: 'invalid_credentials' });
+    throw new HttpError(401, 'bad');
+  }
   if (u.banned) throw new HttpError(403, 'banned');
   if (!u.email_verified) {
     try { await sendOtp(c, u.email, 'verify', u.name); } catch (e) { if (!(e instanceof HttpError)) throw e; }
