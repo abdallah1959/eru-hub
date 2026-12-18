@@ -420,3 +420,17 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Fixed a pending-DM UI issue: message reactions are no longer displayed until the recipient accepts the request. This avoids presenting an action that the API correctly rejects while the conversation is pending.
 - Added Arabic and English user-facing text for `captcha_unconfigured` so an incomplete environment does not show a raw internal error code.
 - These automated checks are structural regression guards, not substitutes for HTTP/browser end-to-end tests. Staging still needs a dedicated mail provider, Turnstile pair, OAuth apps, staging frontend origin, and disposable Owner/Admin accounts before full workflow testing.
+
+## Facebook OAuth mailbox-verification flow
+
+- Meta's Graph API User reference documents an email field as the primary profile email when a valid address is available, but does not expose an explicit email_verified claim in the documented field response. The Worker no longer treats presence of this field as verified. (Meta docs: https://developers.facebook.com/docs/graph-api/reference/user/ and https://developers.facebook.com/docs/graph-api/overview/.)
+- Facebook OAuth callback now creates only a short-lived oauth_pending record, sends a one-time code to that email, and redirects to a dedicated verification screen. No account is created and no existing ERU account is linked until the user proves mailbox access with the OTP.
+- OTP purpose is bound to the pending token hash; resend is rate-limited by the hashed mailbox identity and per-IP, and the pending flow expires after 10 minutes. Successful verification consumes both the OTP and pending token before linking/creating the account. The scheduled cleanup removes expired pending records.
+- If an existing Facebook identity's current profile email no longer matches the linked ERU account email, login is rejected rather than silently re-linking it.
+- Added oauth_pending plus its expiry index to schema-upgrade.sql; applied that additive table/index to staging D1 only. Verification: table present, index present, zero pending rows. Production migration has not been applied.
+- Staging has no Facebook app credentials or mail provider, so this flow is source-reviewed and syntax/structural-check tested, not end-to-end tested with Meta or email delivery.
+
+## Latest CI and frontend repair
+- Repaired a malformed GitHub social-login SVG string in account.html that the new inline-script parser caught. The SVG block is now valid JavaScript.
+- GitHub Actions run 50361704153 for head 7b80d41148389205163307ee6874367bb1c11fec completed successfully. It passed Worker ES-module parsing, all security invariants, and inline-script syntax parsing for the edited HTML pages.
+- Current staging Worker deployment 81c9e6bb3f584b6a9f7c8e77ffea2ac4 includes fail-closed CAPTCHA and the Facebook OTP routes. Its D1 binding remains staging-only; oauth_pending table/index are present and empty.
