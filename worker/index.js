@@ -2236,6 +2236,8 @@ async function adminAct(c) {
       const revokedAt=Date.now();
       const results=await DB.batch([
         DB.prepare('UPDATE users SET banned=1 WHERE id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
+        DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.ban',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)")
+          .bind(me.id,String(target.id),Date.now(),target.id),
         DB.prepare('DELETE FROM sessions WHERE user_id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
          DB.prepare('UPDATE push_subs SET user_id=NULL WHERE user_id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
         DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND '+banGuard.sql).bind(revokedAt,target.id,...banGuard.values),
@@ -2244,6 +2246,7 @@ async function adminAct(c) {
         ...identityStatements
       ]);
       if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'user_changed');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
       if (m.status !== 'hidden') await setStatus(c, m, 'hidden');
       break;
     }
