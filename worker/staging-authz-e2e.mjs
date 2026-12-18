@@ -8,7 +8,10 @@ const ownerToken = process.env.ERU_E2E_OWNER_TOKEN || '';
 assert.ok(base, 'ERU_E2E_BASE_URL is required');
 const parsedBase = new URL(base);
 assert.equal(parsedBase.protocol, 'https:', 'E2E must use HTTPS');
-assert.ok(parsedBase.hostname.startsWith('eru-student-hub-api-staging-qa.'), 'Refusing to run against anything except the isolated staging Worker');
+assert.equal(parsedBase.hostname, 'eru-student-hub-api-staging-qa.abdoaali167.workers.dev', 'Refusing to run against anything except the exact isolated staging Worker');
+assert.equal(parsedBase.pathname, '/', 'ERU_E2E_BASE_URL must be the Worker origin only');
+assert.equal(parsedBase.search, '', 'ERU_E2E_BASE_URL must not contain query parameters');
+assert.equal(parsedBase.hash, '', 'ERU_E2E_BASE_URL must not contain a fragment');
 assert.ok(adminToken && ownerToken, 'Both staging Admin and Owner tokens are required');
 assert.notEqual(adminToken, ownerToken, 'Admin and Owner must be separate test accounts');
 
