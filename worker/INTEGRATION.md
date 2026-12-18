@@ -271,3 +271,12 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Review found that appeal approval previously read a pending appeal, then batched a conditional appeal-status update alongside unconditional account-unban and identity-ban-clear statements. Two concurrent reviewers could race: a losing approval request could still execute its unban side effects after another review had already decided the appeal.
 - Account unban and each identity-ban clear now require the same appeal row to be in `approved` state and attributed to the approving reviewer. A losing concurrent review therefore cannot perform those side effects.
 - This is a source-level race-condition fix. A staging concurrency test with opposing approve/reject requests is still required; the current staging Worker does not expose the full admin API.
+
+
+## DM report content minimization and review-state guard (2026-12-18)
+
+- A participant report now stores message content only when the participant explicitly selects a message. In that case, the snapshot contains only that message, with its body truncated to 300 characters. A report without a selected message stores no conversation-message content.
+- The report detail endpoint still requires an administrator and returns only the report's stored snapshot; it does not expose a conversation/thread browsing endpoint. Opening report details now creates an audit event containing the report ID and whether a target message was attached, never the message body.
+- Review updates are conditional on the report still being pending or reviewing. Once a report is resolved or dismissed, later requests cannot overwrite or reopen that decision; a stale/concurrent reviewer receives a conflict response.
+- This is a source-level privacy and state-transition fix. Runtime tests for participant-only report creation, no-message snapshots, bounded message snapshots, admin authorization, audit events, and competing review requests remain pending because the staging Worker still exposes only read-only health/schema endpoints.
+- No production deployment, migration, data change, or PR merge was performed.
