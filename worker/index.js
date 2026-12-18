@@ -356,6 +356,14 @@ async function audit(c, u, action, target, meta) {
   try { await c.env.DB.prepare('INSERT INTO audit (user_id,action,target,meta,created_at) VALUES (?,?,?,?,?)').bind(u ? u.id : null, action, target == null ? null : String(target), meta ? JSON.stringify(meta).slice(0, 500) : null, Date.now()).run(); } catch (_) {}
 }
 
+// Unlike general best-effort audit telemetry, sensitive report-content access fails closed:
+// do not return private message text unless its access event was persisted successfully.
+async function auditRequired(c, u, action, target, meta) {
+  await c.env.DB.prepare('INSERT INTO audit (user_id,action,target,meta,created_at) VALUES (?,?,?,?,?)')
+    .bind(u ? u.id : null, action, target == null ? null : String(target),
+      meta ? JSON.stringify(meta).slice(0, 500) : null, Date.now()).run();
+}
+
 /* ===================== accounts (email + password) ===================== */
 
 const ownerEmails = env => String(env.OWNER_EMAIL || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
@@ -2413,7 +2421,7 @@ async function dmAdminReviewReport(c) {
   if(!id||!['reviewing','resolved','dismissed'].includes(status)) throw new HttpError(400,'report_status');
   // Reports may move pending -> reviewing/resolved/dismissed or reviewing -> resolved/dismissed.
   // Terminal decisions cannot be reopened or overwritten by a later reviewer.
-  const allowedFrom=status==='reviewing' ? "status IN ('pending','reviewing')" : "status IN ('pending','reviewing')";
+  const allowedFrom=status==='reviewing' ? "status='pending'" : "status IN ('pending','reviewing')";
   const r=await c.env.DB.prepare("UPDATE dm_reports SET status=?,reviewed_at=?,reviewed_by=? WHERE id=? AND "+allowedFrom)
     .bind(status,Date.now(),me.id,id).run();
   if(!r.meta||!r.meta.changes) {
@@ -2432,7 +2440,7 @@ async function dmAdminReport(c) {
   if(!r) throw new HttpError(404,'report_not_found');
   let snapshot={}; try{snapshot=JSON.parse(r.snapshot_json||'{}');}catch(_){}
   // Record access to user-reported message content without copying any message text to the audit log.
-  await audit(c,me,'dm.report.view',String(id),{hasReportedMessage:!!r.message_id});
+  await auditRequired(c,me,'dm.report.view',String(id),{hasReportedMessage:!!r.message_id});
   return c.send({ok:true,report:{...r,snapshot}});
 }
 
