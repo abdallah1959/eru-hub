@@ -383,3 +383,20 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 
 ## Admin appeal-list runtime reference fix
 - The admin appeal listing now retains the authenticated admin object returned by `requireAdmin()` before applying owner-only versus masked e-mail output. Previously the handler referenced an undeclared `me` variable and would fail at runtime when listing appeals. This was a source-level correction; the route still needs staging verification.
+
+## Full feature-branch Worker deployed to isolated staging (2026-12-18)
+
+- Replaced the read-only smoke-test script on `eru-student-hub-api-staging-qa` with the current `worker/index.js` from `feature/platform-hardening` using the Cloudflare Workers API. The deployment is attached only to D1 `eru-voice-staging-qa` (`91e11b2e-3e87-4020-aa5a-c0b964b59c2e`). Production Worker `eru-student-hub-api` and production D1 were not changed.
+- Staging bindings verified after upload: D1 `DB`, secret bindings `HASH_SALT`, `OTP_SECRET`, `PASSWORD_PEPPER`, and plain-text `SITE_URL=https://staging.invalid/` plus empty `ALLOWED_ORIGINS`. The three staging secrets were freshly generated random values; their values were not read back or recorded.
+- Added the `uni_id_disputes` table and its status/open-ID indexes to the staging D1 database only. Verification query returned: dispute table present, both indexes present, 0 foreign-key violations, 0 users, and 0 sessions.
+- This is a full Worker code deployment, but not a complete integration-ready environment: no mail provider credentials are configured (`MAIL_PROVIDER` is unset), no Turnstile secret/site key is configured, no Google/GitHub/Facebook OAuth credentials are configured, and no owner account is seeded. Therefore OTP delivery, CAPTCHA enforcement, OAuth, and authenticated owner/admin flows cannot yet pass end-to-end tests. Do not treat staging as public beta or use real student data.
+- Cloudflare upload returned deployment ID `eae0970377f54a84ba3269c5000da628`, entry point `worker.js`, handlers `fetch`, `scheduled`, and `queue`. Worker settings confirm the D1 binding and secret names. External HTTP invocation of `/api/health` was not verified in this session because the web fetch endpoint was inaccessible; confirm with a direct browser/curl request before counting an HTTP smoke test.
+- No production deployment, production migration, or PR merge occurred.
+
+### Staging test readiness checklist
+1. Verify `GET /api/health` and `GET /api/config` on the staging Worker URL.
+2. Configure a dedicated staging-only mail provider and sender; never reuse production mail credentials unless explicitly approved and isolated.
+3. Configure a separate staging Turnstile site/secret pair if CAPTCHA behavior is to be tested.
+4. Configure test-only OAuth apps with callbacks pointing only to the staging Worker and staging frontend.
+5. Create disposable test accounts and owner/admin roles only in staging, then run the registration, duplicate-ID, recovery, owner/admin, DM request/read/expiry, and dispute workflows.
+6. Keep `ALLOWED_ORIGINS` empty until a dedicated staging frontend origin is known; then allow only that exact origin.
