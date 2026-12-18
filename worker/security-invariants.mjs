@@ -316,6 +316,18 @@ check('Facebook email is independently verified before identity linking', () => 
   assert.ok(account.includes("location.href = S.next || 'index.html'"));
   assert.equal((account.match(/e_oauth_pending:/g) || []).length, 2, 'Facebook invalid-pending error must be translated in Arabic and English');
 });
+check('Queued private push jobs revalidate account ownership at delivery time', () => {
+  const delivery = section(worker, 'async function processChunk(env, jobId, ids)', '/* creates the job and fans it out');
+  assert.ok(delivery.includes('const { sql, params } = audienceSql(job)'));
+  assert.ok(delivery.includes('WHERE id IN (${ph}) AND ${sql}'));
+  assert.ok(delivery.includes('.bind(...ids, ...params)'));
+  assert.ok(delivery.indexOf('audienceSql(job)') < delivery.indexOf('SELECT * FROM push_subs'));
+  const globalLogout = section(worker, 'async function authLogoutAll(', 'async function authExchange(');
+  assert.ok(globalLogout.includes('UPDATE push_subs SET user_id=NULL WHERE user_id=?'));
+  const passwordReset = section(worker, 'async function authReset(', 'async function authLogout(');
+  assert.ok(passwordReset.includes('UPDATE push_subs SET user_id=NULL WHERE user_id=?'));
+  assert.ok(delivery.includes('failed += ids.length - subs.length'));
+});
 check('Push subscription ownership is enforced for registration, settings and removal', () => {
   const subscribe = section(worker, 'async function pushSubscribe(', 'async function pushUnsubscribe(');
   assert.ok(subscribe.includes('user_id=COALESCE(excluded.user_id,push_subs.user_id)'));
