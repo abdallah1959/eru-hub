@@ -58,9 +58,17 @@ This branch is an additive foundation for the requested platform upgrade. It is 
 - Edge security headers/CSP, CSRF review, input/output encoding, OAuth state/PKCE where supported, and endpoint authorization tests.
 - Test migration on a copy of D1, then staging Worker, then production with rollback plan.
 
-## Important deployment note
+## Important deployment note — updated 19 Dec 2026
 
-This branch contains only the additive D1 schema and the audit/implementation plan. It does not deploy schema changes, change live user records, or claim feature completion. The migration is intentionally additive and should be applied only after a D1 backup and code paths are ready.
+This branch contains the additive D1 schema, an integrated Worker source snapshot, and the corresponding frontend/API changes for the hardening features described below. These are branch changes, not proof that the features are live in Production.
+
+- The migration tables are present only in the isolated Staging D1 database; none of the 21 migration tables is present in Production D1.
+- The hardening Worker and frontend changes have not been deployed to Production. The deployed Production Worker remains on the baseline implementation.
+- Production data and settings were inspected read-only during the latest review. No Production D1 writes, migrations, Worker deployments, secret changes, or frontend publication were performed.
+- Before Production rollout, take and verify a restorable D1 backup, review the additive migration against the live schema, and coordinate the migration, Worker version, frontend hosting, and provider configuration.
+- Facebook OAuth remains disabled until the Meta app credentials and callback are configured. Manual runtime acceptance remains unverified and must not be described as passed.
+
+The migration is intentionally additive, but it must still be applied only after backup and a reviewed rollout plan.
 
 ## تحديث التنفيذ — 18 ديسمبر 2026
 
