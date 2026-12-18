@@ -480,13 +480,24 @@ async function checkOtp(c, email, purpose, code, consume = true) {
 
 async function sessionReply(c, u, extra, trustedToken, trustedDeviceId) {
   await applyRole(c, u);
-  const token = await createSession(c, u.id);
-  if (trustedDeviceId) await c.env.DB.prepare('INSERT OR REPLACE INTO session_device_links (session_hash,device_id,created_at) VALUES (?,?,?)').bind(await sha256hex(token), trustedDeviceId, Date.now()).run();
+  const token = randomToken(32), t = Date.now(), sessionHash = await sha256hex(token);
+  const expires = t + LIM.sessionDays * 86400000;
+  const ua = (c.req.headers.get('User-Agent') || '').slice(0, 120);
+  const statements = trustedDeviceId ? [
+    c.env.DB.prepare('INSERT INTO sessions (token_hash,user_id,created_at,expires_at,ua) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM trusted_devices WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>?)').bind(sessionHash, u.id, t, expires, ua, trustedDeviceId, u.id, t),
+    c.env.DB.prepare('INSERT INTO session_device_links (session_hash,device_id,created_at) SELECT ?,id,? FROM trusted_devices WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>? AND EXISTS (SELECT 1 FROM sessions WHERE token_hash=? AND user_id=?)').bind(sessionHash, t, trustedDeviceId, u.id, t, sessionHash, u.id),
+    c.env.DB.prepare('UPDATE users SET last_login=? WHERE id=?').bind(t, u.id)
+  ] : [
+    c.env.DB.prepare('INSERT INTO sessions (token_hash,user_id,created_at,expires_at,ua) VALUES (?,?,?,?,?)').bind(sessionHash, u.id, t, expires, ua),
+    c.env.DB.prepare('UPDATE users SET last_login=? WHERE id=?').bind(t, u.id)
+  ];
+  const saved = await c.env.DB.batch(statements);
+  if (!saved[0]?.meta || saved[0].meta.changes !== 1 || (trustedDeviceId && (!saved[1]?.meta || saved[1].meta.changes !== 1))) throw new HttpError(409, 'device_retry');
+  if (Math.random() < 0.05) await c.env.DB.prepare('DELETE FROM sessions WHERE expires_at<?').bind(t).run();
   const result = { ok: true, token, user: selfUser(c, u), ...extra };
   if (trustedToken) result.trustedDeviceToken = trustedToken;
   return c.send(result);
 }
-
 async function identityHash(c,type,value) {
   const normalized=type==='email'?String(value||'').trim().toLowerCase():oneLine(value||'').toLowerCase();
   if(!normalized) return null;
@@ -775,10 +786,9 @@ async function authExchange(c) {
   const code = typeof b.code === 'string' ? b.code : '';
   if (code.length < 20 || code.length > 80) throw new HttpError(400, 'bad');
   const h = await sha256hex(code);
-  const row = await c.env.DB.prepare('SELECT * FROM login_codes WHERE code_hash=?').bind(h).first();
+  // Consume the short-lived OAuth code and retrieve its owner atomically.
+  const row = await c.env.DB.prepare('DELETE FROM login_codes WHERE code_hash=? AND expires_at>? RETURNING user_id').bind(h, Date.now()).first();
   if (!row) throw new HttpError(400, 'bad');
-  const del = await c.env.DB.prepare('DELETE FROM login_codes WHERE code_hash=? AND expires_at>?').bind(h, Date.now()).run();
-  if (!del.meta || del.meta.changes !== 1) throw new HttpError(400, 'bad');
   const u = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(row.user_id).first();
   if (!u || u.banned || !u.email_verified || await identityBanned(c, 'email', u.email) || await identityBanned(c, 'university_id', u.uni_id)) throw new HttpError(403, 'banned');
   const known = await trustedDevice(c, u.id, b.deviceToken);
