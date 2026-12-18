@@ -1909,11 +1909,7 @@ async function appealRequest(c) {
   const u=await byEmail(c,email);
   if(u&&u.banned) {
     try { await sendOtp(c,email,'appeal',u.name); }
-    catch(e) {
-      if(e instanceof HttpError && ['otp_wait','otp_slow'].includes(e.code)) throw e;
-      if(e instanceof HttpError && ['mail','mail_unconfigured'].includes(e.code)) throw e;
-      console.error('appeal otp',String(e&&e.message||e));
-    }
+    catch(e) { console.error('appeal otp',String(e&&e.code||'error')); }
   }
   return c.send({ok:true});
 }
