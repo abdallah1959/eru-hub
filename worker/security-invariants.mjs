@@ -119,6 +119,7 @@ check('Facebook email is independently verified before identity linking', () => 
   assert.ok(verify.includes("identityBanned(c, 'email', claimed.email)"));
   assert.ok(verify.includes("oauthUser(c, 'facebook', profile)"));
   assert.match(schema, /CREATE TABLE IF NOT EXISTS oauth_pending/);
+  assert.ok(schema.includes('CREATE INDEX IF NOT EXISTS idx_oauth_pending_expiry ON oauth_pending(expires_at)'));
   assert.ok(account.includes('/api/auth/facebook/verify'));
   assert.ok(account.includes('/api/auth/facebook/resend'));
   const start = account.indexOf("const h = new URLSearchParams(location.hash.slice(1))");
