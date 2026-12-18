@@ -506,3 +506,12 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Added a regression invariant covering cleanup-before-recheck and the duplicate-ID error mapping. GitHub Actions run 50366360273 passed Worker module parsing and all 20 structural invariants.
 - The combined Worker batch (live Owner-authority SQL guards plus duplicate-ID race handling) is deployed to isolated staging: deployment 4a5f89bd858942c5baa2e862ed7d1c6d, 100% traffic. No production Worker/D1 or static frontend was changed.
 - No authenticated registration/browser end-to-end test was possible because staging does not yet have the required CAPTCHA and mail-provider configuration.
+
+## OAuth avatar fetch hardening — 2026-12-18
+
+- Server-side avatar imports now accept HTTPS URLs only from the expected provider image hosts: Google googleusercontent.com subdomains, Facebook fbcdn.net / fbsbx.com subdomains, and GitHub avatars.githubusercontent.com.
+- Avatar fetches use manual redirect handling, so a trusted image host cannot redirect the Worker to an arbitrary URL. Invalid/unrecognized avatar URLs are not stored as external profile images.
+- Added a security regression invariant for provider-host allowlisting, redirect behavior, and both OAuth avatar persistence paths.
+- GitHub Actions PR run 50367618831 passed Worker ES-module parsing and all 21 structural security invariants. An earlier failed run exposed a test-regex typo and an over-broad redirect assertion; both were corrected before the passing run.
+- Deployed the corrected Worker to isolated staging only: deployment eee6e3cd-cb25-49b5-9d50-99db470d33d2, 100% traffic. Cloudflare architecture inspection confirmed the staging D1 binding and existing schedule remain connected.
+- No production Worker, production D1, static frontend, or PR merge was changed. This is a source/CI/staging deployment check, not an authenticated OAuth or browser end-to-end test.
