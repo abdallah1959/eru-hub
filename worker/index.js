@@ -2106,6 +2106,15 @@ async function dmAdminReports(c) {
   const r=await c.env.DB.prepare("SELECT id,conversation_id,reporter_user_id,message_id,reason,status,created_at FROM dm_reports WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT ?").bind(before,before,limit).all();
   return c.send({ok:true,reports:r.results||[]});
 }
+async function dmAdminReviewReport(c) {
+  const me=await requireAdmin(c),b=await bodyOf(c),id=toInt(b.reportId),status=String(b.status||'');
+  if(!id||!['reviewing','resolved','dismissed'].includes(status)) throw new HttpError(400,'report_status');
+  const r=await c.env.DB.prepare("UPDATE dm_reports SET status=?,reviewed_at=?,reviewed_by=? WHERE id=?")
+    .bind(status,Date.now(),me.id,id).run();
+  if(!r.meta||!r.meta.changes) throw new HttpError(404,'report_not_found');
+  await audit(c,me,'dm.report.review',String(id),{status});
+  return c.send({ok:true,status});
+}
 async function dmAdminReport(c) {
   await requireAdmin(c);
   const b=await bodyOf(c),id=toInt(b.reportId);
@@ -2141,7 +2150,7 @@ const ROUTES = {
   'POST /api/dm/conversations': dmConversations, 'POST /api/dm/messages': dmMessages,
   'POST /api/dm/send': dmSend, 'POST /api/dm/react': dmReact, 'POST /api/dm/block': dmBlock,
   'POST /api/dm/report': dmReport, 'POST /api/admin/dm/reports': dmAdminReports,
-  'POST /api/admin/dm/report': dmAdminReport, 'POST /api/me/update': meUpdate, 'POST /api/me/avatar': meAvatar, 'POST /api/me/avatar/remove': meAvatarRemove, 'POST /api/me/delete': meDelete,
+  'POST /api/admin/dm/report': dmAdminReport, 'POST /api/admin/dm/report/review': dmAdminReviewReport, 'POST /api/me/update': meUpdate, 'POST /api/me/avatar': meAvatar, 'POST /api/me/avatar/remove': meAvatarRemove, 'POST /api/me/delete': meDelete,
   'POST /api/user': userCard, 'GET /api/user': userCard,
   'GET /api/feed': feed, 'POST /api/feed': feed, 'GET /api/replies': repliesList, 'POST /api/replies': repliesList,
   'GET /api/new': whatsNew, 'POST /api/new': whatsNew, 'POST /api/mine': mineList,
