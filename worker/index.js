@@ -568,7 +568,7 @@ async function authRegister(c) {
   await rate(c, 'reg:' + clientIp(c), 8, 3600e3);
 
   if (await identityBanned(c, 'email', email) || await identityBanned(c, 'university_id', uni)) throw new HttpError(403, 'banned');
-  const duplicateUni = await c.env.DB.prepare(`SELECT 1 FROM users WHERE uni_id=? UNION ALL SELECT 1 FROM pending_registrations WHERE uni_id=? AND email<>? LIMIT 1`).bind(uni, uni, email).first();
+  const duplicateUni = await c.env.DB.prepare(`SELECT 1 FROM users WHERE uni_id=? AND email<>? UNION ALL SELECT 1 FROM pending_registrations WHERE uni_id=? AND email<>? LIMIT 1`).bind(uni, email, uni, email).first();
   if (duplicateUni) throw new HttpError(409, 'uni_id_taken');
   const existingUser = await byEmail(c, email);
   if (existingUser && existingUser.email_verified) throw new HttpError(409, 'exists');
