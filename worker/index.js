@@ -2879,9 +2879,15 @@ async function dmAdminReport(c) {
 
 async function dmCleanupTick(env) {
   const t=Date.now();
-  await env.DB.prepare("DELETE FROM dm_messages WHERE expires_at IS NOT NULL AND expires_at<=?").bind(t).run();
+  // Remove stale in-app message alerts in the same D1 batch as their expired messages.
+  // The notification payload contains IDs only; it must not outlive the message it points to.
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM notifications WHERE kind='dm_message' AND COALESCE(CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.messageId') END,0) IN (SELECT id FROM dm_messages WHERE expires_at IS NOT NULL AND expires_at<=?)").bind(t),
+    env.DB.prepare("DELETE FROM dm_messages WHERE expires_at IS NOT NULL AND expires_at<=?").bind(t)
+  ]);
   await env.DB.prepare('DELETE FROM oauth_pending WHERE expires_at<=?').bind(t).run();
   // Accepted conversations remain available; each message expires independently 24 hours after its recipient reads it.
+  // Explicit report snapshots remain until the report/conversation lifecycle removes them.
 }
 
 /* ===================== router ===================== */
