@@ -27,14 +27,14 @@ function check(name, fn) { fn(); checks.push(name); }
 check('OTP flows explain where to find verification emails in both locales', () => {
   assert.ok(account.includes("mailHint: 'لو مش لاقي الرسالة"));
   assert.ok(account.includes("mailHint: 'If you cannot find the email"));
-  assert.ok(account.includes("const mailHintHTML = () =>"));
+  assert.ok(account.includes("const otpMailHintHTML = () =>"));
   const flows = [
     section(account, 'function vDevice()', 'function vRegister()'),
     section(account, 'function vVerify()', 'function vFacebookVerify()'),
     section(account, 'function vFacebookVerify()', 'function vForgot()'),
     account.slice(account.indexOf('function vReset()'), account.indexOf('function vReset()') + 600)
   ];
-  assert.ok(flows.every(block => block.includes('mailHintHTML()')), 'all four OTP flows must show inbox and spam guidance');
+  assert.ok(flows.every(block => block.includes('otpMailHintHTML()')), 'all four OTP flows must show inbox and spam guidance');
 });
 
 
