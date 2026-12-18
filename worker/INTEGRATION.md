@@ -33,3 +33,14 @@ Apply the root `schema-upgrade.sql` to a disposable/staging D1 database first. I
 ## Deployment state
 
 No production D1 migration or Worker deployment has been performed. The live Worker remains unchanged by these patches.
+
+
+## Security Sentinel patch
+
+The initial owner-only Sentinel integration artifact is `security-sentinel.patch.js`.
+It provides best-effort event logging with keyed hashes, allowlisted details,
+burst deduplication, and owner-only list/review handlers. It is not wired into
+the production Worker. Before integration, reconcile helper names and owner-role
+representation with the actual Worker source, then test against staging D1.
+Never pass request bodies, credentials, OTPs, tokens, or private-message content
+to the event logger.
