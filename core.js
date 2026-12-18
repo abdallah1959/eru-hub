@@ -218,8 +218,7 @@
       await paintBell(); openNews();
     };
     if (items.length) { LS.set(NEWS_SEEN, items[0].id); }
-    const d = bellBtn.querySelector('.e-dot');
-    if (d && !notices.some(i => !i.readAt)) d.remove();
+    paintBell();
   }
   function paintBar() {
     if (!bar) return;
