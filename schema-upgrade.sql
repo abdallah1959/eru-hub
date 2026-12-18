@@ -281,3 +281,22 @@ CREATE TABLE IF NOT EXISTS drive_audit (
 );
 CREATE INDEX IF NOT EXISTS idx_drive_audit_created
   ON drive_audit(created_at DESC);
+
+
+-- Six-digit university IDs must be unique for new and pending accounts.
+-- Before applying this migration to a database with existing users, run:
+-- SELECT uni_id, COUNT(*) FROM users WHERE uni_id GLOB '[0-9][0-9][0-9][0-9][0-9][0-9]' GROUP BY uni_id HAVING COUNT(*) > 1;
+-- Resolve any returned duplicates before creating the unique index.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uni_id_six_unique
+  ON users(uni_id)
+  WHERE length(uni_id)=6 AND uni_id GLOB '[0-9][0-9][0-9][0-9][0-9][0-9]';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_registrations_uni_id_six_unique
+  ON pending_registrations(uni_id)
+  WHERE length(uni_id)=6 AND uni_id GLOB '[0-9][0-9][0-9][0-9][0-9][0-9]';
+
+-- Upgrade existing unread messages to read-relative expiry. Unread messages
+-- remain until the recipient opens them; read messages expire 24 hours later.
+UPDATE dm_messages SET expires_at=read_at+86400000
+  WHERE read_at IS NOT NULL AND deleted_at IS NULL;
+UPDATE dm_messages SET expires_at=NULL
+  WHERE read_at IS NULL AND deleted_at IS NULL;
