@@ -1087,7 +1087,20 @@ async function meUpdate(c) {
   const sets = [], vals = [];
   if (b.name !== undefined) { sets.push('name=?'); vals.push(validName(c, b.name, u)); }
   if (b.bio !== undefined) { const bio = clean(b.bio).replace(/\n{2,}/g, '\n').slice(0, LIM.bio); sets.push('bio=?'); vals.push(bio); }
-  if (b.uniId !== undefined) { sets.push('uni_id=?', 'profile_done=1'); vals.push(validUni(b.uniId)); }
+  if (b.uniId !== undefined) {
+    const nextUni = validUni(b.uniId);
+    const currentUni = oneLine(u.uni_id || '');
+    if (currentUni && currentUni.toLowerCase() !== nextUni.toLowerCase()) {
+      // University identity is a security/recovery attribute, not a freely editable profile field.
+      throw new HttpError(409, 'uni_id_locked');
+    }
+    if (!currentUni) {
+      if (await identityBanned(c, 'university_id', nextUni)) throw new HttpError(403, 'banned');
+      const existingUni = await c.env.DB.prepare('SELECT id FROM users WHERE lower(uni_id)=lower(?) AND id<>? LIMIT 1').bind(nextUni, u.id).first();
+      if (existingUni) throw new HttpError(409, 'uni_id_taken');
+      sets.push('uni_id=?', 'profile_done=1'); vals.push(nextUni);
+    }
+  }
   if (b.username !== undefined) {
     const un = String(b.username).toLowerCase().trim();
     if (!/^[a-z0-9_.]{3,20}$/.test(un) || /^[._]|[._]$/.test(un)) throw new HttpError(400, 'username');
