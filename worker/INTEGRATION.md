@@ -498,3 +498,11 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Regression coverage increased to 19 structural checks. GitHub Actions run 50365868351 passed Worker module parsing and all 19 invariants.
 - Updated Worker deployed to isolated staging only: deployment d359e82c-f6df-4417-a883-6fb623c8b99a, version d359e82c-f6df-4417-a883-6fb623c8b99a, 100% traffic. Cloudflare's architecture view confirms the staging DB binding and existing schedule remain configured.
 - No production Worker, production D1, or static frontend was changed. These are source/CI checks and a staging deployment; no authenticated browser end-to-end Owner/Admin role workflow has been run.
+
+
+## Duplicate university-ID registration race — 2026-12-18
+
+- Registration already performs an early duplicate check, but a concurrent registration could win the unique-index race after that check. The pending-registration insert catch now removes the just-created verification OTP, rechecks registered and pending records for the same six-digit university ID, and returns the existing `uni_id_taken` response instead of a generic server error when the race is confirmed.
+- Added a regression invariant covering cleanup-before-recheck and the duplicate-ID error mapping. GitHub Actions run 50366360273 passed Worker module parsing and all 20 structural invariants.
+- The combined Worker batch (live Owner-authority SQL guards plus duplicate-ID race handling) is deployed to isolated staging: deployment 4a5f89bd858942c5baa2e862ed7d1c6d, 100% traffic. No production Worker/D1 or static frontend was changed.
+- No authenticated registration/browser end-to-end test was possible because staging does not yet have the required CAPTCHA and mail-provider configuration.
