@@ -59,6 +59,34 @@ check('Failed password attempts are recorded without storing the submitted ident
   assert.ok(review.includes('await sentinelRequireOwner(c)'));
   assert.ok(review.includes('WHERE id=? AND reviewed_at IS NULL'));
 });
+check('Google Apps Script mail URLs are pinned to HTTPS deployment endpoints before sending secrets', () => {
+  const helper = section(worker, 'function gasMailUrl(env)', 'async function sendMail(c, to, subject, html, text)');
+  assert.ok(helper.includes("url.protocol !== 'https:'"));
+  assert.ok(helper.includes("url.hostname !== 'script.google.com'"));
+  assert.ok(helper.includes("url.username || url.password || url.port || url.search || url.hash"));
+  assert.ok(helper.includes("/^\\/macros\\/s\\/[A-Za-z0-9_-]+\\/exec\\/?$/"));
+  const sandbox = {
+    URL,
+    HttpError: class HttpError extends Error {
+      constructor(status, code) { super(code); this.status = status; this.code = code; }
+    }
+  };
+  vm.runInNewContext(helper + '\\nglobalThis.validateGasUrl = gasMailUrl;', sandbox);
+  const valid = 'https://script.google.com/macros/s/AKfycbx_123-abc/exec';
+  assert.equal(sandbox.validateGasUrl({ MAIL_URL: valid }), valid + '/');
+  for (const MAIL_URL of [
+    '', 'http://script.google.com/macros/s/AKfycbx/exec',
+    'https://evil.example/macros/s/AKfycbx/exec',
+    'https://user:pass@script.google.com/macros/s/AKfycbx/exec',
+    'https://script.google.com.evil.example/macros/s/AKfycbx/exec',
+    'https://script.google.com/macros/other/AKfycbx/exec',
+    'https://script.google.com/macros/s/AKfycbx/exec?redirect=https://evil.example'
+  ]) {
+    assert.throws(() => sandbox.validateGasUrl({ MAIL_URL }), e => e.code === 'mail_unconfigured');
+  }
+  const sendMail = section(worker, 'async function sendMail(c, to, subject, html, text)', '/* ---------- passwords');
+  assert.ok(sendMail.indexOf('gasMailUrl(e)') < sendMail.indexOf('fetch(mailUrl'));
+});
 check('CAPTCHA fails closed when unconfigured', () => {
   const s = section(worker, 'async function captcha(c, token)', '/* ---------- Telegram');
   assert.match(s, /if\s*\(!secret\)\s*throw new HttpError\(503,\s*'captcha_unconfigured'\)/);
