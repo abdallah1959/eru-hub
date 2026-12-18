@@ -332,7 +332,7 @@ function vFacebookVerify() {
     const u = S.user; setHead(d('already'), '');
     view.innerHTML = `<div class="me">${E.avatar(u, 52)}<div><b>${esc(u.name)}</b> ${E.badge(u)}<div class="e-hint">@${esc(u.username)}</div></div></div>
       <div style="display:grid;gap:10px;margin-top:14px"><a class="e-btn" href="${esc(S.next || 'index.html')}">${d('home')}</a><a class="e-btn ghost" href="me.html">${d('mine')}</a><button class="e-btn ghost" id="out">${d('out')}</button></div>`;
-    $('out').onclick = async () => { try { await E.api('/api/auth/logout'); } catch (_) {} E.clearSession(); go('login'); };
+    $('out').onclick = async () => { await E.push.disable().catch(() => {}); try { await E.api('/api/auth/logout'); } catch (_) {} E.clearSession(); go('login'); };
   }
   function finish(r) {
     E.setSession(r.token, r.user); S.user = r.user;
