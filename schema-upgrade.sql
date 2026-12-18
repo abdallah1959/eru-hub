@@ -224,6 +224,8 @@ CREATE TABLE IF NOT EXISTS ban_appeals (
 );
 CREATE INDEX IF NOT EXISTS idx_ban_appeals_status
   ON ban_appeals(status, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ban_appeals_pending_user
+  ON ban_appeals(user_id) WHERE status='pending' AND user_id IS NOT NULL;
 
 -- Durable in-app notification history is the source of truth; Push is delivery only.
 CREATE TABLE IF NOT EXISTS notifications (
