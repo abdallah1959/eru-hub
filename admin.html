@@ -88,7 +88,7 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
     timer = setInterval(() => { if (document.visibilityState === 'visible' && !document.activeElement.matches('textarea,input')) refresh(true); }, 30000);
   }
   function shell() {
-    const T = [['msgs', '📥 الرسائل', (sum.pending || 0) + (sum.priv || 0) + (sum.reported || 0)], ['users', '👥 الأعضاء', 0], ['push', '📣 الإشعارات', 0], ['drive', '📁 الدرايف', 0], ['admins', '🛡️ المشرفين', 0], ['status', '⚙️ الحالة', 0]];
+    const T = [['msgs', '📥 الرسائل', (sum.pending || 0) + (sum.priv || 0) + (sum.reported || 0)], ['users', '👥 الأعضاء', 0], ['exams', '🗓️ الامتحانات', 0], ['push', '📣 الإشعارات', 0], ['drive', '📁 الدرايف', 0], ['admins', '🛡️ المشرفين', 0], ['status', '⚙️ الحالة', 0]];
     $('app').innerHTML = `<div class="tabs" id="tabs">${T.map(([k, l, n]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<b>${n}</b>` : ''}</button>`).join('')}</div><div id="pane"></div>`;
     $('tabs').onclick = e => { const b = e.target.closest('[data-t]'); if (b) { tab = b.dataset.t; open = {}; shell(); refresh(); } };
   }
@@ -96,7 +96,7 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
     try {
       sum = await call('/api/admin/summary');
       const old = $('tabs'); const keep = old ? old.scrollLeft : 0; shell(); $('tabs').scrollLeft = keep;
-      await ({ msgs: tMsgs, users: tUsers, push: tPush, drive: tDrive, admins: tAdmins, status: tStatus })[tab]();
+      await ({ msgs: tMsgs, users: tUsers, exams: tExams, push: tPush, drive: tDrive, admins: tAdmins, status: tStatus })[tab]();
     } catch (e) { if (!quiet) bad(e); }
   }
 
@@ -205,6 +205,45 @@ Content-Type: application/json
         ${isOwner() && u.role === 'admin' ? `<button class="e-btn sm danger" data-ua="demote" data-id="${u.id}">شيل الإشراف</button>` : ''}</div></div>`).join('')}
       ${r.invites.length ? '<h3 style="margin:16px 4px 0">دعوات مستنية</h3>' + r.invites.map(i => `<div class="card2"><div class="row"><span class="mono" style="flex:1">${esc(i.email)}</span><span class="meta">${ago(i.ts)}</span>${isOwner() ? `<button class="e-btn sm ghost" data-inv="${esc(i.email)}">إلغاء</button>` : ''}</div></div>`).join('') : ''}`;
     const aa = $('aa'); if (aa) aa.onclick = async () => { const v = $('ai').value.trim(); if (!v) return; try { const x = await call('/api/admin/add-admin', { ident: v }); E.toast(x.invited ? `اتبعتله دعوة (${x.invited})` : `${x.user} بقى مشرف ✅`); refresh(); } catch (e) { bad(e); } };
+  }
+
+  /* ================= final exams ================= */
+  const EXAM_TITLES = {
+    ph101: 'Physics', mth102: 'Linear Algebra', mth101: 'Mathematics-1',
+    is101: 'Information Systems', hm001: 'English Language 1', cs101: 'Computer Science'
+  };
+  async function tExams() {
+    const r = await call('/api/exams');
+    const exams = r.exams || [];
+    $('pane').innerHTML = `<div class="card2">
+      <div class="row"><b>🗓️ إدارة امتحانات الفرقة الأولى</b><span class="chip b">تظهر التعديلات لكل الطلاب</span></div>
+      <p class="meta">عدّل تاريخ أو وقت كل امتحان، وحدّد «تم الامتحان» بعد انعقاده. لن تتغير الحالة تلقائيًا بمجرد مرور التاريخ.</p>
+    </div>
+    <div id="exam-admin-list">${exams.map(x => `<div class="card2">
+      <div class="row"><b>${esc(EXAM_TITLES[x.id] || x.name)}</b><span class="chip mono">${esc(x.code)}</span><span class="chip ${x.completed ? 'g' : 'w'}">${x.completed ? 'تم الامتحان' : 'لم يتم التأكيد'}</span></div>
+      <div class="grid2" style="margin-top:10px">
+        <label>تاريخ الامتحان<input class="f-in mono" type="date" id="exam-date-${x.id}" value="${esc(x.date)}"></label>
+        <label>وقت الامتحان (اختياري)<input class="f-in mono" type="time" id="exam-time-${x.id}" value="${esc(x.time || '')}"></label>
+      </div>
+      <label class="chk"><input type="checkbox" id="exam-done-${x.id}" ${x.completed ? 'checked' : ''}><span><b>تم الامتحان</b><small>إلغاء التحديد يعيد الحالة إلى «لم يتم التأكيد».</small></span></label>
+    </div>`).join('')}</div>
+    <div class="card2"><div class="row"><button class="e-btn" id="save-exams">💾 حفظ التعديلات</button><span class="meta">الحفظ مركزي على قاعدة بيانات الموقع.</span></div></div>`;
+    $('save-exams').onclick = async ev => {
+      const btn = ev.currentTarget;
+      const payload = exams.map(x => ({
+        id: x.id,
+        date: $('exam-date-' + x.id).value,
+        time: $('exam-time-' + x.id).value,
+        completed: $('exam-done-' + x.id).checked
+      }));
+      if (payload.some(x => !x.date)) return E.toast('تأكد من إدخال تاريخ لكل امتحان.', true);
+      btn.disabled = true; btn.classList.add('load');
+      try {
+        await call('/api/admin/exams', { exams: payload });
+        E.toast('تم حفظ مواعيد وحالات الامتحانات لكل الطلاب ✅');
+        await tExams();
+      } catch (e) { btn.disabled = false; btn.classList.remove('load'); bad(e); }
+    };
   }
 
   /* ================= status ================= */
