@@ -760,15 +760,15 @@ async function authDeviceResend(c) {
   const challengeId = typeof b.challengeId === 'string' ? b.challengeId : '';
   if (challengeId.length < 20 || challengeId.length > 100) throw new HttpError(400, 'bad');
   await rate(c, 'deviceresend:' + clientIp(c), 10, 3600e3, 'otp_slow');
-  const ch = await c.env.DB.prepare(`SELECT user_id FROM auth_challenges
+  const ch = await c.env.DB.prepare(`SELECT id,user_id FROM auth_challenges
     WHERE challenge_hash=? AND purpose='new_device' AND consumed_at IS NULL AND expires_at>?`)
     .bind(await sha256hex(challengeId), Date.now()).first();
   if (!ch) throw new HttpError(400, 'challenge_expired');
   const u = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(ch.user_id).first();
   if (!u || u.banned || !u.email_verified) throw new HttpError(403, 'auth');
   await sendOtp(c, u.email, 'new_device', u.name);
-  await c.env.DB.prepare('UPDATE auth_challenges SET expires_at=? WHERE user_id=? AND purpose=\'new_device\' AND consumed_at IS NULL AND expires_at>?')
-    .bind(Date.now() + 10 * 60e3, u.id, Date.now()).run();
+  await c.env.DB.prepare('UPDATE auth_challenges SET expires_at=? WHERE id=? AND user_id=? AND consumed_at IS NULL')
+    .bind(Date.now() + 10 * 60e3, ch.id, u.id).run();
   return c.send({ ok: true });
 }
 
