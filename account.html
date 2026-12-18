@@ -82,7 +82,7 @@
       login: 'دخول', register: 'إنشاء حساب', id: 'البريد أو اسم المستخدم', pw: 'كلمة المرور', name: 'الاسم', uni: 'رقم الجامعة (ID)', email: 'البريد الإلكتروني', forgot: 'نسيت كلمة المرور؟', appeal: 'طلب مراجعة إيقاف الحساب',
       or: 'أو كمّل بـ', google: 'المتابعة بجوجل', github: 'المتابعة بجيت هب', facebook: 'المتابعة بفيسبوك', create: 'إنشاء الحساب', dispute: 'رقم الجامعة مستخدم؟ قدّم بلاغ مراجعة للإدارة.', uniHint: 'بيظهر للإدارة بس، ومبيظهرش لحد تاني.', pwHint: '8 حروف على الأقل.',
       m0: 'ضعيفة', m1: 'ضعيفة', m2: 'متوسطة', m3: 'قوية', m4: 'ممتازة 💪', show: 'إظهار', hide: 'إخفاء',
-      t_verify: 'اكتب الرمز اللي وصلك 📬', s_verify: 'بعتنا رمز من 6 أرقام على', t_fb_verify: 'تأكيد البريد لإكمال دخول Facebook', s_fb_verify: 'بعتنا رمز تأكيد على', resend: 'إعادة إرسال الرمز', resendIn: n => `إعادة الإرسال بعد ${n} ثانية`, change: 'غيّر البريد', verify: 'تأكيد', checking: 'بنتأكد…',
+      t_verify: 'اكتب الرمز اللي وصلك 📬', s_verify: 'بعتنا رمز من 6 أرقام على', mailHint: 'لو مش لاقي الرسالة في صندوق الوارد (Inbox)، راجع الرسائل غير المرغوب فيها (Spam / Junk)، فقد تكون وصلت هناك. ولو لسه موصلتش، استنى دقيقة قبل إعادة إرسال الرمز.', t_fb_verify: 'تأكيد البريد لإكمال دخول Facebook', s_fb_verify: 'بعتنا رمز تأكيد على', resend: 'إعادة إرسال الرمز', resendIn: n => `إعادة الإرسال بعد ${n} ثانية`, change: 'غيّر البريد', verify: 'تأكيد', checking: 'بنتأكد…',
       t_forgot: 'نسيت كلمة المرور؟ 🔑', s_forgot: 'اكتب البريد أو رقم الجامعة لاستعادة الحساب', recover: 'البريد الإلكتروني أو رقم الجامعة', recoverSent: 'لو الرقم مرتبط بحساب، بعتنا رمز للبريد المسجل:', send: 'ابعتلي الرمز', back: '← رجوع للدخول',
       t_reset: 'كلمة مرور جديدة 🔐', s_reset: 'اكتب الرمز واختار كلمة مرور جديدة', newpw: 'كلمة المرور الجديدة', save: 'حفظ ودخول', code: 'الرمز',
       t_complete: 'خطوة أخيرة 🎓', s_complete: 'محتاجين رقم الجامعة بتاعك عشان نكمّل حسابك', go: 'كمّل',
@@ -101,7 +101,7 @@
       login: 'Sign in', register: 'Create account', id: 'E-mail or username', pw: 'Password', name: 'Name', uni: 'University ID', email: 'E-mail', forgot: 'Forgot password?', appeal: 'Request an account suspension review',
       or: 'or continue with', google: 'Continue with Google', github: 'Continue with GitHub', facebook: 'Continue with Facebook', create: 'Create account', dispute: 'University ID already in use? Submit a review request.', uniHint: 'Only admins can see it, nobody else.', pwHint: 'At least 8 characters.',
       m0: 'Weak', m1: 'Weak', m2: 'Okay', m3: 'Strong', m4: 'Excellent 💪', show: 'Show', hide: 'Hide',
-      t_verify: 'Enter the code we sent 📬', s_verify: 'We sent a 6-digit code to', t_fb_verify: 'Verify your e-mail to finish Facebook sign-in', s_fb_verify: 'We sent a 6-digit verification code to', resend: 'Resend code', resendIn: n => `Resend in ${n}s`, change: 'Change e-mail', verify: 'Verify', checking: 'Checking…',
+      t_verify: 'Enter the code we sent 📬', s_verify: 'We sent a 6-digit code to', mailHint: 'If you cannot find the email in your Inbox, check Spam or Junk. It may have landed there. If it has not arrived, wait a minute before requesting another code.', t_fb_verify: 'Verify your e-mail to finish Facebook sign-in', s_fb_verify: 'We sent a 6-digit verification code to', resend: 'Resend code', resendIn: n => `Resend in ${n}s`, change: 'Change e-mail', verify: 'Verify', checking: 'Checking…',
       t_forgot: 'Forgot your password? 🔑', s_forgot: 'Enter your e-mail or university ID to recover your account', recover: 'E-mail or university ID', recoverSent: 'If this ID belongs to an account, a code was sent to:', send: 'Send me the code', back: '← Back to sign in',
       t_reset: 'New password 🔐', s_reset: 'Enter the code and choose a new password', newpw: 'New password', save: 'Save & sign in', code: 'Code',
       t_complete: 'One last step 🎓', s_complete: 'We need your university ID to finish your account', go: 'Continue',
@@ -181,7 +181,7 @@
     const title = ar ? 'تأكيد تسجيل الدخول' : 'Verify this sign-in';
     const sub = ar ? 'دي أول مرة تدخل من المتصفح ده. بعتنا رمز أمان إلى ' + (S.emailHint || 'بريدك المسجل') : 'This browser is not trusted yet. We sent a security code to ' + (S.emailHint || 'your registered email');
     setHead(title, sub);
-    view.innerHTML = `<div class="center"><span class="mail">${esc(S.emailHint || '')}</span></div>${otpHTML()}<div class="e-err" id="err" role="alert"></div>
+    view.innerHTML = `<div class="center"><span class="mail">${esc(S.emailHint || '')}</span></div>${otpHTML()}${mailHintHTML()}<div class="e-err" id="err" role="alert"></div>
       <button class="e-btn block" id="go" style="margin-top:6px">${ar ? 'تأكيد الجهاز والدخول' : 'Verify device and sign in'}</button>
       <div class="center" style="margin-top:12px"><button type="button" class="e-link" id="rs"></button> · <button type="button" class="e-link" id="bk">${ar ? 'رجوع لتسجيل الدخول' : 'Back to sign in'}</button></div>
       <div class="e-hint" style="margin-top:12px;text-align:center">${ar ? 'ما تشاركش الرمز مع أي حد. إدارة ERU Hub مش هتطلبه منك.' : 'Never share this code. ERU Hub staff will never ask you for it.'}</div>`;
@@ -232,10 +232,11 @@
     });
     return { ins, clear() { ins.forEach(i => { i.value = ''; i.classList.remove('f'); }); ins[0].focus(); }, val };
   }
+  const mailHintHTML = () => `<div class="e-hint" style="margin:10px 0 14px;text-align:center;line-height:1.7">📩 ${d('mailHint')}</div>`;
   const otpHTML = () => `<div class="otp" id="otp">${[0, 1, 2, 3, 4, 5].map(i => `<input inputmode="numeric" maxlength="1" ${i === 0 ? 'autocomplete="one-time-code"' : ''} aria-label="${d('code')} ${i + 1}">`).join('')}</div>`;
   function vVerify() {
     setHead(d('t_verify'), d('s_verify'));
-    view.innerHTML = `<div class="center"><span class="mail">${esc(S.email)}</span></div>${otpHTML()}<div class="e-err" id="err" role="alert"></div>
+    view.innerHTML = `<div class="center"><span class="mail">${esc(S.email)}</span></div>${otpHTML()}${mailHintHTML()}<div class="e-err" id="err" role="alert"></div>
       <button class="e-btn block" id="go" style="margin-top:6px">${d('verify')}</button>
       <div class="center" style="margin-top:12px"><button type="button" class="e-link" id="rs"></button> · <button type="button" class="e-link" id="chg">${d('change')}</button></div>`;
     const ob = otpBoxes(submit); ob.ins[0].focus();
@@ -251,7 +252,7 @@
   }
 function vFacebookVerify() {
     setHead(d('t_fb_verify'), d('s_fb_verify'));
-    view.innerHTML = `<div class="center"><span class="mail">${esc(S.emailHint)}</span></div>${otpHTML()}<div class="e-err" id="err" role="alert"></div>
+    view.innerHTML = `<div class="center"><span class="mail">${esc(S.emailHint)}</span></div>${otpHTML()}${mailHintHTML()}<div class="e-err" id="err" role="alert"></div>
       <button class="e-btn block" id="go" style="margin-top:6px">${d('verify')}</button>
       <div class="center" style="margin-top:12px"><button type="button" class="e-link" id="rs"></button> · <button type="button" class="e-link" id="bk">${d('back')}</button></div>`;
     const ob = otpBoxes(submit); ob.ins[0].focus();
