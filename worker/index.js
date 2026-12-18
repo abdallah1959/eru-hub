@@ -466,7 +466,9 @@ async function sendOtp(c, email, purpose, name) {
       ? { subject: 'تسجيل دخول من جهاز جديد — ERU Hub', title: 'تأكيد جهاز جديد', body: `أهلاً ${name || ''}، فيه محاولة تسجيل دخول لحسابك من متصفح أو جهاز جديد. استخدم الرمز داخل ERU Hub لو إنت صاحب المحاولة.` }
       : purpose === 'appeal'
         ? { subject: 'طلب مراجعة إيقاف الحساب — ERU Hub', title: 'تأكيد طلب المراجعة', body: 'استخدم الرمز ده لتأكيد ملكيتك للبريد وإرسال طلب مراجعة إيقاف الحساب.' }
-        : { subject: 'استعادة كلمة المرور — ERU Hub', title: 'استعادة كلمة المرور', body: 'اكتب الرمز ده في الموقع عشان تختار كلمة مرور جديدة.' };
+        : purpose === 'uni_dispute'
+          ? { subject: 'بلاغ رقم الجامعة — ERU Hub', title: 'تأكيد البريد لإرسال البلاغ', body: 'استخدم الرمز ده لتأكيد بريد التواصل وإرسال بلاغ مراجعة رقم الجامعة.' }
+          : { subject: 'استعادة كلمة المرور — ERU Hub', title: 'استعادة كلمة المرور', body: 'اكتب الرمز ده في الموقع عشان تختار كلمة مرور جديدة.' };
   try {
     await sendMail(c, email, copy.subject, mailHtml(copy.title, copy.body, code, 'الرمز صالح 10 دقايق. لا تشاركه مع أي شخص، حتى لو ادّعى إنه من إدارة ERU Hub.'), `${code}\\nالرمز صالح 10 دقايق.`);
   } catch (e) {
@@ -782,6 +784,60 @@ async function authForgot(c) {
   }
   return c.send({ ok: true });   // same answer whether or not the account exists
 }
+async function uniIdDisputeRequest(c) {
+  const b=await bodyOf(c),email=oneLine(b.email).toLowerCase(),uni=validUni(b.uniId);
+  await captcha(c,b.cf);
+  if(!isEmail(email)) throw new HttpError(400,'email');
+  const key=await identityHash(c,'university_id',uni);
+  await rate(c,'uni-dispute-ip:'+clientIp(c),5,3600000,'slow');
+  await rate(c,'uni-dispute-id:'+key,3,86400000,'slow');
+  await rate(c,'uni-dispute-email:'+await hmacHex(c.env.HASH_SALT||c.env.OTP_SECRET,email),3,3600000,'slow');
+  await sendOtp(c,email,'uni_dispute');
+  return c.send({ok:true});
+}
+async function uniIdDisputeSubmit(c) {
+  const b=await bodyOf(c),email=oneLine(b.email).toLowerCase(),uni=validUni(b.uniId),code=String(b.code||'').replace(/\\D/g,'');
+  const name=oneLine(b.name).slice(0,40),reason=clean(b.reason||'');
+  if(!isEmail(email)||!/^[0-9]{6}$/.test(code)||name.length<2||reason.length<20||reason.length>1000)
+    throw new HttpError(400,'dispute_data');
+  await rate(c,'uni-dispute-submit-ip:'+clientIp(c),5,3600000,'slow');
+  const hash=await identityHash(c,'university_id',uni),t=Date.now();
+  await checkOtp(c,email,'uni_dispute',code);
+  const existing=await c.env.DB.prepare("SELECT id FROM uni_id_disputes WHERE uni_id_hash=? AND status IN ('pending','reviewing') LIMIT 1").bind(hash).first();
+  if(existing) return c.send({ok:true,duplicate:true});
+  try {
+    const result=await c.env.DB.prepare("INSERT INTO uni_id_disputes (uni_id_hash,reporter_email,reporter_name,reason,status,created_at,updated_at) VALUES (?,?,?,?,'pending',?,?)")
+      .bind(hash,email,name,reason,t,t).run();
+    return c.send({ok:true,reportId:result.meta.last_row_id});
+  } catch(e) {
+    const raced=await c.env.DB.prepare("SELECT id FROM uni_id_disputes WHERE uni_id_hash=? AND status IN ('pending','reviewing') LIMIT 1").bind(hash).first();
+    if(raced) return c.send({ok:true,duplicate:true});
+    throw e;
+  }
+}
+async function adminUniIdDisputes(c) {
+  const me=await requireAdmin(c),b=await bodyOf(c),limit=Math.max(1,Math.min(toInt(b.limit)||50,100)),before=toInt(b.before);
+  const rows=await c.env.DB.prepare("SELECT id,uni_id_hash,reporter_email,reporter_name,reason,status,admin_note,created_at,updated_at,reviewed_by,reviewed_at FROM uni_id_disputes WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT ?")
+    .bind(before,before,limit).all();
+  const owner=me.role==='owner';
+  return c.send({ok:true,disputes:(rows.results||[]).map(r=>({...r,uniId:owner?null:undefined,email:owner?r.reporter_email:maskEmail(r.reporter_email)}))});
+}
+async function adminUniIdDisputeReview(c) {
+  const me=await requireAdmin(c),b=await bodyOf(c),id=toInt(b.disputeId),status=String(b.status||''),note=clean(b.adminNote||'');
+  if(!id||!['reviewing','resolved','dismissed'].includes(status)||note.length>500) throw new HttpError(400,'dispute_review');
+  const actorRole=me.role==='owner'?"role='owner'":"role='admin'";
+  const from=status==='reviewing'?"status='pending'":"status IN ('pending','reviewing')";
+  const result=await c.env.DB.prepare("UPDATE uni_id_disputes SET status=?,admin_note=?,updated_at=?,reviewed_by=?,reviewed_at=? WHERE id=? AND "+from+" AND EXISTS (SELECT 1 FROM users WHERE id=? AND "+actorRole+" AND banned=0)")
+    .bind(status,note,Date.now(),me.id,Date.now(),id,me.id).run();
+  if(!result.meta||result.meta.changes!==1) {
+    const row=await c.env.DB.prepare("SELECT status FROM uni_id_disputes WHERE id=?").bind(id).first();
+    if(!row) throw new HttpError(404,'dispute_not_found');
+    throw new HttpError(409,'dispute_already_updated');
+  }
+  await audit(c,me,'uni_id.dispute.review',String(id),{status});
+  return c.send({ok:true,status});
+}
+
 async function authForgotByUni(c) {
   const b=await bodyOf(c);
   await captcha(c,b.cf);
@@ -2618,7 +2674,7 @@ const ROUTES = {
   'GET /api/config': appConfig, 'POST /api/config': appConfig,
   'GET /api/avatar': avatarGet,
   'GET /api/news': newsList, 'POST /api/news': newsList,
-  'POST /api/auth/register': authRegister, 'POST /api/auth/verify': authVerify, 'POST /api/auth/resend': authResend,
+  'POST /api/uni-id/dispute/request': uniIdDisputeRequest, 'POST /api/uni-id/dispute/submit': uniIdDisputeSubmit,\n  'POST /api/admin/uni-id/disputes': adminUniIdDisputes, 'POST /api/admin/uni-id/dispute/review': adminUniIdDisputeReview,\n  'POST /api/auth/register': authRegister, 'POST /api/auth/verify': authVerify, 'POST /api/auth/resend': authResend,
   'POST /api/auth/login': authLogin, 'POST /api/auth/forgot': authForgot, 'POST /api/auth/reset': authReset, 'POST /api/auth/forgot-id': authForgotByUni, 'POST /api/auth/reset-by-id': authResetByUni,
   'POST /api/auth/device-verify': authDeviceVerify, 'POST /api/auth/device-resend': authDeviceResend,
   'POST /api/auth/devices': authDevices, 'POST /api/auth/device-revoke': authDeviceRevoke,
