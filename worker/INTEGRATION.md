@@ -515,3 +515,12 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - GitHub Actions PR run 50367618831 passed Worker ES-module parsing and all 21 structural security invariants. An earlier failed run exposed a test-regex typo and an over-broad redirect assertion; both were corrected before the passing run.
 - Deployed the corrected Worker to isolated staging only: deployment ae1addf7-35dc-4408-826d-83577a6717e1 (Worker version eee6e3cd-cb25-49b5-9d50-99db470d33d2), 100% traffic. Cloudflare architecture inspection confirmed the staging D1 binding and existing schedule remain connected.
 - No production Worker, production D1, static frontend, or PR merge was changed. This is a source/CI/staging deployment check, not an authenticated OAuth or browser end-to-end test.
+
+## Push endpoint SSRF hardening — 2026-12-18
+
+- Push subscription registration now parses the endpoint URL and permits HTTPS only on known browser push-service hosts: FCM, Mozilla Push, Apple Web Push, and Windows Notification Service subdomains. Credentials and non-default ports are rejected.
+- The sender revalidates every stored endpoint immediately before making an outbound request. Invalid legacy rows are treated as dead subscriptions and are not fetched.
+- Added a regression invariant covering the host allowlist, registration-time validation, and sender-side validation.
+- GitHub Actions run 50368103559 passed Worker ES-module parsing and all 22 structural security invariants.
+- Deployed the combined OAuth-avatar and push-endpoint hardening to isolated staging: deployment 7dfd08d7-14e0-42a2-9cd7-7a73b10b1a0d (Worker version e0b06b12-6f1a-4725-adf5-fd6af7cc941b), 100% traffic. Cloudflare architecture inspection confirmed the staging D1 binding and schedule remain connected.
+- No production Worker, production D1, static frontend, or PR merge was changed. No real push-provider delivery or authenticated browser end-to-end test has been run.
