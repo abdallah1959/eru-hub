@@ -1745,7 +1745,9 @@ async function setStatus(c, m, ns, auditInfo=null) {
   const wasLive = m.status === 'approved' && m.visibility === 'public';
   const nowLive = ns === 'approved' && m.visibility === 'public';
   const DB=c.env.DB;
-  const st = [DB.prepare('UPDATE messages SET status=?, pub_at=? WHERE id=?').bind(ns, nowLive && !wasLive ? Date.now() : m.pub_at, m.id)];
+  const st = [auditInfo
+    ? DB.prepare("UPDATE messages SET status=?, pub_at=? WHERE id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(ns, nowLive && !wasLive ? Date.now() : m.pub_at, m.id,auditInfo.actor.id)
+    : DB.prepare('UPDATE messages SET status=?, pub_at=? WHERE id=?').bind(ns, nowLive && !wasLive ? Date.now() : m.pub_at, m.id)];
   if(auditInfo) st.push(adminAuditInsertStatement(DB,auditInfo.actor,auditInfo.action,m.id,auditInfo.meta));
   if (m.parent_id && wasLive !== nowLive) {
     const d = nowLive ? 1 : -1;
@@ -1757,10 +1759,12 @@ async function setStatus(c, m, ns, auditInfo=null) {
 async function deleteMessage(c, m, auditInfo=null) {
   const wasLive = m.status === 'approved' && m.visibility === 'public';
   const DB = c.env.DB;
+  const actorSql=auditInfo?" AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)":"";
+  const actorValues=auditInfo?[auditInfo.actor.id]:[];
   const st = [
-    DB.prepare('DELETE FROM reactions WHERE message_id IN (SELECT id FROM messages WHERE id=? OR parent_id=?)').bind(m.id, m.id),
-    DB.prepare('DELETE FROM reports WHERE message_id IN (SELECT id FROM messages WHERE id=? OR parent_id=?)').bind(m.id, m.id),
-    DB.prepare('DELETE FROM messages WHERE id=? OR parent_id=?').bind(m.id, m.id)
+    DB.prepare('DELETE FROM reactions WHERE message_id IN (SELECT id FROM messages WHERE id=? OR parent_id=?)'+actorSql).bind(m.id,m.id,...actorValues),
+    DB.prepare('DELETE FROM reports WHERE message_id IN (SELECT id FROM messages WHERE id=? OR parent_id=?)'+actorSql).bind(m.id,m.id,...actorValues),
+    DB.prepare('DELETE FROM messages WHERE (id=? OR parent_id=?)'+actorSql).bind(m.id,m.id,...actorValues)
   ];
   if(auditInfo) st.push(DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()>0 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
     .bind(auditInfo.actor.id,auditInfo.action,String(m.id),auditInfo.meta?JSON.stringify(auditInfo.meta).slice(0,500):null,Date.now(),auditInfo.actor.id));
