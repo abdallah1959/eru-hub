@@ -1029,10 +1029,14 @@ async function authDeviceRevoke(c) {
   const id = Number(b.deviceId);
   if (!Number.isSafeInteger(id) || id < 1) throw new HttpError(400, 'bad');
   const t = Date.now();
-  const r = await c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE id=? AND user_id=? AND revoked_at IS NULL')
-    .bind(t, id, u.id).run();
-  if (r.meta && r.meta.changes) await c.env.DB.prepare('DELETE FROM sessions WHERE token_hash IN (SELECT session_hash FROM session_device_links WHERE device_id=?)').bind(id).run();
-  return c.send({ ok: true, revoked: !!(r.meta && r.meta.changes), sessionsRevoked: !!(r.meta && r.meta.changes) });
+  const results = await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE id=? AND user_id=? AND revoked_at IS NULL').bind(t, id, u.id),
+    c.env.DB.prepare('DELETE FROM sessions WHERE token_hash IN (SELECT session_hash FROM session_device_links WHERE device_id=?) AND EXISTS (SELECT 1 FROM trusted_devices WHERE id=? AND user_id=? AND revoked_at IS NOT NULL)').bind(id, id, u.id),
+    // A trusted device owns only its own push endpoint(s); revoke those too.
+    c.env.DB.prepare('DELETE FROM push_subs WHERE endpoint IN (SELECT endpoint FROM push_device_links WHERE device_id=?) AND EXISTS (SELECT 1 FROM trusted_devices WHERE id=? AND user_id=?)').bind(id, id, u.id)
+  ]);
+  const revoked = !!(results[0]?.meta && results[0].meta.changes);
+  return c.send({ ok: true, revoked, sessionsRevoked: revoked, pushSubscriptionsRevoked: revoked ? (results[2]?.meta?.changes || 0) : 0 });
 }
 
 async function authComplete(c) {
@@ -1852,7 +1856,15 @@ async function pushSubscribe(c) {
   if (!validPushEndpoint(s.endpoint) || !s.keys || typeof s.keys.p256dh !== 'string' || typeof s.keys.auth !== 'string') throw new HttpError(400, 'bad');
   if (unb64u(s.keys.p256dh).length !== 65 || unb64u(s.keys.auth).length !== 16) throw new HttpError(400, 'bad');
   await rate(c, 'sub:' + clientIp(c), 20, 3600e3);
-  const topics = Array.isArray(b.topics) ? b.topics.filter(t => TOPICS.includes(t)).join(',') : 'news,drive,replies,dm';
+  const topics = Array.isArray(b.topics) ? [...new Set(b.topics.filter(t => TOPICS.includes(t)))].join(',') : 'news,drive,replies,dm';
+  const now = Date.now();
+  const token = me ? await tokenOf(c) : null;
+  const sessionHash = token ? await sha256hex(token) : null;
+  const linked = me && sessionHash ? await c.env.DB.prepare(`SELECT td.id FROM sessions s
+    JOIN session_device_links l ON l.session_hash=s.token_hash
+    JOIN trusted_devices td ON td.id=l.device_id
+    WHERE s.token_hash=? AND s.user_id=? AND s.expires_at>? AND td.user_id=? AND td.revoked_at IS NULL AND td.expires_at>?`)
+    .bind(sessionHash, me.id, now, me.id, now).first() : null;
   const saved = await c.env.DB.prepare(
     `INSERT INTO push_subs (endpoint,p256dh,auth,user_id,topics,created_at,ua) VALUES (?,?,?,?,?,?,?)
      ON CONFLICT(endpoint) DO UPDATE SET
@@ -1860,9 +1872,20 @@ async function pushSubscribe(c) {
        user_id=COALESCE(excluded.user_id,push_subs.user_id), topics=excluded.topics,
        fails=0
      WHERE push_subs.user_id IS NULL OR push_subs.user_id=excluded.user_id`
-  ).bind(s.endpoint, s.keys.p256dh, s.keys.auth, me ? me.id : null, topics, Date.now(), (c.req.headers.get('User-Agent') || '').slice(0, 100)).run();
+  ).bind(s.endpoint, s.keys.p256dh, s.keys.auth, me ? me.id : null, topics, now, (c.req.headers.get('User-Agent') || '').slice(0, 100)).run();
   if (!saved.meta || saved.meta.changes !== 1) throw new HttpError(409, 'push_owner');
-  return c.send({ ok: true });
+  if (linked) {
+    await c.env.DB.prepare(`INSERT INTO push_device_links (endpoint,device_id,created_at)
+      SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM push_subs WHERE endpoint=? AND user_id=?)
+      ON CONFLICT(endpoint) DO UPDATE SET device_id=excluded.device_id,created_at=excluded.created_at
+      WHERE push_device_links.device_id=excluded.device_id
+        OR EXISTS (SELECT 1 FROM trusted_devices old WHERE old.id=push_device_links.device_id AND (old.revoked_at IS NOT NULL OR old.expires_at<=?))`)
+      .bind(s.endpoint, linked.id, now, s.endpoint, me.id, now).run();
+    const ownership = await c.env.DB.prepare(`SELECT p.device_id,td.user_id,td.revoked_at,td.expires_at
+      FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE p.endpoint=?`).bind(s.endpoint).first();
+    if (!ownership || ownership.user_id !== me.id || ownership.device_id !== linked.id) throw new HttpError(409, 'push_device_owner');
+  }
+  return c.send({ ok: true, deviceLinked: !!linked });
 }
 async function pushUnsubscribe(c) {
   const me = await authUser(c);
