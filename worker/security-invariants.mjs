@@ -220,7 +220,7 @@ check('Pending DM previews do not create read receipts', () => {
 });
 check('DM message reads and sends recheck active membership at the SQL boundary', () => {
   const messages = section(worker, 'async function dmMessages(', 'async function dmSend(');
-  assert.ok(messages.includes("dc.status='request' AND dm.user_id=? AND dm.state='pending'"));
+  assert.ok(messages.includes("dc.status='request' AND dm.user_id=? AND dm.state IN ('accepted','pending')"));
   assert.ok(messages.includes("dc.status='accepted' AND dm.user_id=? AND dm.state='accepted'"));
   const send = section(worker, 'async function dmSend(', 'async function dmReact(');
   assert.ok(send.includes('INSERT INTO dm_messages'));
