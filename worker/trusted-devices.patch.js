@@ -153,7 +153,9 @@ async function authDeviceVerify(c) {
   const signals = await clientSignalHashes(c);
   const t = Date.now();
   const claim = c.env.DB.prepare(`UPDATE auth_challenges SET consumed_at=?
-    WHERE id=? AND consumed_at IS NULL AND expires_at>?`).bind(t, ch.id, t);
+    WHERE id=? AND consumed_at IS NULL AND expires_at>?
+    AND EXISTS (SELECT 1 FROM otps WHERE email=? AND purpose='new_device' AND code_hash=? AND expires_at>?)`)
+    .bind(t, ch.id, t, u.email, otpHash, t);
   const consumeOtp = c.env.DB.prepare(`DELETE FROM otps WHERE email=? AND purpose='new_device' AND code_hash=?`).bind(u.email, otpHash);
   const insertDevice = c.env.DB.prepare(`INSERT INTO trusted_devices
     (user_id,token_hash,label,ua_hash,first_ip_hash,last_ip_hash,first_seen,last_seen,expires_at,revoked_at)
@@ -216,7 +218,7 @@ async function authLogoutAll(c) {
 /*
  * Route additions:
  * 'POST /api/auth/device-verify': authDeviceVerify,
- * 'GET /api/auth/devices': authDevices,
+ * 'POST /api/auth/devices': authDevices,
  * 'POST /api/auth/device-revoke': authDeviceRevoke,
  *
  * Frontend must send {deviceToken} with login, call device-verify with
