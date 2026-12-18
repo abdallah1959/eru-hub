@@ -12,6 +12,8 @@ on:
       - "feature/platform-hardening"
     paths:
       - "worker/**"
+      - "*.html"
+      - "schema-upgrade.sql"
       - ".github/workflows/worker-syntax.yml"
 
 permissions:
