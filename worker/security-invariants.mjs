@@ -711,6 +711,10 @@ check('Account ban atomically revokes sessions, trusted devices, challenges and 
   assert.ok(ban.includes('UPDATE auth_challenges SET consumed_at'));
   assert.ok(ban.includes('DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND '+banGuard.sql));
   assert.ok(ban.includes('results[0].meta.changes!==1'));
+  assert.ok(ban.includes("UPDATE dm_conversations SET status='blocked'"));
+  assert.ok(ban.includes("UPDATE dm_members SET state='left'"));
+  assert.ok(ban.includes("DELETE FROM dm_messages WHERE expires_at IS NULL"));
+  assert.ok(ban.includes("DELETE FROM notifications"));
 });
 check('Appeal approval is single-use, audited and only clears account-ban identity hashes', () => {
   const review = section(worker, 'async function adminAppealReview(c)', 'async function notificationsList(c)');
@@ -739,6 +743,11 @@ check('Account bans, unbans and role changes require an audit insert in the same
     assert.ok(block.includes('WHERE changes()=1'), action + ' audit must follow winning transition');
     assert.ok(block.includes(predicate), action + ' audit must verify resulting state');
     assert.match(block, /throw new HttpError\(500,\s*'audit_failed'\)/, action + ' must fail if audit insert is missing');
+    if (action === 'ban') {
+      assert.ok(block.includes("UPDATE dm_conversations SET status='blocked'"));
+      assert.ok(block.includes("UPDATE dm_members SET state='left'"));
+      assert.ok(block.includes("DELETE FROM notifications"));
+    }
   }
 });
 check('Owner admin promotion and invite lifecycle are audited in the same D1 batch', () => {
