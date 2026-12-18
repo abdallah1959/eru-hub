@@ -651,6 +651,19 @@ check('Account bans, unbans and role changes require an audit insert in the same
     assert.ok(block.includes("throw new HttpError(500,'audit_failed')"), action + ' must fail if audit insert is missing');
   }
 });
+check('Owner admin promotion and invite lifecycle are audited in the same D1 batch', () => {
+  const add = section(worker, 'async function adminAddAdmin(c)', 'async function adminRemoveInvite(c)');
+  assert.ok(add.includes("'admin.add'"));
+  assert.ok(add.includes("'admin.invite'"));
+  assert.ok(add.includes('DB.batch(['));
+  assert.ok(add.includes('WHERE changes()=1'));
+  assert.ok(add.includes("throw new HttpError(500, 'audit_failed')"));
+  const remove = section(worker, 'async function adminRemoveInvite(c)', '/* ---------- notifications ---------- */');
+  assert.ok(remove.includes("'admin.invite.remove'"));
+  assert.ok(remove.includes('c.env.DB.batch(['));
+  assert.ok(remove.includes('WHERE changes()=1'));
+  assert.ok(remove.includes("throw new HttpError(500,'audit_failed')"));
+});
 check('Account deletion and audit insertion are part of the same guarded D1 batch', () => {
   const del = section(worker, 'async function adminDeleteUser(c)', 'async function adminAdmins(c)');
   assert.ok(del.includes("DELETE FROM users WHERE id=? AND role<>'owner'"));
