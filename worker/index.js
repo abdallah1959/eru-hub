@@ -2064,10 +2064,11 @@ async function dmPrivacy(c) {
 }
 async function dmPrivacySave(c) {
   const me=await authUser(c),b=await bodyOf(c),t=Date.now();
-  const pv=b.profileVisibility===undefined?'public':String(b.profileVisibility);
-  const dp=b.dmPolicy===undefined?'requests':String(b.dmPolicy);
+  const current=await c.env.DB.prepare("SELECT show_uni_id,profile_visibility,dm_policy FROM user_privacy_settings WHERE user_id=?").bind(me.id).first();
+  const pv=b.profileVisibility===undefined?(current?.profile_visibility||'public'):String(b.profileVisibility);
+  const dp=b.dmPolicy===undefined?(current?.dm_policy||'requests'):String(b.dmPolicy);
   if(!['public','private'].includes(pv)||!['everyone','requests','closed'].includes(dp)) throw new HttpError(400,'privacy_value');
-  const show=b.showUniId===true||b.showUniId===1?1:0;
+  const show=b.showUniId===undefined?(current?Number(current.show_uni_id)||0:0):(b.showUniId===true||b.showUniId===1?1:0);
   await c.env.DB.prepare("INSERT INTO user_privacy_settings (user_id,show_uni_id,profile_visibility,dm_policy,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET show_uni_id=excluded.show_uni_id,profile_visibility=excluded.profile_visibility,dm_policy=excluded.dm_policy,updated_at=excluded.updated_at").bind(me.id,show,pv,dp,t).run();
   return c.send({ok:true,privacy:{showUniId:!!show,profileVisibility:pv,dmPolicy:dp}});
 }
