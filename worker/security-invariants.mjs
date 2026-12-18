@@ -230,6 +230,15 @@ check('DM message reads and sends recheck active membership at the SQL boundary'
   assert.ok(send.includes('FROM user_blocks ub'));
   assert.ok(send.includes("ins.meta&&ins.meta.changes)!==1"));
 });
+check('DM reactions recheck active conversation membership when writing', () => {
+  const react = section(worker, 'async function dmReact(c)', 'async function dmBlock(c)');
+  assert.ok(react.includes("dc.status='accepted'"));
+  assert.ok(react.includes("mine.state='accepted'"));
+  assert.ok(react.includes("other.state='accepted'"));
+  assert.ok(react.includes('FROM user_blocks ub'));
+  assert.ok(react.includes('SELECT ?,?,?,? WHERE EXISTS'));
+  assert.ok(react.includes('changed.meta&&changed.meta.changes)!==1'));
+});
 check('DM notification insertion is conditional on current conversation and member state', () => {
   const notify = section(worker, 'async function dmNotify(', 'async function dmRequest(');
   assert.ok(notify.includes('INSERT OR IGNORE INTO notifications'));
