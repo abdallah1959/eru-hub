@@ -2391,7 +2391,7 @@ async function adminDeleteUser(c) {
 }
 async function publicTeam(c) {
   const rows = (await c.env.DB.prepare(
-    "SELECT id,name,username,role,avatar_key FROM users WHERE role IN ('owner','admin') AND banned=0 AND email_verified=1 ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END, name COLLATE NOCASE"
+    "SELECT id,name,username,role,avatar_ver,avatar_ext FROM users WHERE role IN ('owner','admin') AND banned=0 AND email_verified=1 ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END, name COLLATE NOCASE"
   ).all()).results;
   return c.send({ items: rows.map(u => ({
     name: u.name, username: u.username, role: u.role, avatar: avatarUrl(c, u)
@@ -2945,7 +2945,7 @@ const ROUTES = {
   'GET /api/health': c => c.send({ ok: true, v: 3 }),
   'POST /api/exams': examsGet, 'POST /api/admin/exams': adminExamsSave,
   'GET /api/config': appConfig, 'POST /api/config': appConfig,
-  'GET /api/avatar': avatarGet, 'GET /api/team': publicTeam,
+  'GET /api/avatar': avatarGet, 'GET /api/team': publicTeam, 'POST /api/team': publicTeam,
   'GET /api/news': newsList, 'POST /api/news': newsList,
   'POST /api/uni-id/dispute/request': uniIdDisputeRequest, 'POST /api/uni-id/dispute/submit': uniIdDisputeSubmit,
   'POST /api/admin/uni-id/disputes': adminUniIdDisputes, 'POST /api/admin/uni-id/dispute/review': adminUniIdDisputeReview,
