@@ -393,7 +393,7 @@ check('DM lifecycle removes obsolete alerts when requests end, users block, or a
 
 check('Sensitive admin review decisions and their audit rows are atomic', () => {
   const appeal = section(worker, 'async function adminAppealReview(c)', 'async function notificationsList(c)');
-  assert.ok(appeal.includes('await c.env.DB.batch(['));
+  assert.ok(appeal.includes('await c.env.DB.batch(statements)'));
   assert.ok(appeal.includes("INSERT INTO audit"));
   assert.ok(appeal.includes("WHERE changes()=1"));
   assert.ok(appeal.includes("throw new HttpError(500,'audit_failed')"));
