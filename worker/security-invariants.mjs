@@ -490,7 +490,7 @@ check('Global logout revokes sessions, trusted devices and account-owned push de
   assert.ok(logoutAll.includes('DELETE FROM push_subs WHERE user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)'));
   assert.ok(logoutAll.indexOf('DELETE FROM sessions') < logoutAll.indexOf('DELETE FROM push_subs'));
   // Subscription lookup joins all linked devices, including ones just marked revoked.
-  assert.ok(logoutAll.includes("JOIN push_device_links p ON p.device_id=td.id WHERE td.user_id=?"));
+  assert.ok(logoutAll.includes("JOIN push_device_links p ON td.id=p.device_id WHERE td.user_id=?"));
 });
 
 check('Trusted-device revocation also removes only its linked push subscription', () => {
