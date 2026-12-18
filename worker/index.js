@@ -935,7 +935,11 @@ async function authLogout(c) {
           SELECT endpoint FROM push_device_links WHERE device_id IN (
             SELECT device_id FROM session_device_links WHERE session_hash=?
           )
-        )`).bind(session.user_id, hash)
+        ) AND NOT EXISTS (
+          SELECT 1 FROM sessions active JOIN session_device_links active_link ON active_link.session_hash=active.token_hash
+          WHERE active_link.device_id IN (SELECT device_id FROM session_device_links WHERE session_hash=?)
+            AND active.token_hash<>? AND active.expires_at>?
+        )`).bind(session.user_id, hash, hash, hash, Date.now())
       ];
       // Supports sessions created immediately after password reset, before this browser is trusted again.
       if (typeof b.endpoint === 'string' && validPushEndpoint(b.endpoint))
