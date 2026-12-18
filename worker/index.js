@@ -2898,8 +2898,26 @@ async function dmNotify(c,uid,kind,title,url,payload) {
   try {
     const pref=await c.env.DB.prepare("SELECT dm_enabled FROM notification_preferences WHERE user_id=?").bind(uid).first();
     if(pref&&pref.dm_enabled===0) return;
-    const inserted=await c.env.DB.prepare("INSERT OR IGNORE INTO notifications (user_id,kind,title,body,url,payload_json,created_at) VALUES (?,?,?,'',?,?,?)")
-      .bind(uid,kind,title,url,JSON.stringify(payload||{}),Date.now()).run();
+    const cid=toInt(payload&&payload.conversationId),mid=toInt(payload&&payload.messageId);
+    if(!cid) return;
+    const inserted=await c.env.DB.prepare(`INSERT OR IGNORE INTO notifications (user_id,kind,title,body,url,payload_json,created_at)
+      SELECT ?,?,?,'',?,?,?
+      WHERE EXISTS (
+        SELECT 1 FROM dm_conversations dc
+        JOIN dm_members mine ON mine.conversation_id=dc.id AND mine.user_id=?
+        JOIN dm_members other ON other.conversation_id=dc.id AND other.user_id<>mine.user_id
+        JOIN users recipient ON recipient.id=mine.user_id AND recipient.banned=0
+        WHERE dc.id=? AND (
+          (?='dm_request' AND dc.status='request' AND mine.state='pending')
+          OR (?='dm_accepted' AND dc.status='accepted' AND mine.state='accepted')
+          OR (?='dm_rejected' AND dc.status='rejected' AND mine.state='rejected')
+          OR (?='dm_message' AND dc.status='accepted' AND mine.state='accepted'
+            AND EXISTS (SELECT 1 FROM dm_messages m WHERE m.id=? AND m.conversation_id=dc.id AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>?))
+          )
+        )
+        AND NOT EXISTS (SELECT 1 FROM user_blocks ub WHERE (ub.blocker_user_id=mine.user_id AND ub.blocked_user_id=other.user_id) OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=mine.user_id))
+      )`)
+      .bind(uid,kind,title,url,JSON.stringify(payload||{}),Date.now(),uid,cid,kind,kind,kind,kind,mid,Date.now()).run();
     // A duplicate in-app notification must not fan out another web push.
     if(Number(inserted.meta&&inserted.meta.changes)===1)
       await notifyUser(c,uid,title,'لديك إشعار جديد في الرسائل الخاصة',url,'dm');
@@ -3007,17 +3025,27 @@ async function dmMessages(c) {
   if(await dmBlocked(db,me.id,await dmOtherUser(db,id,me.id))) throw new HttpError(403,'dm_unavailable');
   // A pending request exposes only its opening message. Viewing it is not a read receipt.
   if(access.status==='request') {
-    const rows=await db.prepare("SELECT m.id,m.sender_id,m.body,m.created_at,m.delivered_at,m.read_at FROM dm_messages m WHERE m.conversation_id=? AND m.deleted_at IS NULL AND m.expires_at IS NULL ORDER BY m.id ASC LIMIT 1")
-      .bind(id).all();
+    const rows=await db.prepare(`SELECT m.id,m.sender_id,m.body,m.created_at,m.delivered_at,m.read_at FROM dm_messages m
+      WHERE m.conversation_id=? AND m.deleted_at IS NULL AND m.expires_at IS NULL
+        AND EXISTS (SELECT 1 FROM dm_conversations dc JOIN dm_members dm ON dm.conversation_id=dc.id
+          WHERE dc.id=m.conversation_id AND dc.status='request' AND dm.user_id=? AND dm.state='pending')
+      ORDER BY m.id ASC LIMIT 1`).bind(id,me.id).all();
     return c.send({ok:true,conversationId:id,requestPending:true,messages:(rows.results||[]).map(m=>({id:m.id,senderId:m.sender_id,body:m.body,createdAt:m.created_at,deliveredAt:m.delivered_at,readAt:null,reactionCount:0,myReaction:null}))});
   }
   const conv=await dmActiveConversation(c,me.id,id),t=Date.now();
   await db.batch([
-    db.prepare("UPDATE dm_members SET last_read_at=? WHERE conversation_id=? AND user_id=?").bind(t,id,me.id),
-    db.prepare("UPDATE dm_messages SET read_at=?,expires_at=? WHERE conversation_id=? AND sender_id<>? AND read_at IS NULL AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at>?)").bind(t,t+DM_TTL,id,me.id,t)
+    db.prepare(`UPDATE dm_members SET last_read_at=? WHERE conversation_id=? AND user_id=? AND state='accepted'
+      AND EXISTS (SELECT 1 FROM dm_conversations dc WHERE dc.id=? AND dc.status='accepted')`).bind(t,id,me.id,id),
+    db.prepare(`UPDATE dm_messages SET read_at=?,expires_at=? WHERE conversation_id=? AND sender_id<>? AND read_at IS NULL AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at>?)
+      AND EXISTS (SELECT 1 FROM dm_conversations dc JOIN dm_members dm ON dm.conversation_id=dc.id
+        WHERE dc.id=dm_messages.conversation_id AND dc.status='accepted' AND dm.user_id=? AND dm.state='accepted')`).bind(t,t+DM_TTL,id,me.id,t,me.id)
   ]);
-  const rows=await db.prepare("SELECT m.id,m.sender_id,m.body,m.created_at,m.delivered_at,m.read_at,(SELECT COUNT(*) FROM dm_message_reactions r WHERE r.message_id=m.id) AS reaction_count,(SELECT r.emoji FROM dm_message_reactions r WHERE r.message_id=m.id AND r.user_id=?) AS my_reaction FROM dm_messages m WHERE m.conversation_id=? AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>?) AND (?=0 OR m.id<?) ORDER BY m.id DESC LIMIT 50")
-    .bind(me.id,id,t,before,before).all();
+  const rows=await db.prepare(`SELECT m.id,m.sender_id,m.body,m.created_at,m.delivered_at,m.read_at,(SELECT COUNT(*) FROM dm_message_reactions r WHERE r.message_id=m.id) AS reaction_count,(SELECT r.emoji FROM dm_message_reactions r WHERE r.message_id=m.id AND r.user_id=?) AS my_reaction
+    FROM dm_messages m
+    WHERE m.conversation_id=? AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>?) AND (?=0 OR m.id<?)
+      AND EXISTS (SELECT 1 FROM dm_conversations dc JOIN dm_members dm ON dm.conversation_id=dc.id
+        WHERE dc.id=m.conversation_id AND dc.status='accepted' AND dm.user_id=? AND dm.state='accepted')
+    ORDER BY m.id DESC LIMIT 50`).bind(me.id,id,t,before,before,me.id).all();
   return c.send({ok:true,conversationId:id,messages:(rows.results||[]).reverse().map(m=>({id:m.id,senderId:m.sender_id,body:m.body,createdAt:m.created_at,deliveredAt:m.delivered_at,readAt:m.read_at,reactionCount:m.reaction_count,myReaction:m.my_reaction||null}))});
 }
 async function dmSend(c) {
@@ -3026,7 +3054,16 @@ async function dmSend(c) {
   if(!body||body.length>4000) throw new HttpError(400,'message');
   await rate(c,'dm-send:'+me.id,35,300000);
   const conv=await dmActiveConversation(c,me.id,id),t=Date.now(),other=await dmOtherUser(db,id,me.id);
-  const ins=await db.prepare("INSERT INTO dm_messages (conversation_id,sender_id,body,created_at,expires_at) VALUES (?,?,?,?,NULL)").bind(id,me.id,body,t).run();
+  const ins=await db.prepare(`INSERT INTO dm_messages (conversation_id,sender_id,body,created_at,expires_at)
+    SELECT ?,?,?,?,NULL WHERE EXISTS (
+      SELECT 1 FROM dm_conversations dc
+      JOIN dm_members mine ON mine.conversation_id=dc.id AND mine.user_id=? AND mine.state='accepted'
+      JOIN dm_members other ON other.conversation_id=dc.id AND other.user_id<>mine.user_id AND other.state='accepted'
+      JOIN users recipient ON recipient.id=other.user_id AND recipient.banned=0
+      WHERE dc.id=? AND dc.status='accepted'
+        AND NOT EXISTS (SELECT 1 FROM user_blocks ub WHERE (ub.blocker_user_id=mine.user_id AND ub.blocked_user_id=other.user_id) OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=mine.user_id))
+    )`).bind(id,me.id,body,t,me.id,id).run();
+  if(Number(ins.meta&&ins.meta.changes)!==1) throw new HttpError(403,'dm_unavailable');
   const mid=Number(ins.meta&&ins.meta.last_row_id);
   await db.prepare("UPDATE dm_conversations SET last_message_at=?,updated_at=? WHERE id=? AND status='accepted'").bind(t,t,id).run();
   await dmNotify(c,other,'dm_message','رسالة جديدة','chat.html?c='+id,{conversationId:id,messageId:mid});
