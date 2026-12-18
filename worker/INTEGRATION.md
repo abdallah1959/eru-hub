@@ -699,3 +699,11 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Checks cover unauthenticated denial; Admin access to minimized DM report metadata; Admin denial and Owner access to DM report snapshot content; Admin denial and Owner access to security Sentinel events; and masking of university-ID dispute and ban-appeal email/ID fields for regular Admins.
 - The harness does not change moderation statuses, approve appeals, or mark security events reviewed. Reading a DM report intentionally writes the existing required `dm.report.view` audit event. It is API-level authorization E2E, not browser UI E2E.
 - The workflow has not been dispatched: the staging test-account tokens have not been provisioned as GitHub environment configuration, and the inspected staging database currently has no active Owner/Admin accounts or DM reports with a retained message snapshot. CI syntax coverage was added for the harness. No credentials were created or copied, and no staging or production data was mutated by this change.
+
+### Latest CI verification — 2026-12-18
+
+- After adding the E2E safety invariants, the first run exposed a test-harness wiring error: the new files were read but omitted from the Promise.all destructuring. This caused ReferenceError: stagingE2e is not defined; it was a test-code issue, not an application runtime failure.
+- Fixed the destructuring in commit ec4807e33513267bb9ca087a2a56e4fef76799c5.
+- GitHub Actions run 50379432901 completed successfully. All steps passed: Worker ES-module parse, shared browser JavaScript parse, staging authorization E2E harness parse, and security regression invariants.
+- PR #2 remains open and Draft. No merge, Worker deployment, D1 migration, or production change was performed.
+- The live staging authorization E2E has not yet run. It requires two separate disposable staging accounts provisioned through normal authentication, a disposable DM report with a selected-message snapshot, and the staging Worker origin plus the two session tokens in the GitHub staging environment. Keep tokens out of source, chat, workflow inputs, and logs. Reading DM report detail creates its normal audit event; the harness otherwise does not mutate moderation state.
