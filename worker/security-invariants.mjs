@@ -230,6 +230,17 @@ check('DM message reads and sends recheck active membership at the SQL boundary'
   assert.ok(send.includes('FROM user_blocks ub'));
   assert.ok(send.includes("ins.meta&&ins.meta.changes)!==1"));
 });
+check('New DM conversation, members and opening message require an unblocked active pair', () => {
+  const request = section(worker, 'async function dmRequest(c)', 'async function dmRespond(c)');
+  assert.ok(request.includes('INSERT INTO dm_conversations'));
+  assert.ok(request.includes('SELECT ?,?,?,?,?,?,?'));
+  assert.ok(request.includes('COUNT(*) FROM users WHERE id IN (?,?) AND banned=0'));
+  assert.ok(request.includes('NOT EXISTS (SELECT 1 FROM user_blocks ub'));
+  assert.ok(request.includes('const guardSql='));
+  assert.ok(request.includes('INSERT INTO dm_members (conversation_id,user_id,state,joined_at) SELECT'));
+  assert.ok(request.includes('INSERT INTO dm_messages (conversation_id,sender_id,body,created_at,expires_at) SELECT'));
+  assert.ok(request.includes('created.some(x=>Number(x?.meta?.changes)!==1)'));
+});
 check('DM conversation list and accepted message reads recheck blocks in their SELECT', () => {
   const list = section(worker, 'async function dmConversations(c)', 'async function dmActiveConversation(');
   assert.ok(list.includes('NOT EXISTS (SELECT 1 FROM user_blocks ub'));
