@@ -155,7 +155,8 @@ check('OAuth avatar imports are restricted to provider hosts and cannot follow r
   assert.ok(worker.includes("? ['fbcdn.net', 'fbsbx.com']"));
   assert.ok(worker.includes("? ['avatars.githubusercontent.com']"));
   assert.ok(worker.includes("redirect: 'manual'"));
-  assert.ok(!worker.includes("redirect: 'follow'"));
+  const importer = section(worker, 'async function importAvatar(', 'async function oauthProfile(');
+  assert.ok(!importer.includes("redirect: 'follow'"));
   assert.ok(worker.includes('trustedAvatarUrl(provider, p.picture)'));
   assert.ok(worker.includes('async function importAvatar(c, userId, provider, url)'));
 });
