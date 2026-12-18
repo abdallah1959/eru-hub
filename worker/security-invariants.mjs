@@ -811,6 +811,13 @@ check('Account bans, unbans and role changes require an audit insert in the same
       assert.ok(block.includes("UPDATE dm_members SET state='left'"));
       assert.ok(block.includes("DELETE FROM notifications"));
     }
+    if (action === 'unban') {
+      assert.ok(block.includes('identityBanClearStatements(c,u,mutationGuard)'));
+      assert.ok(!block.includes('INSERT INTO sessions'));
+      assert.ok(!block.includes('INSERT INTO trusted_devices'));
+      assert.ok(!block.includes('INSERT INTO push_subs'));
+      assert.ok(!block.includes("SET status='accepted'"));
+    }
   }
 });
 check('Owner admin promotion and invite lifecycle are audited in the same D1 batch', () => {
