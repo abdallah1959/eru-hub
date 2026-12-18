@@ -637,10 +637,10 @@ check('Audit records are bounded and never exposed through a generic audit-list 
   const auditFn = section(worker, 'async function audit(c, u, action, target, meta)', '/* ===================== accounts (email + password) ===================== */');
   assert.ok(auditFn.includes('JSON.stringify(meta).slice(0, 500)'));
   assert.ok(auditFn.includes('catch (_)'));
-  const routes = worker.slice(worker.indexOf('const ROUTES = {'), worker.indexOf('};', worker.indexOf('const ROUTES = {')) + 2);
-  assert.ok(!routes.includes("'/api/admin/audit'"));
-  assert.ok(!routes.includes("'/api/audit'"));
-  assert.ok(routes.includes("'/api/admin/security/events'"));
+  assert.ok(!worker.includes("'/api/admin/audit':"));
+  assert.ok(!worker.includes("'/api/audit':"));
+  assert.ok(worker.includes("'POST /api/admin/security/events': sentinelList"));
+  assert.ok(worker.includes("'POST /api/admin/security/review': sentinelReview"));
 });
 check('Sensitive report and Sentinel reviews persist their audit record with the winning state transition', () => {
   const dm = section(worker, 'async function dmAdminReviewReport(c)', 'async function dmAdminReport(c)');
