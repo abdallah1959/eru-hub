@@ -377,3 +377,6 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - The admin list returns full university ID and contact e-mail only to the owner. Regular admins receive masked values; the raw fields are removed from their JSON response rather than merely shadowed with masked aliases.
 - The form is linked from registration and the admin console has a review tab. The additive migration has not been applied to any live database.
 - Earlier note that the workflow was not implemented is superseded by this section. Runtime testing and the final post-fix Worker syntax workflow remain outstanding.
+
+### Dispute OTP binding clarification
+- The dispute OTP purpose now includes the HMAC of the exact six-digit university ID. A code requested for one ID cannot be submitted with a different ID, even if the same contact e-mail is used. The email content uses the same dedicated dispute template for these scoped purposes.
