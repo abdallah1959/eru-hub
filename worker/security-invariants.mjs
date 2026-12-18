@@ -14,6 +14,16 @@ const [worker, schema, chat, account, admin, disputePage, core, stagingE2e, stag
   readFile('.github/workflows/staging-authz-e2e.yml', 'utf8')
 ]);
 
+function section(source, start, end) {
+  const a = source.indexOf(start);
+  assert.notEqual(a, -1, `missing section: ${start}`);
+  const b = source.indexOf(end, a + start.length);
+  assert.notEqual(b, -1, `missing section end: ${end}`);
+  return source.slice(a, b);
+}
+const checks = [];
+function check(name, fn) { fn(); checks.push(name); }
+
 check('OTP flows explain where to find verification emails in both locales', () => {
   assert.ok(account.includes("mailHint: 'لو مش لاقي الرسالة"));
   assert.ok(account.includes("mailHint: 'If you cannot find the email"));
@@ -27,15 +37,6 @@ check('OTP flows explain where to find verification emails in both locales', () 
   }
 });
 
-function section(source, start, end) {
-  const a = source.indexOf(start);
-  assert.notEqual(a, -1, `missing section: ${start}`);
-  const b = source.indexOf(end, a + start.length);
-  assert.notEqual(b, -1, `missing section end: ${end}`);
-  return source.slice(a, b);
-}
-const checks = [];
-function check(name, fn) { fn(); checks.push(name); }
 
 // Protected routes never silently disable CAPTCHA when the secret is missing.
 check('API responses cannot cross an account/session switch', () => {
