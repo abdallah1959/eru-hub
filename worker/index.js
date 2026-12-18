@@ -806,8 +806,8 @@ async function uniIdDisputeSubmit(c) {
   const existing=await c.env.DB.prepare("SELECT id FROM uni_id_disputes WHERE uni_id_hash=? AND status IN ('pending','reviewing') LIMIT 1").bind(hash).first();
   if(existing) return c.send({ok:true,duplicate:true});
   try {
-    const result=await c.env.DB.prepare("INSERT INTO uni_id_disputes (uni_id_hash,reporter_email,reporter_name,reason,status,created_at,updated_at) VALUES (?,?,?,?,'pending',?,?)")
-      .bind(hash,email,name,reason,t,t).run();
+    const result=await c.env.DB.prepare("INSERT INTO uni_id_disputes (uni_id,uni_id_hash,reporter_email,reporter_name,reason,status,created_at,updated_at) VALUES (?,?,?,?,?,'pending',?,?)")
+      .bind(uni,hash,email,name,reason,t,t).run();
     return c.send({ok:true,reportId:result.meta.last_row_id});
   } catch(e) {
     const raced=await c.env.DB.prepare("SELECT id FROM uni_id_disputes WHERE uni_id_hash=? AND status IN ('pending','reviewing') LIMIT 1").bind(hash).first();
@@ -817,10 +817,10 @@ async function uniIdDisputeSubmit(c) {
 }
 async function adminUniIdDisputes(c) {
   const me=await requireAdmin(c),b=await bodyOf(c),limit=Math.max(1,Math.min(toInt(b.limit)||50,100)),before=toInt(b.before);
-  const rows=await c.env.DB.prepare("SELECT id,uni_id_hash,reporter_email,reporter_name,reason,status,admin_note,created_at,updated_at,reviewed_by,reviewed_at FROM uni_id_disputes WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT ?")
+  const rows=await c.env.DB.prepare("SELECT id,uni_id,reporter_email,reporter_name,reason,status,admin_note,created_at,updated_at,reviewed_by,reviewed_at FROM uni_id_disputes WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT ?")
     .bind(before,before,limit).all();
   const owner=me.role==='owner';
-  return c.send({ok:true,disputes:(rows.results||[]).map(r=>({...r,uniId:owner?null:undefined,email:owner?r.reporter_email:maskEmail(r.reporter_email)}))});
+  return c.send({ok:true,disputes:(rows.results||[]).map(r=>({...r,uniId:owner?r.uni_id:'••••'+r.uni_id.slice(-2),email:owner?r.reporter_email:maskEmail(r.reporter_email)}))});
 }
 async function adminUniIdDisputeReview(c) {
   const me=await requireAdmin(c),b=await bodyOf(c),id=toInt(b.disputeId),status=String(b.status||''),note=clean(b.adminNote||'');
