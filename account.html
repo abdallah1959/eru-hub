@@ -80,7 +80,7 @@
     ar: {
       t_login: 'أهلاً بيك تاني 👋', s_login: 'سجّل دخولك عشان تكتب وتتفاعل وتوصلك الإشعارات', t_register: 'انضم لمجتمع ERU ✨', s_register: 'حساب واحد لكل حاجة في الموقع',
       login: 'دخول', register: 'إنشاء حساب', id: 'البريد أو اسم المستخدم', pw: 'كلمة المرور', name: 'الاسم', uni: 'رقم الجامعة (ID)', email: 'البريد الإلكتروني', forgot: 'نسيت كلمة المرور؟', appeal: 'طلب مراجعة إيقاف الحساب',
-      or: 'أو كمّل بـ', google: 'المتابعة بجوجل', github: 'المتابعة بجيت هب', create: 'إنشاء الحساب', uniHint: 'بيظهر للإدارة بس، ومبيظهرش لحد تاني.', pwHint: '8 حروف على الأقل.',
+      or: 'أو كمّل بـ', google: 'المتابعة بجوجل', github: 'المتابعة بجيت هب', create: 'إنشاء الحساب', dispute: 'رقم الجامعة مستخدم؟ قدّم بلاغ مراجعة للإدارة.', uniHint: 'بيظهر للإدارة بس، ومبيظهرش لحد تاني.', pwHint: '8 حروف على الأقل.',
       m0: 'ضعيفة', m1: 'ضعيفة', m2: 'متوسطة', m3: 'قوية', m4: 'ممتازة 💪', show: 'إظهار', hide: 'إخفاء',
       t_verify: 'اكتب الرمز اللي وصلك 📬', s_verify: 'بعتنا رمز من 6 أرقام على', resend: 'إعادة إرسال الرمز', resendIn: n => `إعادة الإرسال بعد ${n} ثانية`, change: 'غيّر البريد', verify: 'تأكيد', checking: 'بنتأكد…',
       t_forgot: 'نسيت كلمة المرور؟ 🔑', s_forgot: 'اكتب البريد أو رقم الجامعة لاستعادة الحساب', recover: 'البريد الإلكتروني أو رقم الجامعة', recoverSent: 'لو الرقم مرتبط بحساب، بعتنا رمز للبريد المسجل:', send: 'ابعتلي الرمز', back: '← رجوع للدخول',
@@ -99,7 +99,7 @@
     en: {
       t_login: 'Welcome back 👋', s_login: 'Sign in to write, react and get notifications', t_register: 'Join the ERU community ✨', s_register: 'One account for everything on the site',
       login: 'Sign in', register: 'Create account', id: 'E-mail or username', pw: 'Password', name: 'Name', uni: 'University ID', email: 'E-mail', forgot: 'Forgot password?', appeal: 'Request an account suspension review',
-      or: 'or continue with', google: 'Continue with Google', github: 'Continue with GitHub', facebook: 'Continue with Facebook', create: 'Create account', uniHint: 'Only admins can see it, nobody else.', pwHint: 'At least 8 characters.',
+      or: 'or continue with', google: 'Continue with Google', github: 'Continue with GitHub', facebook: 'Continue with Facebook', create: 'Create account', dispute: 'University ID already in use? Submit a review request.', uniHint: 'Only admins can see it, nobody else.', pwHint: 'At least 8 characters.',
       m0: 'Weak', m1: 'Weak', m2: 'Okay', m3: 'Strong', m4: 'Excellent 💪', show: 'Show', hide: 'Hide',
       t_verify: 'Enter the code we sent 📬', s_verify: 'We sent a 6-digit code to', resend: 'Resend code', resendIn: n => `Resend in ${n}s`, change: 'Change e-mail', verify: 'Verify', checking: 'Checking…',
       t_forgot: 'Forgot your password? 🔑', s_forgot: 'Enter your e-mail or university ID to recover your account', recover: 'E-mail or university ID', recoverSent: 'If this ID belongs to an account, a code was sent to:', send: 'Send me the code', back: '← Back to sign in',
@@ -206,7 +206,7 @@
       <label class="e-field"><span>${d('uni')}</span><div class="e-in"><input id="uni" inputmode="text" autocomplete="off" maxlength="20" dir="ltr" placeholder="2021001"></div><div class="e-hint">🔒 ${d('uniHint')}</div></label>
       <label class="e-field"><span>${d('email')}</span><div class="e-in"><input id="em" type="email" autocomplete="email" autocapitalize="off" dir="ltr" placeholder="name@example.com"></div></label>
       <label class="e-field"><span>${d('pw')}</span><div class="e-in"><input id="pw" type="password" class="hasEye" autocomplete="new-password" dir="ltr">${eye()}</div><div class="meter"><i></i><i></i><i></i><i></i></div><div class="mlab">${d('pwHint')}</div></label>
-      <div id="cap"></div><div class="e-err" id="err" role="alert"></div><button class="e-btn block" id="go">${d('create')}</button></form>${oauthHTML()}`;
+      <div id="cap"></div><div class="e-err" id="err" role="alert"></div><button class="e-btn block" id="go">${d('create')}</button></form><p style="text-align:center;margin:12px 0"><a class="e-link" href="uni-id-dispute.html">${d('dispute')}</a></p>${oauthHTML()}`;
     bindEyes(view); bindMeter($('pw')); mountCaptcha();
     $('f').onsubmit = async ev => {
       ev.preventDefault(); const b = $('go'); err('');
