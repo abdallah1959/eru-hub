@@ -255,3 +255,12 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Email-change and authenticated password-change endpoints are not present in the current Worker route set. Password reset remains the supported password replacement path and revokes sessions, trusted devices, pending device challenges, and unused OAuth login codes.
 - Staging users schema has no UNIQUE constraint/index on uni_id. The application check prevents ordinary duplicate assignment but is not a database-level concurrency guarantee. Before adding a unique index, production duplicate counts must be assessed read-only and a migration plan reviewed.
 - No production deployment, migration, data change, or PR merge was performed.
+
+
+## Admin role and ban authority review (2026-12-18)
+
+- The authenticated-user lookup joins the session to the current `users` row on every request; admin authorization therefore uses the current database role rather than a role snapshot embedded in the session. A demoted administrator loses admin access on their next request.
+- Owner-only promotion, demotion, administrator invitation, and invite removal are enforced in the Worker handlers. Self-role changes and changes targeting an owner are rejected.
+- A review found that a regular administrator could use the `unban` action against an account whose role was administrator, even though regular administrators could not ban administrator accounts. The `unban` path now applies the same owner-only restriction to privileged targets.
+- This is a source-level authorization fix. Runtime authorization tests for owner/admin/user role combinations, concurrent role changes, and invite verification are still required; the current staging Worker exposes only read-only health/schema endpoints.
+- No production deployment, migration, data change, or PR merge was performed.
