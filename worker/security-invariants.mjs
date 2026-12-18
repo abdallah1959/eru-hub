@@ -430,6 +430,17 @@ check('DM account deletion cascades erase linked report evidence', () => {
 });
 
 
+check('Private profile avatars require the owner or an admin and are never shared-cacheable', () => {
+  const avatar = section(worker, 'async function avatarGet(c)', 'async function meDelete(c)');
+  assert.ok(avatar.includes("SELECT id,banned FROM users WHERE id=?"));
+  assert.ok(avatar.includes("SELECT profile_visibility FROM user_privacy_settings WHERE user_id=?"));
+  assert.ok(avatar.includes("if (privacy && privacy.profile_visibility === 'private')"));
+  assert.ok(avatar.includes('const viewer = await authUser(c, false)'));
+  assert.ok(avatar.includes("viewer.id !== id && !isAdminRole(viewer.role)"));
+  assert.ok(avatar.includes("'Cache-Control': 'private, no-store'"));
+  assert.ok(!avatar.includes('max-age=31536000'));
+  assert.ok(avatar.indexOf('profile_visibility') < avatar.indexOf("SELECT mime,data FROM avatars"));
+});
 check('Expired DM cleanup removes associated message notifications atomically', () => {
   const cleanup = section(worker, 'async function dmCleanupTick(env)', '/* ===================== router ===================== */');
   const notificationDelete = cleanup.indexOf("DELETE FROM notifications WHERE kind='dm_message'");
