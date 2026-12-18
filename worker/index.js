@@ -1087,12 +1087,29 @@ async function oauthStart(c, provider) {
     'Set-Cookie': oauthCookieName(provider) + '=' + state + '; Path=/api/auth/' + provider + '/callback; Max-Age=600; HttpOnly; Secure; SameSite=Lax'
   } });
 }
-async function importAvatar(c, userId, url) {
+function trustedAvatarUrl(provider, value) {
   try {
-    if (!url || !/^https:\/\//.test(url)) return false;
-    const r = await fetch(url, { redirect: 'follow' });
+    const url = new URL(String(value || ''));
+    if (url.protocol !== 'https:' || url.username || url.password || url.port) return false;
+    const host = url.hostname.toLowerCase();
+    const allowed = provider === 'google'
+      ? ['googleusercontent.com']
+      : provider === 'facebook'
+        ? ['fbcdn.net', 'fbsbx.com']
+        : provider === 'github'
+          ? ['avatars.githubusercontent.com']
+          : [];
+    return allowed.some(domain => host === domain || host.endsWith('.' + domain));
+  } catch (_) { return false; }
+}
+
+async function importAvatar(c, userId, provider, url) {
+  try {
+    if (!trustedAvatarUrl(provider, url)) return false;
+    // Never follow a trusted host's redirect to an arbitrary destination.
+    const r = await fetch(url, { redirect: 'manual' });
     const mime = (r.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
-    if (!r.ok || !/^image\/(jpeg|png|webp)$/.test(mime)) return false;
+    if (!r.ok || !/^image\\/(jpeg|png|webp)$/.test(mime)) return false;
     const buf = await r.arrayBuffer();
     if (buf.byteLength < 100 || buf.byteLength > 120 * 1024) return false;
     await c.env.DB.prepare('INSERT INTO avatars (user_id,mime,data,ver) VALUES (?,?,?,1) ON CONFLICT(user_id) DO UPDATE SET mime=excluded.mime, data=excluded.data, ver=ver+1')
@@ -1141,8 +1158,8 @@ async function oauthUser(c, provider, p) {
       // is actually linked to the account selected by the verified email.
       if (!linked || linked.user_id !== u.id) throw new HttpError(409, 'identity_conflict');
     }
-    if (!u.avatar_ver && !u.avatar_ext && p.picture) {
-      if (await importAvatar(c, u.id, p.picture)) u.avatar_ver = 1;
+    if (!u.avatar_ver && !u.avatar_ext && trustedAvatarUrl(provider, p.picture)) {
+      if (await importAvatar(c, u.id, provider, p.picture)) u.avatar_ver = 1;
       else { await DB.prepare('UPDATE users SET avatar_ext=? WHERE id=?').bind(p.picture, u.id).run(); u.avatar_ext = p.picture; }
       if (u.avatar_ver) await DB.prepare('UPDATE users SET avatar_ver=1 WHERE id=?').bind(u.id).run();
     }
@@ -1188,8 +1205,8 @@ async function oauthUser(c, provider, p) {
     if (u) continue;
   }
   if (!u || !linked || linked.user_id !== u.id) throw new HttpError(409, 'identity_conflict');
-  if (p.picture) {
-    if (await importAvatar(c, u.id, p.picture)) await DB.prepare('UPDATE users SET avatar_ver=1 WHERE id=?').bind(u.id).run();
+  if (trustedAvatarUrl(provider, p.picture)) {
+    if (await importAvatar(c, u.id, provider, p.picture)) await DB.prepare('UPDATE users SET avatar_ver=1 WHERE id=?').bind(u.id).run();
     else await DB.prepare('UPDATE users SET avatar_ext=? WHERE id=?').bind(p.picture, u.id).run();
   }
   return DB.prepare('SELECT * FROM users WHERE id=?').bind(u.id).first();
