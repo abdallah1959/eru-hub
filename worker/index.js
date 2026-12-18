@@ -2362,7 +2362,7 @@ async function appealSubmit(c) {
   return c.send({ok:true});
 }
 async function adminAppeals(c) {
-  await requireAdmin(c);
+  const me=await requireAdmin(c);
   const b=await bodyOf(c),limit=Math.max(1,Math.min(toInt(b.limit)||50,100)),before=toInt(b.before);
   const r=await c.env.DB.prepare("SELECT id,user_id,email,reason,status,admin_note,created_at,updated_at,reviewed_by,reviewed_at FROM ban_appeals WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT ?").bind(before,before,limit).all();
   return c.send({ok:true,appeals:(r.results||[]).map(x=>({...x,email:me.role==='owner'?x.email:maskEmail(x.email)}))});
