@@ -23,6 +23,17 @@ const checks = [];
 function check(name, fn) { fn(); checks.push(name); }
 
 // Protected routes never silently disable CAPTCHA when the secret is missing.
+check('Failed password attempts are recorded without storing the submitted identifier', () => {
+  const login = section(worker, 'async function authLogin(c)', 'async function beginDeviceChallenge(c, u)');
+  assert.equal((login.match(/sentinelEvent\(c, 'login_failed'/g) || []).length, 2);
+  assert.ok(login.includes("reason: 'invalid_credentials'"));
+  assert.ok(!login.includes("details: { id") && !login.includes("identifier: id"));
+  const sentinel = section(worker, 'async function sentinelList(c)', 'async function sentinelReview(c)');
+  assert.ok(sentinel.includes('await sentinelRequireOwner(c)'));
+  const review = section(worker, 'async function sentinelReview(c)', 'async function audit(c'));
+  assert.ok(review.includes('await sentinelRequireOwner(c)'));
+  assert.ok(review.includes('WHERE id=? AND reviewed_at IS NULL'));
+});
 check('CAPTCHA fails closed when unconfigured', () => {
   const s = section(worker, 'async function captcha(c, token)', '/* ---------- Telegram');
   assert.match(s, /if\s*\(!secret\)\s*throw new HttpError\(503,\s*'captcha_unconfigured'\)/);
