@@ -1939,13 +1939,14 @@ async function adminAppeals(c) {
 async function adminAppealReview(c) {
   const me=await requireAdmin(c),b=await bodyOf(c),id=toInt(b.appealId),status=String(b.status||''),note=clean(b.adminNote||'');
   if(!id||!['approved','rejected'].includes(status)||note.length>500) throw new HttpError(400,'appeal_review');
-  const row=await c.env.DB.prepare("SELECT id,user_id FROM ban_appeals WHERE id=?").bind(id).first();
+  const row=await c.env.DB.prepare("SELECT id,user_id,status FROM ban_appeals WHERE id=?").bind(id).first();
   if(!row) throw new HttpError(404,'appeal_not_found');
+  if(row.status!=='pending') throw new HttpError(409,'appeal_reviewed');
   const t=Date.now();
-  await c.env.DB.batch([
-    c.env.DB.prepare("UPDATE ban_appeals SET status=?,admin_note=?,updated_at=?,reviewed_by=?,reviewed_at=? WHERE id=?").bind(status,note,t,me.id,t,id),
-    ...(status==='approved'&&row.user_id?[c.env.DB.prepare("UPDATE users SET banned=0 WHERE id=?").bind(row.user_id)]:[])
-  ]);
+  const statements=[c.env.DB.prepare("UPDATE ban_appeals SET status=?,admin_note=?,updated_at=?,reviewed_by=?,reviewed_at=? WHERE id=? AND status='pending'").bind(status,note,t,me.id,t,id)];
+  if(status==='approved'&&row.user_id) statements.push(c.env.DB.prepare("UPDATE users SET banned=0 WHERE id=?").bind(row.user_id));
+  const results=await c.env.DB.batch(statements);
+  if(!results[0]||!results[0].meta||results[0].meta.changes!==1) throw new HttpError(409,'appeal_reviewed');
   await audit(c,me,'ban.appeal.'+status,String(id),{userId:row.user_id});
   return c.send({ok:true,status});
 }
