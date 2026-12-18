@@ -480,3 +480,12 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Added Arabic and English translations for the backend `oauth_pending` error, so an invalid or malformed Facebook verification token now gets a clear retry message instead of falling back to the generic server error.
 - Added a regression assertion requiring both language dictionaries to contain the key. Latest CI run `50364169479` passed the Worker parser and all 17 structural invariants, including inline-script parsing.
 - The static frontend has not been published; this change remains on the feature branch for review.
+
+
+## Account-recovery rate limiting and session race guard — 2026-12-18
+
+- University-ID password reset now applies an atomic per-IP quota and a separate per-university-ID HMAC-keyed quota. Email-based password reset now applies a per-IP quota and a separate per-account email-HMAC quota.
+- Both password-reset paths update the password only while the account remains unbanned. Session creation now uses a conditional INSERT ... SELECT guarded by a current users.banned=0 check for both ordinary and trusted-device sessions, preventing a stale pre-reset user row from creating a new session after a concurrent ban.
+- Regression coverage was added to worker/security-invariants.mjs; the latest GitHub Actions run passed Worker module parsing and all 18 structural invariants.
+- A disposable staging-D1 check exercised the per-identity quota statement: five reservations succeeded, the sixth was rejected, and the temporary test rows were removed. This verifies the SQL quota behavior, not the authenticated HTTP reset flow or email delivery.
+- The updated Worker was deployed to the isolated staging Worker only. Cloudflare's deployed architecture view confirms the DB binding still points to eru-voice-staging-qa and the existing two-minute scheduled trigger remains configured. Production Worker and D1 were not changed.
