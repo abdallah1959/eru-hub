@@ -693,11 +693,11 @@ check('Sensitive report and Sentinel reviews persist their audit record with the
   const dm = section(worker, 'async function dmAdminReviewReport(c)', 'async function dmAdminReport(c)');
   assert.ok(dm.includes('c.env.DB.batch(['));
   assert.ok(dm.includes("'dm.report.review'"));
-  assert.ok(dm.includes('if(!results[1]?.meta?.changes) throw new HttpError(500, \'audit_failed\')'));
+  assert.match(dm, /if\(!results\[1\]\?\.meta\?\.changes\)\s*throw new HttpError\(500,\s*'audit_failed'\)/);
   const sentinel = section(worker, 'async function sentinelReview(c)', 'async function audit(c');
   assert.ok(sentinel.includes('c.env.DB.batch(['));
   assert.ok(sentinel.includes("'security.event.review'"));
-  assert.ok(sentinel.includes('if(reviewed&&!results[1]?.meta?.changes) throw new HttpError(500, \'audit_failed\')'));
+  assert.match(sentinel, /if\(reviewed&&!results\[1\]\?\.meta\?\.changes\)\s*throw new HttpError\(500,\s*'audit_failed'\)/);
 });
 check('Security Sentinel stores only allowlisted bounded details and keyed network hashes', () => {
   const safe = section(worker, 'function sentinelSafeDetails(input)', 'async function sentinelEvent(c, type');
