@@ -131,7 +131,7 @@ async function authExchange(c) {
   const u = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(row.user_id).first();
   if (!u || u.banned || !u.email_verified) throw new HttpError(403, 'banned');
   const known = await trustedDevice(c, u.id, b.deviceToken);
-  if (known) return sessionReply(c, u, { deviceTrusted: true });
+  if (known) return sessionReply(c, u, { deviceTrusted: true }, null, known.id);
   return beginDeviceChallenge(c, u);
 }
 
