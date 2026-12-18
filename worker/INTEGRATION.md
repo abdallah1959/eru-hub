@@ -400,3 +400,6 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 4. Configure test-only OAuth apps with callbacks pointing only to the staging Worker and staging frontend.
 5. Create disposable test accounts and owner/admin roles only in staging, then run the registration, duplicate-ID, recovery, owner/admin, DM request/read/expiry, and dispute workflows.
 6. Keep `ALLOWED_ORIGINS` empty until a dedicated staging frontend origin is known; then allow only that exact origin.
+
+### Staging scheduled cleanup trigger
+- Configured the staging Worker Cron Trigger to `*/2 * * * *`, matching the existing production schedule, so the deployed `scheduled()` handler can exercise its staging-bound cleanup/maintenance path. This changed only the staging Worker schedule; production schedules were read-only inspected and left unchanged.
