@@ -446,6 +446,9 @@ check('Push subscription ownership is enforced for registration, settings and re
   const subscribe = section(worker, 'async function pushSubscribe(', 'async function pushUnsubscribe(');
   assert.ok(subscribe.includes('user_id=COALESCE(excluded.user_id,push_subs.user_id)'));
   assert.ok(subscribe.includes('push_subs.user_id IS NULL OR push_subs.user_id=excluded.user_id'));
+  assert.ok(subscribe.includes('const topicsProvided = Array.isArray(b.topics)'));
+  assert.ok(subscribe.includes('topics=CASE WHEN ?=1 THEN excluded.topics ELSE push_subs.topics END'));
+  assert.ok(subscribe.includes('topicsProvided ? 1 : 0'));
   assert.ok(subscribe.includes("throw new HttpError(409, 'push_owner')"));
   const unsubscribe = section(worker, 'async function pushUnsubscribe(', 'async function pushTopics(');
   assert.ok(unsubscribe.includes('const me = await authUser(c)'));
