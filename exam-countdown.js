@@ -42,6 +42,15 @@
   }
   window.renderExamCountdown=render;
   render();
-  setInterval(()=>{if(document.visibilityState==='visible')render();},1000);
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')render();});
+  let lastDay=cairoDate(new Date());
+  setInterval(()=>{
+    if(document.visibilityState!=='visible')return;
+    const day=cairoDate(new Date());
+    if(day!==lastDay){lastDay=day;render();return;}
+    const t=tr(),now=cairoNow(),pending=exams.filter(e=>!e.completed).sort((a,b)=>moment(a)-moment(b));
+    const next=pending.find(e=>moment(e)>=now||day===e.date);
+    const clockEl=document.querySelector('#exam-countdown .exam-clock');
+    if(clockEl&&next&&day!==next.date)clockEl.outerHTML=clock(moment(next),t);
+  },1000);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){lastDay=cairoDate(new Date());render();}});
 })();
