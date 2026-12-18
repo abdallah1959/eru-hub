@@ -2089,12 +2089,15 @@ async function announceDriveBatch(ctxObj, env, fresh) {
 
 /* ===================== admin ===================== */
 
-function adminRow(c, m, extra) {
+function adminRow(c, m, extra, owner = false) {
   const named = m.user_id && m.un != null;
+  const uniId = named ? String(m.uni || '') : '';
   return {
     id: m.id, parent: m.parent_id, tag: m.tag, body: m.body,
     nick: named ? m.un : m.nick, username: named ? m.uu : null, avatar: named ? avatarUrl(c, { id: m.user_id, avatar_ver: m.uv, avatar_ext: m.ue }) : null, emoji: m.avatar, hue: m.hue,
-    anon: !!m.anon, userId: m.user_id || null, email: named ? m.ue_mail : null, uniId: named ? m.uni : null,
+    anon: !!m.anon, userId: m.user_id || null,
+    email: named ? (owner ? m.ue_mail : maskEmail(m.ue_mail)) : null,
+    uniId: named ? (owner ? uniId : (uniId ? '••••' + uniId.slice(-2) : '')) : null,
     admin: !!m.is_admin, visibility: m.visibility, status: m.status, flagged: !!m.flagged, pinned: !!m.pinned,
     progress: m.progress || null, replies: m.reply_count, reports: m.report_count, reactions: safeJson(m.react_json), ts: m.created_at, ...extra
   };
@@ -2102,7 +2105,7 @@ function adminRow(c, m, extra) {
 const ADM_SQL = `SELECT m.*, u.name AS un, u.username AS uu, u.role AS ur, u.avatar_ver AS uv, u.avatar_ext AS ue, u.email AS ue_mail, u.uni_id AS uni FROM messages m LEFT JOIN users u ON u.id=m.user_id`;
 
 async function adminList(c) {
-  await requireAdmin(c);
+  const me = await requireAdmin(c);
   const b = await bodyOf(c), DB = c.env.DB;
   const views = {
     pending: [`${ADM_SQL} WHERE m.status='pending' AND m.visibility='public' ORDER BY m.created_at DESC LIMIT 60`, []],
@@ -2124,13 +2127,13 @@ async function adminList(c) {
     const ar = (await DB.prepare(`SELECT m.*, u.name AS un FROM messages m LEFT JOIN users u ON u.id=m.user_id WHERE m.parent_id IN (${ph}) AND m.is_admin=1 ORDER BY m.id ASC`).bind(...rows.map(r => r.id)).all()).results;
     for (const x of ar) (thread[x.parent_id] = thread[x.parent_id] || []).push({ id: x.id, body: x.body, ts: x.created_at, by: x.un || 'الإدارة' });
   }
-  return c.send({ items: rows.map(r => adminRow(c, r, { why: reasons[r.id] || [], mine: thread[r.id] || [] })) });
+  return c.send({ items: rows.map(r => adminRow(c, r, { why: reasons[r.id] || [], mine: thread[r.id] || [] }, me.role === 'owner')) });
 }
 async function adminThread(c) {
-  await requireAdmin(c);
+  const me = await requireAdmin(c);
   const b = await bodyOf(c);
   const rows = (await c.env.DB.prepare(`${ADM_SQL} WHERE m.parent_id=? ORDER BY m.id ASC LIMIT 150`).bind(toInt(b.id)).all()).results;
-  return c.send({ items: rows.map(r => adminRow(c, r, { why: [], mine: [] })) });
+  return c.send({ items: rows.map(r => adminRow(c, r, { why: [], mine: [] }, me.role === 'owner')) });
 }
 async function adminSummary(c) {
   await requireAdmin(c);
