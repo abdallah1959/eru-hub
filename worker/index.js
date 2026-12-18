@@ -2722,13 +2722,17 @@ async function dmRespond(c) {
     await db.batch([
       db.prepare("UPDATE dm_conversations SET status='accepted',accepted_at=?,updated_at=? WHERE id=? AND status='request' AND EXISTS (SELECT 1 FROM dm_members WHERE conversation_id=? AND user_id=? AND state='pending')").bind(t,t,id,id,me.id),
       db.prepare("UPDATE dm_members SET state='accepted' WHERE conversation_id=? AND EXISTS (SELECT 1 FROM dm_conversations WHERE id=? AND status='accepted')").bind(id,id),
+      // The incoming-request alert is obsolete once the recipient accepts.
+      db.prepare("DELETE FROM notifications WHERE user_id=? AND kind='dm_request' AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.conversationId') END=?").bind(me.id,id)
     ]);
   } else {
     await db.batch([
       db.prepare("UPDATE dm_conversations SET status='rejected',rejected_at=?,updated_at=? WHERE id=? AND status='request'").bind(t,t,id),
       db.prepare("UPDATE dm_members SET state='rejected' WHERE conversation_id=? AND EXISTS (SELECT 1 FROM dm_conversations WHERE id=? AND status='rejected')").bind(id,id),
       // A request that is never accepted has no 24-hour expiry; remove its opening message on rejection.
-      db.prepare("DELETE FROM dm_messages WHERE conversation_id=? AND expires_at IS NULL AND EXISTS (SELECT 1 FROM dm_conversations WHERE id=? AND status='rejected')").bind(id,id)
+      db.prepare("DELETE FROM dm_messages WHERE conversation_id=? AND expires_at IS NULL AND EXISTS (SELECT 1 FROM dm_conversations WHERE id=? AND status='rejected')").bind(id,id),
+      // Remove the now-obsolete incoming-request alert; keep the sender's rejection notice.
+      db.prepare("DELETE FROM notifications WHERE user_id=? AND kind='dm_request' AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.conversationId') END=?").bind(me.id,id)
     ]);
   }
   const after=await db.prepare("SELECT status FROM dm_conversations WHERE id=?").bind(id).first();
@@ -2812,7 +2816,9 @@ async function dmBlock(c) {
     db.prepare("UPDATE dm_conversations SET status='blocked',updated_at=? WHERE status IN ('request','accepted') AND user_low_id=? AND user_high_id=?").bind(Date.now(),low,high),
     db.prepare("UPDATE dm_members SET state='left' WHERE user_id IN (?,?) AND conversation_id IN (SELECT id FROM dm_conversations WHERE status='blocked' AND user_low_id=? AND user_high_id=?)").bind(me.id,other,low,high),
     // Pending request messages have no expiry until acceptance, so purge them when the pair is blocked.
-    db.prepare("DELETE FROM dm_messages WHERE expires_at IS NULL AND conversation_id IN (SELECT id FROM dm_conversations WHERE status='blocked' AND user_low_id=? AND user_high_id=?)").bind(low,high)
+    db.prepare("DELETE FROM dm_messages WHERE expires_at IS NULL AND conversation_id IN (SELECT id FROM dm_conversations WHERE status='blocked' AND user_low_id=? AND user_high_id=?)").bind(low,high),
+    // Neither participant should retain in-app alerts linking to a blocked conversation.
+    db.prepare("DELETE FROM notifications WHERE kind IN ('dm_request','dm_accepted','dm_rejected','dm_message') AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.conversationId') END IN (SELECT id FROM dm_conversations WHERE user_low_id=? AND user_high_id=?)").bind(low,high)
   ]);
   return c.send({ok:true,blocked:true});
 }
