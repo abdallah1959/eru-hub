@@ -371,3 +371,9 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - `uni_id_disputes` stores the disputed ID for authorized investigation plus an HMAC lookup key. The Worker returns the full ID and e-mail only to the owner; regular admins receive a masked ID and masked e-mail. Review is available to admins, with actor role checked in the conditional status update; terminal states cannot be overwritten.
 - Added `uni-id-dispute.html`, linked from registration, and an admin panel tab. The new table is additive and is included in `schema-upgrade.sql`; it has not been applied to production or staging.
 - Before release, verify the Turnstile secret/site key pairing, OTP delivery and replay resistance, rate limits, duplicate submissions under concurrency, owner/admin field masking, status transition races, and the end-to-end form in an isolated staging deployment.
+
+### Dispute workflow implementation status update
+- The dedicated university-ID ownership dispute flow is now implemented in source and UI: e-mail OTP verification, a separate OTP purpose, IP/ID-HMAC/e-mail-HMAC rate limits, a single active dispute per ID, bounded reason text, and pending/reviewing/resolved/dismissed states.
+- The admin list returns full university ID and contact e-mail only to the owner. Regular admins receive masked values; the raw fields are removed from their JSON response rather than merely shadowed with masked aliases.
+- The form is linked from registration and the admin console has a review tab. The additive migration has not been applied to any live database.
+- Earlier note that the workflow was not implemented is superseded by this section. Runtime testing and the final post-fix Worker syntax workflow remain outstanding.
