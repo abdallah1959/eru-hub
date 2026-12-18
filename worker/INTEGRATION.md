@@ -43,3 +43,29 @@ No D1 migration has been applied and no Worker deployment, production database c
 - Local storage is exposed to same-origin JavaScript. The credential is revocable and time-limited, but this does not replace XSS prevention and CSP work.
 - IP is a changing network signal, not a permanent identity. It is HMAC-hashed and does not independently revoke trust.
 - Do not log request bodies, credentials, OTPs, tokens, raw IP/UA, or private-message content.
+
+## Private messaging and privacy implementation (feature branch only)
+
+The current branch now includes a first private-messaging backend and UI:
+
+- Routes: POST /api/dm/request, /api/dm/respond, /api/dm/conversations, /api/dm/messages, /api/dm/send, /api/dm/react, /api/dm/block, /api/dm/report; admin report review routes are /api/admin/dm/reports and /api/admin/dm/report.
+- Privacy settings: POST /api/me/privacy reads settings when called without fields and saves when fields are supplied. A GET read route is also registered.
+- The migration adds ordered user-pair columns and a partial unique index for active request/accepted conversations.
+- Requests respect recipient policy (everyone, requests, closed) and blocks in either direction. Accepted conversations are limited to 24 hours from accepted_at.
+- Message reads/writes require accepted membership and an unexpired conversation. Expired message rows are deleted by scheduled cleanup; report snapshots remain because the report row stores its own bounded JSON snapshot.
+- Report snapshots are created only by the explicit report endpoint and include at most 10 messages with 300-character excerpts. Admin report access uses requireAdmin; general admin wall APIs do not include DM contents.
+- Notifications store generic titles and no message previews. Push delivery is generic as well.
+- me.html contains privacy controls; chat.html is the first messaging UI. Attachments are intentionally not enabled yet because private object delivery and scanning have not been implemented.
+
+## DM staging checklist
+
+1. Apply the additive migration to a disposable D1 database with the existing base schema.
+2. Verify the new dm_conversations.user_low_id/user_high_id references and partial unique index.
+3. With two test users, test request creation, duplicate request prevention, reverse-direction requests, everyone auto-accept, closed rejection, accept/reject, and both-direction block checks.
+4. Confirm no session or non-participant can read messages; confirm pending requests cannot fetch message content.
+5. Test 24-hour expiration, scheduled cleanup, unread/read status, reactions, generic notifications, and request/send/report rate limits.
+6. Submit a report explicitly and confirm the snapshot is capped at 10 messages × 300 characters; confirm only admin/owner can retrieve it.
+7. Test private profile behavior and opt-in university ID visibility on public user cards.
+8. Test Arabic/English UI, narrow screens, and session expiry.
+
+No production D1 migration or Worker deployment has been performed. The code has compile-only validation at this stage.
