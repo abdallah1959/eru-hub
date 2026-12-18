@@ -198,6 +198,19 @@ check('Sensitive DM report content is owner-only and audited before return', () 
   assert.match(s, /await auditRequired\(c,me,'dm\.report\.view'/);
   assert.ok(s.indexOf('await auditRequired') < s.indexOf('return c.send'));
 });
+check('DM admin report list exposes no reporter or conversation identifiers and UI only offers legal transitions', () => {
+  const list = section(worker, 'async function dmAdminReports(c)', 'async function dmAdminReviewReport(c)');
+  assert.ok(list.includes('SELECT id,reason,status,created_at,(message_id IS NOT NULL) AS has_message'));
+  assert.ok(!list.includes('reporter_user_id'));
+  assert.ok(!list.includes('conversation_id'));
+  const ui = section(admin, 'async function tDmReports()', '/* ================= owner security sentinel');
+  assert.ok(ui.includes("r.status === 'open'"));
+  assert.ok(ui.includes("r.status === 'reviewing'"));
+  assert.ok(ui.includes("تم إغلاق البلاغ ولا يمكن تغيير حالته"));
+  assert.ok(!ui.includes('r.reporter_user_id'));
+  assert.ok(!ui.includes('r.conversation_id'));
+  assert.ok(!ui.includes("['open','مفتوح']"));
+});
 check('DM report status changes and audit records commit atomically', () => {
   const s = section(worker, 'async function dmAdminReviewReport(c)', 'async function dmAdminReport(c)');
   assert.ok(s.includes('const results=await c.env.DB.batch(['));
