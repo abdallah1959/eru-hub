@@ -418,7 +418,7 @@ async function uniqueUsername(c, base) {
 }
 function validUni(v) {
   const s = oneLine(v);
-  if (!/^[A-Za-z0-9\-\/]{4,20}$/.test(s)) throw new HttpError(400, 'uni');
+  if (!/^[0-9]{6}$/.test(s)) throw new HttpError(400, 'uni');
   return s;
 }
 function validName(c, v, u) {
@@ -568,6 +568,8 @@ async function authRegister(c) {
   await rate(c, 'reg:' + clientIp(c), 8, 3600e3);
 
   if (await identityBanned(c, 'email', email) || await identityBanned(c, 'university_id', uni)) throw new HttpError(403, 'banned');
+  const duplicateUni = await c.env.DB.prepare(`SELECT 1 FROM users WHERE uni_id=? UNION ALL SELECT 1 FROM pending_registrations WHERE uni_id=? AND email<>? LIMIT 1`).bind(uni, uni, email).first();
+  if (duplicateUni) throw new HttpError(409, 'uni_id_taken');
   const existingUser = await byEmail(c, email);
   if (existingUser && existingUser.email_verified) throw new HttpError(409, 'exists');
   if (existingUser && existingUser.banned) throw new HttpError(403, 'banned');
@@ -632,7 +634,13 @@ async function authVerify(c) {
     stmts.push(c.env.DB.prepare(`DELETE FROM otps WHERE email=? AND purpose='verify'
       AND EXISTS (SELECT 1 FROM pending_registrations WHERE email=? AND otp_hash='consumed')`).bind(email, email));
     stmts.push(c.env.DB.prepare(`DELETE FROM pending_registrations WHERE email=? AND otp_hash='consumed'`).bind(email));
-    const results = await c.env.DB.batch(stmts);
+    let results;
+    try { results = await c.env.DB.batch(stmts); }
+    catch (e) {
+      const owner = await c.env.DB.prepare('SELECT id FROM users WHERE uni_id=? AND email<>? LIMIT 1').bind(pending.uni_id, email).first();
+      if (owner) throw new HttpError(409, 'uni_id_taken');
+      throw e;
+    }
     if (!results[0] || !results[0].meta || results[0].meta.changes !== 1) throw new HttpError(400, 'otp');
     u = await byEmail(c, email);
   } else {
