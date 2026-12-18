@@ -2390,8 +2390,15 @@ async function dmReport(c) {
   if(!await db.prepare("SELECT 1 FROM dm_members WHERE conversation_id=? AND user_id=?").bind(id,me.id).first()) throw new HttpError(404,'conversation_unavailable');
   const now=Date.now();
   if(mid&&!await db.prepare("SELECT id FROM dm_messages WHERE id=? AND conversation_id=? AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at>?)").bind(mid,id,now).first()) throw new HttpError(404,'message_not_found');
-  const rows=await db.prepare("SELECT id,sender_id,substr(body,1,300) AS body,created_at FROM dm_messages WHERE conversation_id=? AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at>?) ORDER BY id DESC LIMIT 10").bind(id,now).all();
-  const snapshot=JSON.stringify({conversationId:id,reportedMessageId:mid,messages:(rows.results||[]).reverse().map(m=>({id:m.id,senderId:m.sender_id,body:m.body,createdAt:m.created_at}))});
+  // Store message content only when the participant explicitly identifies a message.
+  // A report without a target keeps metadata/reason only; it must not snapshot the thread.
+  let messages=[];
+  if(mid){
+    const message=await db.prepare("SELECT id,sender_id,substr(body,1,300) AS body,created_at FROM dm_messages WHERE id=? AND conversation_id=? AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at>?)").bind(mid,id,now).first();
+    if(!message) throw new HttpError(404,'message_not_found');
+    messages=[{id:message.id,senderId:message.sender_id,body:message.body,createdAt:message.created_at}];
+  }
+  const snapshot=JSON.stringify({conversationId:id,reportedMessageId:mid,messages});
   const r=await db.prepare("INSERT INTO dm_reports (conversation_id,reporter_user_id,message_id,reason,snapshot_json,created_at) VALUES (?,?,?,?,?,?)").bind(id,me.id,mid,reason,snapshot,Date.now()).run();
   return c.send({ok:true,reportId:r.meta.last_row_id});
 }
@@ -2404,19 +2411,28 @@ async function dmAdminReports(c) {
 async function dmAdminReviewReport(c) {
   const me=await requireAdmin(c),b=await bodyOf(c),id=toInt(b.reportId),status=String(b.status||'');
   if(!id||!['reviewing','resolved','dismissed'].includes(status)) throw new HttpError(400,'report_status');
-  const r=await c.env.DB.prepare("UPDATE dm_reports SET status=?,reviewed_at=?,reviewed_by=? WHERE id=?")
+  // Reports may move pending -> reviewing/resolved/dismissed or reviewing -> resolved/dismissed.
+  // Terminal decisions cannot be reopened or overwritten by a later reviewer.
+  const allowedFrom=status==='reviewing' ? "status IN ('pending','reviewing')" : "status IN ('pending','reviewing')";
+  const r=await c.env.DB.prepare("UPDATE dm_reports SET status=?,reviewed_at=?,reviewed_by=? WHERE id=? AND "+allowedFrom)
     .bind(status,Date.now(),me.id,id).run();
-  if(!r.meta||!r.meta.changes) throw new HttpError(404,'report_not_found');
+  if(!r.meta||!r.meta.changes) {
+    const exists=await c.env.DB.prepare("SELECT status FROM dm_reports WHERE id=?").bind(id).first();
+    if(!exists) throw new HttpError(404,'report_not_found');
+    throw new HttpError(409,'report_already_closed');
+  }
   await audit(c,me,'dm.report.review',String(id),{status});
   return c.send({ok:true,status});
 }
 async function dmAdminReport(c) {
-  await requireAdmin(c);
+  const me=await requireAdmin(c);
   const b=await bodyOf(c),id=toInt(b.reportId);
   if(!id) throw new HttpError(400,'report');
   const r=await c.env.DB.prepare("SELECT id,conversation_id,reporter_user_id,message_id,reason,snapshot_json,status,created_at,reviewed_at,reviewed_by FROM dm_reports WHERE id=?").bind(id).first();
   if(!r) throw new HttpError(404,'report_not_found');
   let snapshot={}; try{snapshot=JSON.parse(r.snapshot_json||'{}');}catch(_){}
+  // Record access to user-reported message content without copying any message text to the audit log.
+  await audit(c,me,'dm.report.view',String(id),{hasReportedMessage:!!r.message_id});
   return c.send({ok:true,report:{...r,snapshot}});
 }
 
