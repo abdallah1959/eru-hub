@@ -1193,6 +1193,8 @@ async function oauthFacebookResend(c) {
   const pending = await c.env.DB.prepare("SELECT email,name FROM oauth_pending WHERE token_hash=? AND provider='facebook' AND expires_at>?")
     .bind(tokenHash, Date.now()).first();
   if (!pending) throw new HttpError(400, 'oauth_pending_expired');
+  const emailKey = await identityHash(c, 'email', pending.email);
+  await rate(c, 'oauth-facebook-email:' + emailKey, 3, 3600000, 'otp_slow');
   await sendOtp(c, pending.email, 'oauth_facebook:' + tokenHash, pending.name);
   return c.send({ ok: true });
 }
@@ -1248,8 +1250,10 @@ async function oauthCallback(c, provider) {
       // before linking the provider identity or creating an account.
       const pendingToken = randomToken(32), pendingHash = await sha256hex(pendingToken);
       const purpose = 'oauth_facebook:' + pendingHash, now = Date.now();
+      const emailKey = await identityHash(c, 'email', p.email);
+      await rate(c, 'oauth-facebook-email:' + emailKey, 3, 3600000, 'otp_slow');
       await c.env.DB.prepare('INSERT INTO oauth_pending (token_hash,provider,provider_id,email,name,picture,next,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?)')
-        .bind(pendingHash, 'facebook', p.id, p.email, p.name || '', p.picture || '', st.next || '', now, now + 10 * 60e3).run();
+        .bind(pendingHash, 'facebook', p.id, p.email, String(p.name || '').slice(0, 120), String(p.picture || '').slice(0, 2048), st.next || '', now, now + 10 * 60e3).run();
       try { await sendOtp(c, p.email, purpose, p.name); }
       catch (e) {
         await c.env.DB.prepare('DELETE FROM oauth_pending WHERE token_hash=?').bind(pendingHash).run();
