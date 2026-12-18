@@ -484,11 +484,14 @@ async function identityBanSetStatements(c,u,actor) {
 async function identityBanClearStatements(c,u) {
   const entries=[];
   if(u.email) entries.push(['email',u.email]);
-  if(u.uni_id) entries.push(['university_id',u.uni_id]);
+  if(u.uni_id) {
+    const dup=await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE lower(uni_id)=lower(?)").bind(u.uni_id).first();
+    if(dup&&dup.n===1) entries.push(['university_id',u.uni_id]);
+  }
   const t=Date.now(),st=[];
   for(const [type,value] of entries) {
     const hash=await identityHash(c,type,value);
-    st.push(c.env.DB.prepare("UPDATE identity_bans SET active=0,revoked_at=? WHERE identifier_type=? AND identifier_hash=? AND active=1")
+    st.push(c.env.DB.prepare("UPDATE identity_bans SET active=0,revoked_at=? WHERE identifier_type=? AND identifier_hash=? AND active=1 AND reason='account_ban'")
       .bind(t,type,hash));
   }
   return st;
