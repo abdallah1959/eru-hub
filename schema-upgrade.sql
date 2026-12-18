@@ -41,6 +41,16 @@ CREATE TABLE IF NOT EXISTS trusted_devices (
 CREATE INDEX IF NOT EXISTS idx_trusted_devices_user
   ON trusted_devices(user_id, revoked_at, expires_at);
 
+-- Link sessions created from a trusted device so revoking that device also
+-- terminates its active sessions without logging out the user's other devices.
+CREATE TABLE IF NOT EXISTS session_device_links (
+  session_hash TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE,
+  device_id INTEGER NOT NULL REFERENCES trusted_devices(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_session_device_links_device
+  ON session_device_links(device_id);
+
 -- Additional verification challenges are bound to the user and attempted device.
 CREATE TABLE IF NOT EXISTS auth_challenges (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
