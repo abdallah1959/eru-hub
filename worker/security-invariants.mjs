@@ -238,7 +238,7 @@ check('Content moderation endpoints enforce admin access and bounded state trans
     assert.match(worker.slice(start, end), /requireAdmin\(c\)/);
   }
   const act = section(worker, 'async function adminAct(c)', 'async function adminReply(c)');
-  assert.match(act, /case 'publish':[\s\S]{0,180}if \(m\.parent_id\) throw new HttpError\(400,'bad'\)/);
+  assert.match(act, /case 'publish':[\s\S]{0,180}if \(m\.parent_id\) throw new HttpError\(400,\s*'bad'\)/);
   assert.match(act, /if \(isAdminRole\(target\.role\)\) throw new HttpError\(403,'forbidden'\)/);
   assert.match(act, /default: throw new HttpError\(400, 'bad'\)/);
 });
