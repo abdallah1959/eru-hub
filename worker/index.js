@@ -2611,9 +2611,25 @@ async function adminDriveStatus(c) {
 async function adminDriveCheck(c) {
   const me = await requireAdmin(c);
   await rate(c, 'drivecheck', 12, 600e3);
-  const r = await driveTick(c.env, c);
-  await audit(c, me, 'drive.check', null, r);
-  return c.send({ ok: true, result: r });
+  const DB=c.env.DB, startedAt=Date.now();
+  const started=await DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'drive.check',NULL,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+    .bind(me.id,JSON.stringify({state:'started'}),startedAt,me.id).run();
+  if(!started?.meta||started.meta.changes!==1||!started.meta.last_row_id) throw new HttpError(500,'audit_failed');
+  const auditId=started.meta.last_row_id;
+  let result;
+  try {
+    result=await driveTick(c.env,c);
+  } catch(e) {
+    const failure={state:'failed',error:String(e&&e.message||e).slice(0,120)};
+    const saved=await DB.prepare("UPDATE audit SET meta=? WHERE rowid=? AND user_id=? AND action='drive.check' AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(JSON.stringify(failure),auditId,me.id,me.id).run();
+    if(!saved?.meta||saved.meta.changes!==1) throw new HttpError(500,'audit_failed');
+    throw e;
+  }
+  const completed=await DB.prepare("UPDATE audit SET meta=? WHERE rowid=? AND user_id=? AND action='drive.check' AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+    .bind(JSON.stringify({state:'completed',result}).slice(0,500),auditId,me.id,me.id).run();
+  if(!completed?.meta||completed.meta.changes!==1) throw new HttpError(500,'audit_failed');
+  return c.send({ ok: true, result });
 }
 async function adminStatus(c) {
   await requireAdmin(c);
