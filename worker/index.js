@@ -434,7 +434,7 @@ async function checkOtp(c, email, purpose, code, consume = true) {
   if (!row || row.expires_at <= Date.now()) throw new HttpError(400, 'otp');
   if (row.attempts >= LIM.otpTries) throw new HttpError(429, 'otp_locked');
   const key = c.env.OTP_SECRET || c.env.HASH_SALT || 'eru-otp';
-  const want = await hmacHex(key, `${email}|${purpose}|${String(code || '').replace(/\\D/g, '')}`);
+  const want = await hmacHex(key, `${email}|${purpose}|${String(code || '').replace(/\D/g, '')}`);
   if (!safeEq(want, row.code_hash)) {
     await c.env.DB.prepare('UPDATE otps SET attempts=attempts+1 WHERE email=? AND purpose=? AND code_hash=? AND expires_at>? AND attempts<?')
       .bind(email, purpose, row.code_hash, Date.now(), LIM.otpTries).run();
