@@ -104,7 +104,12 @@ async function ipHash(c) { return sha('i:' + clientIp(c) + (c.env.HASH_SALT || '
 async function rate(c, key, max, windowMs, code = 'slow') {
   const t = Date.now();
   const r = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM rl WHERE k=? AND ts>?').bind(key, t - windowMs).first();
-  if (r.n >= max) throw new HttpError(429, code);
+  if (r.n >= max) {
+    const path = new URL(c.req.url).pathname;
+    if (path === '/api/auth/login') await sentinelEvent(c, 'login_rate_limited', 'high', null, { route: path });
+    else if (/^\\/api\\/auth\\/(verify|resend)$/.test(path)) await sentinelEvent(c, 'otp_rate_limited', 'medium', null, { route: path });
+    throw new HttpError(429, code);
+  }
   await c.env.DB.prepare('INSERT INTO rl (k,ts) VALUES (?,?)').bind(key, t).run();
   if (Math.random() < 0.02) await c.env.DB.prepare('DELETE FROM rl WHERE ts<?').bind(t - 86400000).run();
 }
@@ -121,7 +126,10 @@ async function captcha(c, token) {
       ok = !!(await r.json()).success;
     }
   } catch (_) { ok = false; }
-  if (!ok) throw new HttpError(400, 'captcha');
+  if (!ok) {
+    await sentinelEvent(c, 'captcha_failed', 'medium', null, { route: new URL(c.req.url).pathname });
+    throw new HttpError(400, 'captcha');
+  }
 }
 
 /* ---------- Telegram (optional alerts to the owner) ---------- */
@@ -231,9 +239,110 @@ async function authUser(c, required = true) {
 }
 async function requireAdmin(c) {
   const u = await authUser(c);
-  if (!isAdminRole(u.role)) throw new HttpError(403, 'forbidden');
+  if (!isAdminRole(u.role)) {
+    await sentinelEvent(c, 'permission_denied', 'high', u.id, {
+      method: c.req.method, route: new URL(c.req.url).pathname
+    });
+    throw new HttpError(403, 'forbidden');
+  }
   return u;
 }
+/* ===================== security sentinel ===================== */
+const SENTINEL_TYPES = new Set([
+  'login_failed', 'login_rate_limited', 'otp_rate_limited', 'captcha_failed',
+  'permission_denied', 'new_device_challenge', 'device_verify_failed',
+  'admin_action_denied', 'upload_rejected', 'csrf_rejected'
+]);
+const SENTINEL_SEVERITY = new Set(['low', 'medium', 'high', 'critical']);
+
+function sentinelSafeDetails(input) {
+  const allowed = ['reason', 'method', 'route', 'provider', 'resource', 'count'];
+  const out = {};
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return out;
+  for (const k of allowed) {
+    const v = input[k];
+    if (typeof v === 'string') out[k] = v.replace(/[\\r\\n\\0]/g, ' ').slice(0, 100);
+    else if (typeof v === 'number' && Number.isFinite(v)) out[k] = Math.max(0, Math.min(v, 1000000));
+  }
+  return out;
+}
+
+async function sentinelEvent(c, type, severity = 'medium', actorUserId = null, details = {}) {
+  try {
+    if (!SENTINEL_TYPES.has(type)) return;
+    if (!SENTINEL_SEVERITY.has(severity)) severity = 'medium';
+    const salt = c.env.HASH_SALT || c.env.OTP_SECRET;
+    if (!salt) return;
+    const ip = String(clientIp(c) || '').slice(0, 100);
+    const ua = String(c.req.headers.get('User-Agent') || '').slice(0, 500);
+    const ipHash = ip ? await hmacHex(salt, 'sentinel-ip|' + ip) : null;
+    const uaHash = ua ? await hmacHex(salt, 'sentinel-ua|' + ua) : null;
+    const path = String(new URL(c.req.url).pathname || '').slice(0, 180);
+    const requestId = randomToken(12);
+    const cleanDetails = JSON.stringify(sentinelSafeDetails(details));
+    const actor = Number.isSafeInteger(Number(actorUserId)) && Number(actorUserId) > 0
+      ? Number(actorUserId) : null;
+    const now = Date.now();
+    const prior = await c.env.DB.prepare(`SELECT id FROM security_events
+      WHERE event_type=? AND ip_hash IS ? AND path=? AND created_at>?
+      ORDER BY created_at DESC LIMIT 1`)
+      .bind(type, ipHash, path, now - 30000).first();
+    if (prior) return;
+    await c.env.DB.prepare(`INSERT INTO security_events
+      (event_type,severity,actor_user_id,ip_hash,country,region,ua_hash,path,request_id,details_json,created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(type, severity, actor, ipHash,
+        String(c.req.raw.cf?.country || '').slice(0, 8) || null,
+        String(c.req.raw.cf?.region || '').slice(0, 80) || null,
+        uaHash, path, requestId, cleanDetails, now).run();
+  } catch (_) {
+    // Telemetry is best-effort and must never break the request.
+  }
+}
+
+async function sentinelRequireOwner(c) {
+  const u = await authUser(c);
+  if (!u || u.role !== 'owner') {
+    await sentinelEvent(c, 'admin_action_denied', 'high', u ? u.id : null, {
+      method: c.req.method, route: new URL(c.req.url).pathname
+    });
+    throw new HttpError(403, 'forbidden');
+  }
+  return u;
+}
+
+async function sentinelList(c) {
+  await sentinelRequireOwner(c);
+  const b = await bodyOf(c);
+  const limit = Math.max(1, Math.min(Number(b.limit) || 30, 100));
+  const before = Number.isSafeInteger(Number(b.before)) && Number(b.before) > 0 ? Number(b.before) : null;
+  const severity = SENTINEL_SEVERITY.has(b.severity) ? b.severity : null;
+  const type = SENTINEL_TYPES.has(b.type) ? b.type : null;
+  const where = ['1=1'], args = [];
+  if (before) { where.push('id < ?'); args.push(before); }
+  if (severity) { where.push('severity = ?'); args.push(severity); }
+  if (type) { where.push('event_type = ?'); args.push(type); }
+  args.push(limit);
+  const rows = await c.env.DB.prepare(`SELECT id,event_type,severity,actor_user_id,country,region,path,
+    request_id,details_json,created_at,reviewed_at,reviewed_by FROM security_events
+    WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT ?`).bind(...args).all();
+  const stats = await c.env.DB.prepare(`SELECT COUNT(*) AS total,
+    SUM(CASE WHEN reviewed_at IS NULL THEN 1 ELSE 0 END) AS unreviewed,
+    SUM(CASE WHEN severity IN ('high','critical') AND reviewed_at IS NULL THEN 1 ELSE 0 END) AS urgent
+    FROM security_events WHERE created_at > ?`).bind(Date.now() - 7 * 86400000).first();
+  return c.send({ ok: true, events: rows.results || [], stats: stats || {} });
+}
+
+async function sentinelReview(c) {
+  const owner = await sentinelRequireOwner(c);
+  const b = await bodyOf(c);
+  const id = Number(b.eventId);
+  if (!Number.isSafeInteger(id) || id < 1) throw new HttpError(400, 'bad');
+  const result = await c.env.DB.prepare(`UPDATE security_events SET reviewed_at=?, reviewed_by=?
+    WHERE id=? AND reviewed_at IS NULL`).bind(Date.now(), owner.id, id).run();
+  return c.send({ ok: true, reviewed: !!(result.meta && result.meta.changes) });
+}
+
 async function audit(c, u, action, target, meta) {
   try { await c.env.DB.prepare('INSERT INTO audit (user_id,action,target,meta,created_at) VALUES (?,?,?,?,?)').bind(u ? u.id : null, action, target == null ? null : String(target), meta ? JSON.stringify(meta).slice(0, 500) : null, Date.now()).run(); } catch (_) {}
 }
@@ -388,10 +497,14 @@ async function authLogin(c) {
   if (!u || !u.pass_hash) {
     DUMMY_HASH = DUMMY_HASH || await hashPassword('dummy-password-for-timing', c.env);
     await verifyPassword(pw, DUMMY_HASH, c.env);
+    await sentinelEvent(c, 'login_failed', 'medium', u ? u.id : null, { reason: 'bad_credentials' });
     throw new HttpError(401, u && !u.pass_hash ? 'oauth_only' : 'bad');
   }
   const v = await verifyPassword(pw, u.pass_hash, c.env);
-  if (!v.ok) throw new HttpError(401, 'bad');
+  if (!v.ok) {
+    await sentinelEvent(c, 'login_failed', 'medium', u.id, { reason: 'bad_credentials' });
+    throw new HttpError(401, 'bad');
+  }
   if (u.banned) throw new HttpError(403, 'banned');
   if (!u.email_verified) {
     try { await sendOtp(c, u.email, 'verify', u.name); } catch (e) { if (!(e instanceof HttpError)) throw e; }
@@ -1225,20 +1338,6 @@ async function announceDriveBatch(ctxObj, env, fresh) {
   return made;
 }
 
-/* Instinct (or any script) can announce a file straight away: POST /api/hooks/drive  {secret,name,folder,url,message} */
-async function driveHook(c) {
-  const b = await bodyOf(c);
-  const want = c.env.HOOK_SECRET || '';
-  const given = c.req.headers.get('X-Hook-Secret') || b.secret || '';
-  if (want.length < 12 || !safeEq(String(given), want)) throw new HttpError(401, 'auth');
-  const name = oneLine(b.name).slice(0, 120);
-  if (!name) throw new HttpError(400, 'bad');
-  const folder = oneLine(b.folder || '').slice(0, 80);
-  const url = typeof b.url === 'string' && /^https:\/\//.test(b.url) ? b.url.slice(0, 400) : null;
-  const r = await announce(c, { kind: 'drive', title: b.isFolder ? '📂 فولدر جديد على الدرايف' : '📄 ملف جديد على الدرايف', body: oneLine(b.message || '') || `${name}${folder ? ' — ' + folder : ''}`, url });
-  return c.send({ ok: true, announcement: r.id, push: r.job });
-}
-
 /* ===================== admin ===================== */
 
 function adminRow(c, m, extra) {
@@ -1478,7 +1577,7 @@ async function adminDriveStatus(c) {
   const files = await DB.prepare('SELECT COUNT(*) AS n FROM drive_files WHERE path IS NOT NULL').first();
   const recent = (await DB.prepare('SELECT name,is_folder,path,link,seen_at FROM drive_files WHERE path IS NOT NULL ORDER BY seen_at DESC LIMIT 10').all()).results;
   return c.send({ ok: true, configured: driveReady(e), roots: driveRoots(e).length, last: last ? +last : null, started: started ? +started : null, error: err || null, files: files.n,
-    recent: recent.map(r => ({ name: r.name, folder: !!r.is_folder, path: r.path, link: r.link, ts: r.seen_at })), hook: !!(e.HOOK_SECRET && e.HOOK_SECRET.length >= 12) });
+    recent: recent.map(r => ({ name: r.name, folder: !!r.is_folder, path: r.path, link: r.link, ts: r.seen_at })) });
 }
 async function adminDriveCheck(c) {
   const me = await requireAdmin(c);
@@ -1501,7 +1600,6 @@ async function adminStatus(c) {
       { key: 'vapid', label: 'مفاتيح الإشعارات (VAPID)', ok: pushReady(e), hint: 'VAPID_PUBLIC / VAPID_PRIVATE' },
       { key: 'queue', label: 'طابور الإشعارات (Queue)', ok: !!e.PUSH_QUEUE, hint: 'Binding باسم PUSH_QUEUE (من غيره الإرسال أبطأ)' },
       { key: 'drive', label: 'مراقبة الدرايف', ok: driveReady(e), hint: 'GDRIVE_SA_EMAIL / GDRIVE_SA_KEY / GDRIVE_FOLDER_ID' },
-      { key: 'hook', label: 'Webhook للـ Instinct', ok: !!(e.HOOK_SECRET && e.HOOK_SECRET.length >= 12), hint: 'HOOK_SECRET (اختياري)' },
       { key: 'owner', label: 'حساب المالك', ok: ownerEmails(e).length > 0, hint: 'OWNER_EMAIL' },
       { key: 'telegram', label: 'تنبيهات تليجرام', ok: !!(e.BOT_TOKEN && e.CHAT_ID), hint: 'BOT_TOKEN / CHAT_ID (اختياري)' }
     ],
@@ -1578,12 +1676,12 @@ const ROUTES = {
   'POST /api/post': c => createMessage(c, 'post'), 'POST /api/reply': c => createMessage(c, 'reply'),
   'POST /api/react': react, 'POST /api/report': report, 'POST /api/delete': deleteOwn,
   'POST /api/push/subscribe': pushSubscribe, 'POST /api/push/unsubscribe': pushUnsubscribe, 'POST /api/push/topics': pushTopics, 'POST /api/push/test': pushTest,
-  'POST /api/hooks/drive': driveHook,
   'POST /api/admin/list': adminList, 'POST /api/admin/thread': adminThread, 'POST /api/admin/summary': adminSummary, 'POST /api/admin/act': adminAct,
   'POST /api/admin/reply': adminReply, 'POST /api/admin/post': adminPost, 'POST /api/admin/users': adminUsers, 'POST /api/admin/user-act': adminUserAct,
   'POST /api/admin/admins': adminAdmins, 'POST /api/admin/add-admin': adminAddAdmin, 'POST /api/admin/remove-invite': adminRemoveInvite,
   'POST /api/admin/push-send': adminPushSend, 'POST /api/admin/push-jobs': adminPushJobs, 'POST /api/admin/announce-delete': adminAnnounceDelete,
-  'POST /api/admin/drive-status': adminDriveStatus, 'POST /api/admin/drive-check': adminDriveCheck, 'POST /api/admin/status': adminStatus
+  'POST /api/admin/drive-status': adminDriveStatus, 'POST /api/admin/drive-check': adminDriveCheck, 'POST /api/admin/status': adminStatus,
+  'POST /api/admin/security/events': sentinelList, 'POST /api/admin/security/review': sentinelReview
 };
 
 export default {
