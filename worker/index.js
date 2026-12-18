@@ -1473,20 +1473,22 @@ async function meDelete(c) {
   if (u.role === 'owner') throw new HttpError(400, 'owner_cannot_delete');
   if (u.pass_hash) { const v = await verifyPassword(String(b.password || ''), u.pass_hash, c.env); if (!v.ok) throw new HttpError(401, 'bad'); }
   else if (b.confirm !== 'DELETE') throw new HttpError(400, 'confirm');
-  const dh = 'u' + u.id, DB = c.env.DB;
+  const dh = 'u' + u.id, DB = c.env.DB, eligible="EXISTS (SELECT 1 FROM users WHERE id=? AND role<>'owner' AND banned=0)";
   const results=await DB.batch([
-    DB.prepare(`DELETE FROM messages WHERE user_id=? AND visibility='private'`).bind(u.id),
-    DB.prepare(`UPDATE messages SET user_id=NULL, anon=1, nick='حساب محذوف', avatar='👤', device_hash='deleted' WHERE user_id=?`).bind(u.id),
-    DB.prepare('DELETE FROM reactions WHERE device_hash=?').bind(dh), DB.prepare('DELETE FROM reports WHERE device_hash=?').bind(dh),
+    DB.prepare(`DELETE FROM messages WHERE user_id=? AND visibility='private' AND ${eligible}`).bind(u.id,u.id),
+    DB.prepare(`UPDATE messages SET user_id=NULL, anon=1, nick='حساب محذوف', avatar='👤', device_hash='deleted' WHERE user_id=? AND ${eligible}`).bind(u.id,u.id),
+    DB.prepare('DELETE FROM reactions WHERE device_hash=? AND '+eligible).bind(dh,u.id),
+    DB.prepare('DELETE FROM reports WHERE device_hash=? AND '+eligible).bind(dh,u.id),
     // Remove surviving participants' DM alerts before account deletion cascades conversations.
-    DB.prepare("DELETE FROM notifications WHERE kind IN ('dm_request','dm_accepted','dm_rejected','dm_message') AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.conversationId') END IN (SELECT id FROM dm_conversations WHERE user_low_id=? OR user_high_id=?)").bind(u.id,u.id),
-    DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id),
-    DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(Date.now(),u.id),
-    DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL').bind(Date.now(),u.id),
-    DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(u.id),
-    DB.prepare('DELETE FROM push_subs WHERE user_id=?').bind(u.id),
-    DB.prepare('DELETE FROM avatars WHERE user_id=?').bind(u.id), DB.prepare('DELETE FROM identities WHERE user_id=?').bind(u.id),
-    // Re-check the protected role at commit time; the earlier auth snapshot is not sufficient.
+    DB.prepare("DELETE FROM notifications WHERE kind IN ('dm_request','dm_accepted','dm_rejected','dm_message') AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.conversationId') END IN (SELECT id FROM dm_conversations WHERE user_low_id=? OR user_high_id=?) AND "+eligible).bind(u.id,u.id,u.id),
+    DB.prepare('DELETE FROM sessions WHERE user_id=? AND '+eligible).bind(u.id,u.id),
+    DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND '+eligible).bind(Date.now(),u.id,u.id),
+    DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND '+eligible).bind(Date.now(),u.id,u.id),
+    DB.prepare('DELETE FROM login_codes WHERE user_id=? AND '+eligible).bind(u.id,u.id),
+    DB.prepare('DELETE FROM push_subs WHERE user_id=? AND '+eligible).bind(u.id,u.id),
+    DB.prepare('DELETE FROM avatars WHERE user_id=? AND '+eligible).bind(u.id,u.id),
+    DB.prepare('DELETE FROM identities WHERE user_id=? AND '+eligible).bind(u.id,u.id),
+    // Re-check the protected role and account state in every cleanup statement and at deletion.
     DB.prepare("DELETE FROM users WHERE id=? AND role<>'owner' AND banned=0").bind(u.id)
   ]);
   const deleted=results[results.length-1];
