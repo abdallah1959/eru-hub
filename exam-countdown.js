@@ -64,7 +64,7 @@
     return { label: t.waiting, cls: '' };
   }
   function render() {
-    const host = document.getElementById('out');
+    const host = document.getElementById('exam-countdown-slot');
     if (!host) return;
     let section = document.getElementById('exam-countdown');
     if (!section) {
@@ -101,7 +101,7 @@
   }
   async function load() {
     if (!E || typeof E.api !== 'function') {
-      const host = document.getElementById('out');
+      const host = document.getElementById('exam-countdown-slot');
       if (host) host.innerHTML = '<p class="exam-note">' + esc(tr().loadError) + '</p>';
       return;
     }
