@@ -143,6 +143,14 @@ check('University-ID password recovery has per-ID throttling and ban-safe sessio
 });
 
 // Pending requests are preview-only; accepted message reads start each message TTL.
+check('Rejected DM request alerts do not deep-link to an unavailable conversation', () => {
+  const respond = section(worker, 'async function dmRespond(c)', 'async function dmConversations(c)');
+  assert.ok(respond.includes("action==='accept'?'chat.html?c='+id:'chat.html'"));
+  assert.ok(respond.includes("action==='accept'?'dm_accepted':'dm_rejected'"));
+  assert.ok(respond.includes("'chat.html?c='+id,{conversationId:id}"));
+  const block = section(worker, 'async function dmBlock(c)', 'async function dmReport(c)');
+  assert.ok(block.includes("kind IN ('dm_request','dm_accepted','dm_rejected','dm_message')"));
+});
 check('Pending DM previews do not create read receipts', () => {
   const s = section(worker, 'async function dmMessages(', 'async function dmSend(');
   const pending = s.indexOf("if(access.status==='request')");
