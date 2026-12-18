@@ -439,7 +439,7 @@ check('Queued private push jobs revalidate account ownership at delivery time', 
   const globalLogout = section(worker, 'async function authLogoutAll(', 'async function authExchange(');
   assert.ok(globalLogout.includes('DELETE FROM push_subs WHERE user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)'));
   const passwordReset = section(worker, 'async function authReset(', 'async function authLogout(');
-  assert.ok(passwordReset.includes('UPDATE push_subs SET user_id=NULL WHERE user_id=?'));
+  assert.ok(passwordReset.includes('DELETE FROM push_subs WHERE user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)'));
   assert.ok(delivery.includes('failed += ids.length - subs.length'));
   const audience = section(worker, 'function audienceSql(job)', 'async function processChunk(env, jobId, ids)');
   assert.ok(audience.includes("job.topic === 'dm'"));
