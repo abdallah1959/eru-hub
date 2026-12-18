@@ -3028,7 +3028,11 @@ async function dmMessages(c) {
     const rows=await db.prepare(`SELECT m.id,m.sender_id,m.body,m.created_at,m.delivered_at,m.read_at FROM dm_messages m
       WHERE m.conversation_id=? AND m.deleted_at IS NULL AND m.expires_at IS NULL
         AND EXISTS (SELECT 1 FROM dm_conversations dc JOIN dm_members dm ON dm.conversation_id=dc.id
-          WHERE dc.id=m.conversation_id AND dc.status='request' AND dm.user_id=? AND dm.state='pending')
+          WHERE dc.id=m.conversation_id AND dc.status='request' AND dm.user_id=? AND dm.state IN ('accepted','pending')
+          AND NOT EXISTS (SELECT 1 FROM dm_members other JOIN user_blocks ub
+            ON (ub.blocker_user_id=dm.user_id AND ub.blocked_user_id=other.user_id)
+            OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=dm.user_id)
+            WHERE other.conversation_id=dc.id AND other.user_id<>dm.user_id))
       ORDER BY m.id ASC LIMIT 1`).bind(id,me.id).all();
     return c.send({ok:true,conversationId:id,requestPending:true,messages:(rows.results||[]).map(m=>({id:m.id,senderId:m.sender_id,body:m.body,createdAt:m.created_at,deliveredAt:m.delivered_at,readAt:null,reactionCount:0,myReaction:null}))});
   }
@@ -3038,7 +3042,11 @@ async function dmMessages(c) {
       AND EXISTS (SELECT 1 FROM dm_conversations dc WHERE dc.id=? AND dc.status='accepted')`).bind(t,id,me.id,id),
     db.prepare(`UPDATE dm_messages SET read_at=?,expires_at=? WHERE conversation_id=? AND sender_id<>? AND read_at IS NULL AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at>?)
       AND EXISTS (SELECT 1 FROM dm_conversations dc JOIN dm_members dm ON dm.conversation_id=dc.id
-        WHERE dc.id=dm_messages.conversation_id AND dc.status='accepted' AND dm.user_id=? AND dm.state='accepted')`).bind(t,t+DM_TTL,id,me.id,t,me.id)
+        WHERE dc.id=dm_messages.conversation_id AND dc.status='accepted' AND dm.user_id=? AND dm.state='accepted'
+          AND NOT EXISTS (SELECT 1 FROM dm_members other JOIN user_blocks ub
+            ON (ub.blocker_user_id=dm.user_id AND ub.blocked_user_id=other.user_id)
+            OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=dm.user_id)
+            WHERE other.conversation_id=dc.id AND other.user_id<>dm.user_id))`).bind(t,t+DM_TTL,id,me.id,t,me.id)
   ]);
   const rows=await db.prepare(`SELECT m.id,m.sender_id,m.body,m.created_at,m.delivered_at,m.read_at,(SELECT COUNT(*) FROM dm_message_reactions r WHERE r.message_id=m.id) AS reaction_count,(SELECT r.emoji FROM dm_message_reactions r WHERE r.message_id=m.id AND r.user_id=?) AS my_reaction
     FROM dm_messages m
