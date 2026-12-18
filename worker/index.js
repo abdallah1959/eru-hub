@@ -2117,7 +2117,8 @@ async function driveTick(env, ctxObj) {
     }
   } catch (e) {
     console.error('driveTick', String(e && e.message || e));
-    if (String(e && e.message) !== 'budget') { await kvSet(env, 'drive_error', `${Date.now()}|${String(e.message || e).slice(0, 120)}`); }
+    if (String(e && e.message) !== 'budget') await kvSet(env, 'drive_error', `${Date.now()}|sync_failed`);
+    throw e;
   }
   await kvSet(env, 'drive_last', Date.now());
   const made = await announceDriveBatch(ctxObj, env, fresh);
@@ -2620,14 +2621,16 @@ async function adminDriveCheck(c) {
   try {
     result=await driveTick(c.env,c);
   } catch(e) {
-    const failure={state:'failed',error:String(e&&e.message||e).slice(0,120)};
+    // Keep provider exception text out of the audit record; it may contain sensitive details.
+    const failure={state:'failed',error:'drive_sync_failed'};
     const saved=await DB.prepare("UPDATE audit SET meta=? WHERE rowid=? AND user_id=? AND action='drive.check' AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
       .bind(JSON.stringify(failure),auditId,me.id,me.id).run();
     if(!saved?.meta||saved.meta.changes!==1) throw new HttpError(500,'audit_failed');
     throw e;
   }
+  const outcome=result?.skipped?'skipped':result?.init?'initialized':'completed';
   const completed=await DB.prepare("UPDATE audit SET meta=? WHERE rowid=? AND user_id=? AND action='drive.check' AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
-    .bind(JSON.stringify({state:'completed',result}).slice(0,500),auditId,me.id,me.id).run();
+    .bind(JSON.stringify({state:outcome,result}).slice(0,500),auditId,me.id,me.id).run();
   if(!completed?.meta||completed.meta.changes!==1) throw new HttpError(500,'audit_failed');
   return c.send({ ok: true, result });
 }
