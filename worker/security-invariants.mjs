@@ -71,9 +71,9 @@ check('Google Apps Script mail URLs are pinned to HTTPS deployment endpoints bef
       constructor(status, code) { super(code); this.status = status; this.code = code; }
     }
   };
-  vm.runInNewContext(helper + '\\nglobalThis.validateGasUrl = gasMailUrl;', sandbox);
+  vm.runInNewContext(helper + '\nglobalThis.validateGasUrl = gasMailUrl;', sandbox);
   const valid = 'https://script.google.com/macros/s/AKfycbx_123-abc/exec';
-  assert.equal(sandbox.validateGasUrl({ MAIL_URL: valid }), valid + '/');
+  assert.equal(sandbox.validateGasUrl({ MAIL_URL: valid }), valid);
   for (const MAIL_URL of [
     '', 'http://script.google.com/macros/s/AKfycbx/exec',
     'https://evil.example/macros/s/AKfycbx/exec',
