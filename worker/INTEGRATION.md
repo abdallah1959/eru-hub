@@ -173,3 +173,17 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Password reset now updates the password, deletes all active sessions, revokes all currently active trusted-device records, and consumes pending new-device challenges for that user in one D1 batch.
 - This prevents a previously trusted browser token from silently authorizing a fresh login after the account password has been reset. The reset request itself still receives a normal session on the current browser; future logins must re-verify the device.
 - The change is source-level only. A staging test must verify reset invalidates sessions and trusted-device tokens while preserving other users' devices. No production data or deployment was changed.
+
+## OTP resend cooldown concurrency fix — 2026-12-18
+
+- `sendOtp()` now enforces the 45-second resend cooldown inside one SQLite upsert. A new OTP is inserted, or an expired cooldown is replaced, only when the previous record is at least 45 seconds old.
+- Concurrent resend attempts for the same email and purpose can no longer both pass a separate read and replace the code. A blocked request receives the remaining cooldown time; the follow-up read is used only to calculate that message, not to authorize the write.
+- The mail-failure cleanup still deletes only the exact OTP hash created by that request.
+- This is a source-level concurrency fix. Verify D1 `ON CONFLICT ... WHERE ... RETURNING` behavior and concurrent resend handling against the disposable staging database before release.
+
+## Worker source integrity repair — 2026-12-18
+
+- Removed an accidental duplicated/truncated trailing Worker source segment that began after the first complete module export. The duplicate introduced a malformed `};);` boundary and repeated declarations/exports.
+- Retained the first complete Worker module, which contains the current atomic rate-limit helper, PBKDF2 parameter checks, and password-reset trusted-device revocation.
+- Added `.github/workflows/worker-syntax.yml` to run Node's ES-module syntax parser on pull requests and feature-branch pushes that touch the Worker.
+- The workflow run has not yet been observed through the connected GitHub status endpoint. Treat the source integrity checks performed during the edit as structural checks, not as a completed Node syntax test.
