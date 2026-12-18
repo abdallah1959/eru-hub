@@ -154,3 +154,8 @@ These are configuration and compatibility gates identified by source inspection,
 - Normal conversation reads require an accepted membership, an accepted conversation still within its 24-hour window, and no active block between participants.
 - Found and fixed a privacy-settings update issue: omitted fields in a partial update previously reverted other settings to defaults. Updates now preserve existing values for fields not supplied.
 - These findings are source-level checks. Full authenticated runtime tests for participant/admin access and concurrent requests remain pending.
+
+
+## D1 rate-limit concurrency fix — 2026-12-18
+
+The D1-backed `rate()` helper now performs quota evaluation and insertion in one conditional `INSERT ... SELECT` statement. The previous separate `SELECT COUNT(*)` and `INSERT` allowed concurrent requests to observe the same remaining quota and exceed the configured limit. A request is accepted only when the atomic statement reports exactly one inserted row; otherwise the existing 429 response and relevant Sentinel event are preserved. This closes the check-then-insert race at the database statement boundary. It has not yet been exercised with concurrent requests against the staging Worker, so a parallel-request integration test remains outstanding.
