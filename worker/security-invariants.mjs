@@ -216,6 +216,7 @@ check('Public reply listing and quote previews exclude non-public replies', () =
   const create = section(worker, 'async function createMessage(c, kind)', 'async function react(c)');
   assert.match(replies, /m\.status='approved' AND m\.visibility='public'/);
   assert.match(create, /SELECT id,nick,body FROM messages WHERE id=\? AND parent_id=\? AND status='approved' AND visibility='public'/);
+  assert.match(worker, /LEFT JOIN messages q ON q\.id=m\.quote_id AND q\.status='approved' AND q\.visibility='public'/);
 });
 check('Public report quota uses the atomic D1 rate limiter', () => {
   const report = section(worker, 'async function report(c)', 'async function deleteOwn(c)');
