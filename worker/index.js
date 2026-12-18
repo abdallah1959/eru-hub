@@ -1,7 +1,3 @@
-2d69c5d8aded42f6cf1b56a4b737e25cc45c89b81f808f237786e2cca68
-Content-Disposition: form-data; name="index.js"; filename="index.js"
-Content-Type: application/javascript+module
-
 const EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 const TAGS = ['idea', 'complaint', 'question', 'opinion'];
 const TAG_LABEL = { idea: '💡 اقتراح', complaint: '⚠️ شكوى', question: '❓ سؤال', opinion: '💬 رأي' };
@@ -1613,4 +1609,8 @@ export default {
   },
   async scheduled(event, env, ctx) {
     ctx.waitUntil(Promise.allSettled([driveTick(env, { env, ctx }), pushCronTick(env)]).then(r => {
-      for (const x of r)
+      for (const x of r) if (x.status === 'rejected') console.error('cron', String(x.reason && x.reason.message || x.reason));
+    }));
+  },
+  async queue(batch, env) { await pushQueue(batch, env); }
+};
