@@ -159,6 +159,20 @@ check('Open dispute reports are unique per university-ID hash', () => {
   assert.match(schema, /WHERE status IN \('pending','reviewing'\)/);
 });
 
+check('Reactions and public reports cannot target replies whose parent thread is hidden or private', () => {
+  const reaction = section(worker, 'async function react(c)', 'async function report(c)');
+  const report = section(worker, 'async function report(c)', 'async function deleteOwn(c)');
+  assert.match(reaction, /p\.status AS parent_status,p\.visibility AS parent_visibility/);
+  assert.match(reaction, /m\.parent_id && \(m\.parent_status !== 'approved' \|\| m\.parent_visibility !== 'public'\)/);
+  assert.match(report, /p\.status AS parent_status,p\.visibility AS parent_visibility/);
+  assert.match(report, /m\.parent_id && \(m\.parent_status !== 'approved' \|\| m\.parent_visibility !== 'public'\)/);
+});
+check('Public report quota uses the atomic D1 rate limiter', () => {
+  const report = section(worker, 'async function report(c)', 'async function deleteOwn(c)');
+  assert.match(report, /await rate\(c, 'report:' \+ me\.id, LIM\.reportsPerDay, 864e5, 'daily'\)/);
+  assert.ok(!report.includes('SELECT COUNT(*) AS n FROM reports'));
+});
+
 // Administrative boundaries and sensitive report access are explicit.
 check('Only owner can delete user accounts', () => {
   const s = section(worker, 'async function adminDeleteUser(', 'async function adminAdmins(');
