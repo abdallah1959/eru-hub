@@ -28,7 +28,7 @@ check('CAPTCHA fails closed when unconfigured', () => {
 
 // Quota reservation and OTP cooldown are each a single conditional write.
 check('Rate limiting uses an atomic conditional insert', () => {
-  const s = section(worker, 'async function rate(', '/* ---------- Turnstile */');
+  const s = section(worker, 'async function rate(', '/* ---------- Turnstile ---------- */');
   assert.match(s, /INSERT INTO rl \(k, ts\)\s+SELECT \?, \?\s+WHERE \(SELECT COUNT\(\*\) FROM rl WHERE k=\? AND ts>\?\) < \?/);
 });
 check('OTP resend cooldown uses conditional upsert', () => {
