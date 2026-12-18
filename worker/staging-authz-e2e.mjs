@@ -28,7 +28,7 @@ const results = [];
 async function test(name, fn) {
   await fn();
   results.push(name);
-  process.stdout.write('PASS ' + name + '\\n');
+  process.stdout.write('PASS ' + name + '\n');
 }
 
 await test('unauthenticated request cannot list DM reports', async () => {
@@ -86,4 +86,4 @@ await test('Owner can list ban appeals with owner-level email visibility', async
   assert.ok(Array.isArray(r.data.appeals));
 });
 
-process.stdout.write('\\n' + results.length + ' staging authorization checks passed. No moderation state was changed.\\n');
+process.stdout.write('\n' + results.length + ' staging authorization checks passed. No moderation state was changed.\n');
