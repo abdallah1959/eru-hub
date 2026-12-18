@@ -103,14 +103,20 @@ async function ipHash(c) { return sha('i:' + clientIp(c) + (c.env.HASH_SALT || '
 /* ---------- rate limit (D1 backed, cheap) ---------- */
 async function rate(c, key, max, windowMs, code = 'slow') {
   const t = Date.now();
-  const r = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM rl WHERE k=? AND ts>?').bind(key, t - windowMs).first();
-  if (r.n >= max) {
+  // Count + insert in one atomic SQLite statement. A separate SELECT followed
+  // by INSERT lets concurrent requests all observe the same remaining quota.
+  const result = await c.env.DB.prepare(`
+    INSERT INTO rl (k, ts)
+    SELECT ?, ?
+    WHERE (SELECT COUNT(*) FROM rl WHERE k=? AND ts>?) < ?
+  `).bind(key, t, key, t - windowMs, max).run();
+
+  if (!result.meta || result.meta.changes !== 1) {
     const path = new URL(c.req.url).pathname;
     if (path === '/api/auth/login') await sentinelEvent(c, 'login_rate_limited', 'high', null, { route: path });
     else if (path === '/api/auth/verify' || path === '/api/auth/resend') await sentinelEvent(c, 'otp_rate_limited', 'medium', null, { route: path });
     throw new HttpError(429, code);
   }
-  await c.env.DB.prepare('INSERT INTO rl (k,ts) VALUES (?,?)').bind(key, t).run();
   if (Math.random() < 0.02) await c.env.DB.prepare('DELETE FROM rl WHERE ts<?').bind(t - 86400000).run();
 }
 
