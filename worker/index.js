@@ -754,7 +754,8 @@ async function authReset(c) {
     c.env.DB.prepare('UPDATE users SET pass_hash=?, email_verified=1 WHERE id=?').bind(hash, u.id),
     c.env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id),
     c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(resetAt, u.id),
-    c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND purpose='new_device' AND consumed_at IS NULL").bind(resetAt, u.id)
+    c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND purpose='new_device' AND consumed_at IS NULL").bind(resetAt, u.id),
+    c.env.DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(u.id)
   ]);
   u.email_verified = 1;
   return sessionReply(c, u);
@@ -890,7 +891,17 @@ async function authComplete(c) {
   const uni = validUni(b.uniId);
   if (await identityBanned(c, 'university_id', uni)) throw new HttpError(403, 'banned');
   const name = b.name ? validName(c, b.name, u) : u.name;
-  await c.env.DB.prepare('UPDATE users SET uni_id=?, name=?, profile_done=1 WHERE id=?').bind(uni, name, u.id).run();
+  // The index on users.uni_id is intentionally non-unique; enforce ownership
+  // in the same conditional write to prevent duplicate university IDs.
+  const updated = await c.env.DB.prepare(`UPDATE users SET uni_id=?, name=?, profile_done=1
+    WHERE id=? AND NOT EXISTS (
+      SELECT 1 FROM users AS other WHERE lower(other.uni_id)=lower(?) AND other.id<>?
+    )`).bind(uni, name, u.id, uni, u.id).run();
+  if (!updated.meta || updated.meta.changes !== 1) {
+    const owner = await c.env.DB.prepare('SELECT id FROM users WHERE lower(uni_id)=lower(?) AND id<>? LIMIT 1').bind(uni, u.id).first();
+    if (owner) throw new HttpError(409, 'uni_exists');
+    throw new HttpError(409, 'profile_retry');
+  }
   const nu = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(u.id).first();
   return c.send({ ok: true, user: selfUser(c, nu) });
 }
