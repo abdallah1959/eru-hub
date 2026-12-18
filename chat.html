@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ar" dir="rtl" class="e-html">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1535">
+<meta name="robots" content="noindex">
+<title>الرسائل الخاصة · ERU Hub</title>
+<link rel="icon" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.json">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="eru.css">
+<style>
+.chat-wrap{width:min(1100px,100%);margin:auto;padding:12px 0 36px}
+.chat-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:8px 0 16px}
+.chat-head h1{font-size:1.35rem;margin:0;font-weight:800}
+.chat-grid{display:grid;grid-template-columns:minmax(250px,.75fr) minmax(0,1.5fr);gap:14px;min-height:620px}
+.chat-panel{background:var(--card,rgba(255,255,255,.06));border:1px solid var(--gb);border-radius:18px;padding:14px;min-width:0}
+.chat-list{display:grid;gap:8px;max-height:520px;overflow:auto}
+.chat-item{width:100%;text-align:start;color:inherit;background:rgba(255,255,255,.055);border:1px solid var(--gb);border-radius:14px;padding:11px;cursor:pointer}
+.chat-item.active{border-color:#7195ff;background:rgba(75,115,230,.16)}
+.chat-item b{display:block;overflow-wrap:anywhere}.chat-item small{display:block;color:var(--soft);margin-top:3px}
+.chat-item .tag{display:inline-block;font-size:.72rem;padding:2px 8px;border-radius:99px;background:rgba(255,255,255,.1);margin-top:6px}
+.chat-empty{display:grid;place-items:center;min-height:260px;color:var(--soft);text-align:center;padding:24px}
+.chat-form{display:grid;gap:8px;margin-top:12px}
+.chat-form input,.chat-form textarea{width:100%;background:rgba(255,255,255,.07);border:1px solid var(--gb);border-radius:12px;color:inherit;padding:11px;font:inherit}
+.chat-form textarea{min-height:75px;resize:vertical}
+.chat-thread{display:flex;flex-direction:column;min-height:580px}
+.thread-top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:12px;border-bottom:1px solid var(--gb)}
+.thread-top h2{font-size:1rem;margin:0}
+.thread-actions{display:flex;gap:6px;flex-wrap:wrap}
+.thread-actions button{font-size:.78rem;padding:6px 9px}
+.messages{display:flex;flex:1;flex-direction:column;gap:9px;padding:14px 2px;overflow:auto;max-height:440px}
+.msg{max-width:min(82%,620px);padding:10px 12px;border-radius:15px;background:rgba(255,255,255,.08);border:1px solid var(--gb);white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.mine{align-self:flex-start;background:rgba(66,111,230,.19)}
+.msg.theirs{align-self:flex-end}
+.msg-meta{font-size:.7rem;color:var(--soft);margin-top:6px;display:flex;gap:8px;align-items:center}
+.msg-meta button{background:transparent;color:inherit;border:0;cursor:pointer}
+.send-row{display:flex;gap:8px;align-items:flex-end;border-top:1px solid var(--gb);padding-top:12px}
+.send-row textarea{flex:1;min-width:0;min-height:48px;max-height:120px;resize:vertical;background:rgba(255,255,255,.07);border:1px solid var(--gb);border-radius:12px;color:inherit;padding:10px;font:inherit}
+.notice{padding:12px;border-radius:13px;background:rgba(255,255,255,.06);border:1px solid var(--gb);margin:12px 0}
+.request-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.expiry{font-size:.78rem;color:var(--soft)}
+@media(max-width:760px){.chat-grid{grid-template-columns:1fr;min-height:0}.chat-list{max-height:260px}.chat-thread{min-height:420px}.messages{max-height:350px}.chat-wrap{padding-inline:4px}}
+</style>
+</head>
+<body class="e-page">
+<div class="e-wrap">
+  <div class="e-bar bar"><button class="e-lang" id="lang" aria-label="Change language"></button></div>
+  <main class="chat-wrap">
+    <div class="chat-head"><h1 id="pageTitle">💬 الرسائل الخاصة</h1><a class="e-btn ghost sm" href="me.html" id="accountLink">حسابي</a></div>
+    <div class="chat-grid">
+      <aside class="chat-panel">
+        <h2 id="listTitle" style="font-size:1rem;margin:0 0 10px">المحادثات والطلبات</h2>
+        <div id="conversationList" class="chat-list"><div class="chat-empty">…</div></div>
+        <form id="newRequest" class="chat-form">
+          <b id="newTitle">ابدأ محادثة</b>
+          <input id="recipient" maxlength="20" dir="ltr" autocomplete="off" placeholder="اسم المستخدم">
+          <textarea id="firstMessage" maxlength="1000" placeholder="اكتب رسالة الطلب الأولى…"></textarea>
+          <button class="e-btn" id="requestButton">إرسال طلب مراسلة</button>
+        </form>
+      </aside>
+      <section class="chat-panel chat-thread">
+        <div class="thread-top"><div><h2 id="threadTitle">اختر محادثة</h2><div class="expiry" id="expiry"></div></div><div class="thread-actions" id="threadActions"></div></div>
+        <div id="threadNotice" class="notice" hidden></div>
+        <div id="messages" class="messages"><div class="chat-empty">اختار محادثة من القائمة أو ابدأ واحدة جديدة.</div></div>
+        <form id="sendForm" class="send-row" hidden>
+          <textarea id="messageBody" maxlength="4000" placeholder="اكتب رسالتك…"></textarea>
+          <button class="e-btn" id="sendButton">إرسال</button>
+        </form>
+      </section>
+    </div>
+  </main>
+</div>
+<script src="voice-config.js"></script>
+<script src="core.js"></script>
+<script>
+(() => {
+  'use strict';
+  const E=window.ERU,$=id=>document.getElementById(id),esc=E.esc;
+  const T={
+    ar:{title:'الرسائل الخاصة',account:'حسابي',list:'المحادثات والطلبات',new:'ابدأ محادثة',username:'اسم المستخدم',first:'اكتب رسالة الطلب الأولى…',request:'إرسال طلب مراسلة',choose:'اختر محادثة',empty:'اختار محادثة من القائمة أو ابدأ واحدة جديدة.',incoming:'طلب مراسلة — يمكنك القبول أو الرفض.',outgoing:'تم إرسال الطلب. في انتظار رد الطرف الآخر.',accept:'قبول',reject:'رفض',send:'إرسال',placeholder:'اكتب رسالتك…',closed:'انتهت مدة المحادثة (24 ساعة).',expires:'تنتهي المحادثة بعد 24 ساعة من القبول',block:'حظر',report:'إبلاغ',reportPrompt:'اكتب سبب الإبلاغ:',reported:'تم إرسال البلاغ للمراجعة.',blocked:'تم حظر المستخدم.',accepted:'تم قبول الطلب.',rejected:'تم رفض الطلب.',sent:'تم إرسال الرسالة.',requestSent:'تم إرسال طلب المراسلة.',noChats:'لا توجد محادثات بعد.',pending:'في انتظار الرد',incomingTag:'طلب وارد',active:'محادثة نشطة',like:'👍',error:'حصلت مشكلة. حاول مرة أخرى.',noBody:'اكتب رسالة أولاً.',unavailable:'المحادثة غير متاحة.',expired:'انتهت المحادثة',time:'متبقي حتى انتهاء المحادثة',lang:'English'},
+    en:{title:'Private messages',account:'My account',list:'Conversations & requests',new:'Start a conversation',username:'Username',first:'Write your first request message…',request:'Send message request',choose:'Choose a conversation',empty:'Choose a conversation or start a new one.',incoming:'Message request — accept or reject it.',outgoing:'Request sent. Waiting for the other person.',accept:'Accept',reject:'Decline',send:'Send',placeholder:'Write a message…',closed:'This conversation has expired (24 hours).',expires:'The conversation expires 24 hours after acceptance',block:'Block',report:'Report',reportPrompt:'Enter a reason for the report:',reported:'Report submitted for review.',blocked:'User blocked.',accepted:'Request accepted.',rejected:'Request declined.',sent:'Message sent.',requestSent:'Message request sent.',noChats:'No conversations yet.',pending:'Waiting for a reply',incomingTag:'Incoming request',active:'Active conversation',like:'👍',error:'Something went wrong. Please try again.',noBody:'Write a message first.',unavailable:'Conversation unavailable.',expired:'Conversation expired',time:'Time remaining',lang:'العربية'}
+  };
+  const tr=()=>T[E.L()==='en'?'en':'ar'];
+  let me=null,items=[],active=null,expiryTimer=null;
+  function applyLang(){const en=E.L()==='en';document.documentElement.lang=en?'en':'ar';document.documentElement.dir=en?'ltr':'rtl';$('lang').textContent='🌐 '+tr().lang;$('pageTitle').textContent='💬 '+tr().title;$('accountLink').textContent=tr().account;$('listTitle').textContent=tr().list;$('newTitle').textContent=tr().new;$('recipient').placeholder=tr().username;$('firstMessage').placeholder=tr().first;$('requestButton').textContent=tr().request;$('threadTitle').textContent=active?active.other.name:tr().choose;$('messageBody').placeholder=tr().placeholder;$('sendButton').textContent=tr().send;}
+  $('lang').onclick=()=>{try{localStorage.setItem('eru_lang',E.L()==='ar'?'en':'ar')}catch(_){}applyLang();renderList();if(active)openConversation(active.id);};
+  function toast(s,bad){E.toast(s,!!bad);}
+  function error(e){const map={dm_closed:tr().unavailable,conversation_unavailable:tr().unavailable,dm_unavailable:tr().unavailable,request_pending:tr().pending,incoming_request_exists:tr().incoming};toast(map[e.code]||tr().error,true);}
+  async function loadList(){const r=await E.api('/api/dm/conversations');items=Array.isArray(r.conversations)?r.conversations:[];renderList();}
+  function renderList(){
+    const box=$('conversationList');
+    if(!items.length){box.innerHTML='<div class="chat-empty">'+esc(tr().noChats)+'</div>';return;}
+    box.innerHTML=items.map(x=>{
+      const status=x.status==='request'?(x.myState==='pending'?tr().incomingTag:tr().pending):tr().active;
+      return '<button type="button" class="chat-item'+(active&&active.id===x.id?' active':'')+'" data-chat="'+Number(x.id)+'"><b>'+esc(x.other.name||x.other.username)+'</b><small>@'+esc(x.other.username||'')+'</small><span class="tag">'+esc(status)+'</span>'+(x.unread?'<span class="tag">● '+Number(x.unread)+'</span>':'')+'</button>';
+    }).join('');
+    box.querySelectorAll('[data-chat]').forEach(btn=>btn.onclick=()=>openConversation(Number(btn.dataset.chat)));
+  }
+  function showNotice(text,buttons){
+    const n=$('threadNotice');n.hidden=false;n.textContent=text;
+    if(buttons&&buttons.length){const wrap=document.createElement('div');wrap.className='request-actions';buttons.forEach(x=>{const b=document.createElement('button');b.className='e-btn '+(x.danger?'danger':'');b.textContent=x.label;b.onclick=x.run;wrap.appendChild(b)});n.appendChild(wrap);}
+  }
+  function clearThread(){ $('messages').innerHTML='<div class="chat-empty">'+esc(tr().empty)+'</div>'; $('threadNotice').hidden=true;$('threadNotice').textContent='';$('threadActions').innerHTML='';$('sendForm').hidden=true;$('expiry').textContent='';if(expiryTimer)clearInterval(expiryTimer);}
+  async function openConversation(id){
+    active=items.find(x=>x.id===id)||null;renderList();clearThread();
+    if(!active)return;
+    $('threadTitle').textContent=active.other.name||active.other.username;
+    if(active.status==='request'){
+      if(active.myState==='pending'){
+        showNotice(tr().incoming,[{label:tr().accept,run:()=>respond('accept')},{label:tr().reject,danger:true,run:()=>respond('reject')}]);
+      }else showNotice(tr().outgoing);
+      return;
+    }
+    try{
+      const r=await E.api('/api/dm/messages',{conversationId:id});
+      drawMessages(r.messages||[]);
+      $('sendForm').hidden=false;
+      $('threadActions').innerHTML='<button class="e-btn ghost" id="blockUser">'+tr().block+'</button><button class="e-btn ghost" id="reportChat">'+tr().report+'</button>';
+      $('blockUser').onclick=blockUser;$('reportChat').onclick=reportChat;
+      const expiry=Number(r.expiresAt||0);
+      $('expiry').textContent=tr().expires;
+      expiryTimer=setInterval(()=>{const left=expiry-Date.now();if(left<=0){$('expiry').textContent=tr().expired;$('sendForm').hidden=true;clearInterval(expiryTimer);}else $('expiry').textContent=tr().time+': '+Math.floor(left/3600000)+'h '+Math.floor(left%3600000/60000)+'m';},1000);
+    }catch(e){error(e);}
+  }
+  function drawMessages(messages){
+    const box=$('messages');
+    if(!messages.length){box.innerHTML='<div class="chat-empty">'+esc(tr().empty)+'</div>';return;}
+    box.innerHTML=messages.map(m=>{
+      const mine=Number(m.senderId)===Number(me.id);
+      const when=new Date(m.createdAt).toLocaleString(E.L()==='ar'?'ar-EG':'en-GB',{dateStyle:'short',timeStyle:'short'});
+      return '<article class="msg '+(mine?'mine':'theirs')+'"><div>'+esc(m.body)+'</div><div class="msg-meta"><span>'+esc(when)+'</span>'+(mine&&m.readAt?'<span>✓✓</span>':'')+'<button type="button" data-react="'+Number(m.id)+'">'+tr().like+'</button></div></article>';
+    }).join('');
+    box.querySelectorAll('[data-react]').forEach(btn=>btn.onclick=async()=>{try{await E.api('/api/dm/react',{conversationId:active.id,messageId:Number(btn.dataset.react),emoji:'👍'});toast('👍');}catch(e){error(e);}});
+    box.scrollTop=box.scrollHeight;
+  }
+  async function respond(action){try{await E.api('/api/dm/respond',{conversationId:active.id,action});toast(action==='accept'?tr().accepted:tr().rejected);await loadList();const current=items.find(x=>x.id===active.id);if(current)await openConversation(current.id);else clearThread();}catch(e){error(e);}}
+  $('newRequest').onsubmit=async ev=>{
+    ev.preventDefault();const username=$('recipient').value.trim(),body=$('firstMessage').value.trim();
+    if(!body){toast(tr().noBody,true);return;}
+    const btn=$('requestButton');btn.disabled=true;
+    try{const r=await E.api('/api/dm/request',{username,body});$('recipient').value='';$('firstMessage').value='';toast(tr().requestSent);await loadList();if(r.conversationId)await openConversation(r.conversationId);}
+    catch(e){error(e);}finally{btn.disabled=false;}
+  };
+  $('sendForm').onsubmit=async ev=>{
+    ev.preventDefault();if(!active)return;const body=$('messageBody').value.trim();if(!body)return;
+    const btn=$('sendButton');btn.disabled=true;
+    try{await E.api('/api/dm/send',{conversationId:active.id,body});$('messageBody').value='';const r=await E.api('/api/dm/messages',{conversationId:active.id});drawMessages(r.messages||[]);await loadList();}catch(e){error(e);}finally{btn.disabled=false;}
+  };
+  async function blockUser(){if(!active)return;try{await E.api('/api/dm/block',{userId:active.other.id});toast(tr().blocked);active=null;await loadList();clearThread();}catch(e){error(e);}}
+  async function reportChat(){if(!active)return;const reason=prompt(tr().reportPrompt);if(!reason)return;try{await E.api('/api/dm/report',{conversationId:active.id,reason});toast(tr().reported);}catch(e){error(e);}}
+  async function start(){applyLang();E.mountBar();if(!E.token())return E.goLogin('chat.html');me=await E.refreshMe();if(!me)return E.goLogin('chat.html');try{await loadList();}catch(e){error(e);}}
+  start();
+})();
+</script>
+</body>
+</html>
