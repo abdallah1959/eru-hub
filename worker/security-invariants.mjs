@@ -724,6 +724,7 @@ check('New-device verification is bound to a one-time browser challenge and trus
   assert.ok(begin.includes('device_token_hash'));
   assert.ok(begin.includes('signals.uaHash'));
   assert.ok(begin.includes('t + 10 * 60e3'));
+  assert.ok(begin.includes("WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)"));
   const verify = section(worker, 'async function authDeviceVerify(c)', 'async function authDeviceResend(c)');
   assert.ok(verify.includes("purpose='new_device' AND consumed_at IS NULL AND expires_at>?"));
   assert.ok(verify.includes('safeEq(await sha256hex(ticket), ch.device_token_hash)'));
@@ -731,6 +732,7 @@ check('New-device verification is bound to a one-time browser challenge and trus
   assert.ok(verify.includes("purpose='new_device' AND code_hash=? AND expires_at>?"));
   assert.ok(verify.includes('UPDATE auth_challenges SET consumed_at=?'));
   assert.ok(verify.includes('WHERE EXISTS (SELECT 1 FROM auth_challenges WHERE id=? AND consumed_at=?)'));
+  assert.ok(verify.includes('AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)'));
   assert.ok(verify.includes("sessionReply(c, u, { deviceTrusted: true }, ticket, trusted.id)"));
   const trusted = section(worker, 'async function trustedDevice(c, userId, rawToken)', 'let DUMMY_HASH');
   assert.ok(trusted.includes('user_id=? AND token_hash=? AND revoked_at IS NULL AND expires_at>?'));
