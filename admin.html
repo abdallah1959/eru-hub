@@ -70,7 +70,7 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
   const E = window.ERU, esc = E.esc, $ = id => document.getElementById(id);
   const TAGS = { idea: '💡 اقتراح', complaint: '⚠️ شكوى', question: '❓ سؤال', opinion: '💬 رأي' };
   const PROG = { '': 'من غير حالة', studying: '👀 بيتدرس', done: '✅ اتنفّذ', declined: '❌ مش هينفع' };
-  const ERR = { auth: 'الجلسة انتهت، ادخل تاني.', forbidden: 'مفيش صلاحية.', owner_only: 'ده للمالك بس.', self: 'مينفعش على نفسك.', notfound: 'مش موجود.', bad: 'بيانات غلط.', short: 'النص قصير أوي.', slow: 'استنى شوية.', net: 'مشكلة في الاتصال.', server: 'حصلت مشكلة، جرّب تاني.', banned: 'الحساب موقوف.' };
+  const ERR = { auth: 'الجلسة انتهت، ادخل تاني.', forbidden: 'مفيش صلاحية.', owner_only: 'ده للمالك بس.', self: 'مينفعش على نفسك.', notfound: 'مش موجود.', bad: 'بيانات غلط.', short: 'النص قصير أوي.', slow: 'استنى شوية.', net: 'مشكلة في الاتصال.', server: 'حصلت مشكلة، جرّب تاني.', banned: 'الحساب موقوف.', exam_data: 'بيانات الامتحانات غير مكتملة.', exam_date: 'تاريخ أحد الامتحانات غير صحيح.', exam_time: 'وقت أحد الامتحانات غير صحيح.', exam_status: 'حالة أحد الامتحانات غير صحيحة.' };
   const bad = e => E.toast(ERR[e.code] || ('خطأ: ' + e.code), true);
   const ago = ts => { if (!ts) return '—'; const s = Math.max(0, (Date.now() - ts) / 1000 | 0); if (s < 60) return 'الآن'; const m = s / 60 | 0; if (m < 60) return `منذ ${m} د`; const h = m / 60 | 0; if (h < 24) return `منذ ${h} س`; return `منذ ${h / 24 | 0} يوم`; };
   let ME = null, tab = 'msgs', view = 'pending', sum = {}, items = [], open = {}, threads = {}, timer = null;
