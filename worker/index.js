@@ -1751,7 +1751,7 @@ async function setStatus(c, m, ns, auditInfo=null) {
   if(auditInfo) st.push(adminAuditInsertStatement(DB,auditInfo.actor,auditInfo.action,m.id,auditInfo.meta));
   if (m.parent_id && wasLive !== nowLive) {
     const d = nowLive ? 1 : -1;
-    st.push(DB.prepare('UPDATE messages SET reply_count=MAX(0,reply_count+?), score=MAX(0,score+?) WHERE id=? AND EXISTS (SELECT 1 FROM messages WHERE id=? AND status=?)').bind(d, 2 * d, m.parent_id,m.id,ns));
+    st.push(DB.prepare('UPDATE messages SET reply_count=MAX(0,reply_count+?), score=MAX(0,score+?) WHERE id=? AND changes()=1 AND EXISTS (SELECT 1 FROM messages WHERE id=? AND status=?)').bind(d, 2 * d, m.parent_id,m.id,ns));
   }
   const results=await DB.batch(st);
   if(auditInfo&&(!results[1]?.meta||results[1].meta.changes!==1)) throw new HttpError(500,'audit_failed');
@@ -1768,7 +1768,9 @@ async function deleteMessage(c, m, auditInfo=null) {
   ];
   if(auditInfo) st.push(DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()>0 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
     .bind(auditInfo.actor.id,auditInfo.action,String(m.id),auditInfo.meta?JSON.stringify(auditInfo.meta).slice(0,500):null,Date.now(),auditInfo.actor.id));
-  if (m.parent_id && wasLive) st.push(DB.prepare('UPDATE messages SET reply_count=MAX(0,reply_count-1), score=MAX(0,score-2) WHERE id=?').bind(m.parent_id));
+  if (m.parent_id && wasLive) st.push(auditInfo
+    ? DB.prepare('UPDATE messages SET reply_count=MAX(0,reply_count-1), score=MAX(0,score-2) WHERE id=? AND changes()=1').bind(m.parent_id)
+    : DB.prepare('UPDATE messages SET reply_count=MAX(0,reply_count-1), score=MAX(0,score-2) WHERE id=?').bind(m.parent_id));
   const results=await DB.batch(st);
   if(auditInfo&&(!results[3]?.meta||results[3].meta.changes!==1)) throw new HttpError(500,'audit_failed');
 }
