@@ -37,7 +37,7 @@ No production D1 migration or Worker deployment has been performed. The live Wor
 
 ## Security Sentinel patch
 
-The initial owner-only Sentinel integration artifact is `security-sentinel.patch.js`.
+The initial owner-only Sentinel integration artifact is `security-sentinel.patch.js`. An owner-only tab has also been added to `admin.html` with severity filtering, 7-day counters, event review controls, and safe rendering.
 It provides best-effort event logging with keyed hashes, allowlisted details,
 burst deduplication, and owner-only list/review handlers. It is not wired into
 the production Worker. Before integration, reconcile helper names and owner-role
