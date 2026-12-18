@@ -473,3 +473,10 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 
 
 - Latest staging redeployment after the DM response contract correction: deployment `dd7c5384-a842-4add-9803-94973b902422`, Worker version `483dd9a3-4144-40f9-b777-afad72d2ab36`, 100% traffic. The staging D1 and secret/plain-text binding names were preserved and rechecked after deployment.
+
+
+## Facebook invalid-pending user message — 2026-12-18
+
+- Added Arabic and English translations for the backend `oauth_pending` error, so an invalid or malformed Facebook verification token now gets a clear retry message instead of falling back to the generic server error.
+- Added a regression assertion requiring both language dictionaries to contain the key. Latest CI run `50364169479` passed the Worker parser and all 17 structural invariants, including inline-script parsing.
+- The static frontend has not been published; this change remains on the feature branch for review.
