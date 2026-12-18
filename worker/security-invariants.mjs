@@ -185,6 +185,21 @@ check('Regular admins receive masked dispute identity data', () => {
   assert.match(s, /uniId:owner\?uni_id:'••••'/);
   assert.match(s, /email:owner\?reporter_email:maskEmail\(reporter_email\)/);
 });
+check('Owner-only report content and security controls reject regular admins', () => {
+  const ownerGate = section(worker, 'async function sentinelRequireOwner(c)', 'async function sentinelList(c)');
+  assert.ok(ownerGate.includes("u.role !== 'owner'"));
+  assert.ok(ownerGate.includes("await sentinelEvent(c, 'admin_action_denied', 'high'"));
+  assert.ok(ownerGate.includes("throw new HttpError(403, 'forbidden')"));
+  const detail = section(worker, 'async function dmAdminReport(c)', 'async function dmCleanupTick(');
+  assert.ok(detail.includes('await sentinelRequireOwner(c)'));
+  const securityList = section(worker, 'async function sentinelList(c)', 'async function sentinelReview(c)');
+  const securityReview = section(worker, 'async function sentinelReview(c)', 'async function audit(c, u, action');
+  assert.ok(securityList.includes('await sentinelRequireOwner(c)'));
+  assert.ok(securityReview.includes('await sentinelRequireOwner(c)'));
+  const adminGate = section(worker, 'async function requireAdmin(c)', '/* ===================== security sentinel');
+  assert.ok(adminGate.includes('isAdminRole(u.role)'));
+  assert.ok(adminGate.includes("throw new HttpError(403, 'forbidden')"));
+});
 check('DM report review transitions match the schema default open status', () => {
   const schema = section(worker, 'async function dmReport(c)', 'async function dmAdminReports(c)');
   const review = section(worker, 'async function dmAdminReviewReport(c)', 'async function dmAdminReport(c)');
