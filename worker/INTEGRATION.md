@@ -231,3 +231,11 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - This closes the gap where a session could be created but its device link fail separately, leaving a valid session outside per-device revocation tracking. The old standalone session helper was removed to avoid an alternate non-atomic path.
 - Staging schema inspection confirmed `session_device_links.session_hash` references `sessions.token_hash` with ON DELETE CASCADE and `device_id` references `trusted_devices.id` with ON DELETE CASCADE.
 - Required runtime tests: parallel exchange of one code (exactly one success), expired code rejection, trusted-device revoke racing session creation, session/device-link creation and cascade on logout, and cross-account device-ID attempts. No full Worker auth API is deployed to the staging harness yet; these remain untested at runtime.
+
+
+## Ban and account-deletion credential revocation (2026-12-18)
+
+- Both admin ban entry points (user-management action and message moderation action) now revoke active trusted-device credentials, consume outstanding new-device challenges, and delete unexchanged OAuth login codes in the same D1 batch that marks the account banned and deletes active sessions.
+- Self-service account deletion explicitly revokes trusted devices, consumes outstanding challenges, and deletes pending OAuth login codes before deleting the user. Existing foreign-key cascades remain an additional cleanup safeguard.
+- This is source-level consistency hardening. Concurrent ban-vs-login/device-verification tests and account-deletion cascade tests still require the full staging Worker runtime; the current staging Worker exposes only read-only health/schema endpoints.
+- No production deployment, migration, data change, or PR merge was performed.
