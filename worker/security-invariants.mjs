@@ -47,6 +47,17 @@ check('OTP verification is single-use under concurrent requests', () => {
   assert.ok(s.includes('UPDATE otps SET attempts=attempts+1 WHERE email=? AND purpose=? AND code_hash=?'));
 });
 
+check('University-ID password recovery has per-ID throttling and ban-safe session creation', () => {
+  const reset = section(worker, 'async function authResetByUni(', 'async function authReset(');
+  assert.match(reset, /identityHash\(c,'university_id',uni\)/);
+  assert.match(reset, /rate\(c,'reset-uni:'\+key,5,3600000\)/);
+  assert.match(reset, /UPDATE users SET pass_hash=\? WHERE id=\? AND uni_id=\? AND banned=0/);
+  assert.match(reset, /if\(!updated\|\|updated\.banned\) throw new HttpError/);
+  const session = section(worker, 'async function sessionReply(', 'async function identityHash(');
+  assert.match(session, /INSERT INTO sessions \(token_hash,user_id,created_at,expires_at,ua\) SELECT \?,\?,\?,\?,\? WHERE EXISTS \(SELECT 1 FROM users WHERE id=\? AND banned=0\)/);
+  assert.match(session, /trusted_devices WHERE id=\? AND user_id=\? AND revoked_at IS NULL AND expires_at>\?\) AND EXISTS \(SELECT 1 FROM users WHERE id=\? AND banned=0\)/);
+});
+
 // Pending requests are preview-only; accepted message reads start each message TTL.
 check('Pending DM previews do not create read receipts', () => {
   const s = section(worker, 'async function dmMessages(', 'async function dmSend(');
