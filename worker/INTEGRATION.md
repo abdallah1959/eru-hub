@@ -598,3 +598,12 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Deployed to isolated staging Worker `eru-student-hub-api-staging-qa`: deployment `d338070a-1736-468e-9c9d-f86dfd61f044`, version `1a43972d-74cc-496d-87d7-d93ff991e119`, 100% traffic. Verified D1 binding still points to staging database `eru-voice-staging-qa` and the expected secret/plain-text binding names remain present.
 - No schema migration, static frontend publish, production deployment, or PR merge.
 - Remaining validation: authenticated Owner-vs-Admin HTTP test accounts are not configured in staging, so the actual response payload comparison remains unverified at runtime. CI verifies the serializer and route wiring structurally.
+
+
+## Reaction, report, and deletion authorization review (2026-12-18)
+
+- Public reaction and report endpoints now verify the parent thread as well as the target reply. A reply cannot be reacted to or reported through the public API if its parent thread is hidden or private, even if the reply row itself still has an approved/public state.
+- The public-report daily quota now uses the shared atomic D1 rate limiter keyed by authenticated account. This closes a count-then-insert race in which simultaneous requests could exceed the intended daily quota.
+- Ownership review: `/api/delete` requires the authenticated account to own the target message; moderation deletion is separately gated by `requireAdmin`. DM reactions require an accepted, active conversation membership and a live message in that conversation. Pending-request previews do not expose reaction controls, and the Worker rejects reactions until the conversation is accepted.
+- DM reports require conversation membership and only snapshot an explicitly selected, non-deleted, non-expired message; report detail is Owner-only and access is audited before content is returned. Regular Admin report listing and status review expose metadata/status only.
+- Parent-message deletion intentionally removes the associated reply thread, reactions, and public reports as a single D1 batch. Authenticated HTTP tests with multiple accounts, plus concurrent quota/reaction tests, remain outstanding; source invariants are not substitutes for runtime authorization tests.
