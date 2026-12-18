@@ -198,6 +198,14 @@ check('Sensitive DM report content is owner-only and audited before return', () 
   assert.match(s, /await auditRequired\(c,me,'dm\.report\.view'/);
   assert.ok(s.indexOf('await auditRequired') < s.indexOf('return c.send'));
 });
+check('DM report status changes and audit records commit atomically', () => {
+  const s = section(worker, 'async function dmAdminReviewReport(c)', 'async function dmAdminReport(c)');
+  assert.ok(s.includes('const results=await c.env.DB.batch(['));
+  assert.ok(s.includes("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT"));
+  assert.ok(s.includes("WHERE EXISTS (SELECT 1 FROM dm_reports WHERE id=? AND status=? AND reviewed_by=? AND reviewed_at=?)"));
+  assert.ok(s.includes("if(!results[1]?.meta?.changes) throw new HttpError(500,'audit_failed')"));
+  assert.ok(!s.includes("await audit(c,me,'dm.report.review'"));
+});
 check('OAuth callback binds and atomically consumes browser state', () => {
   const s = section(worker, 'async function oauthCallback(', '/* ===================== pr');
   assert.match(s, /safeEq\(state, oauthCookieValue\(c, provider\)\)/);
