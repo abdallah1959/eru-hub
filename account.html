@@ -83,7 +83,7 @@
       or: 'أو كمّل بـ', google: 'المتابعة بجوجل', github: 'المتابعة بجيت هب', create: 'إنشاء الحساب', uniHint: 'بيظهر للإدارة بس، ومبيظهرش لحد تاني.', pwHint: '8 حروف على الأقل.',
       m0: 'ضعيفة', m1: 'ضعيفة', m2: 'متوسطة', m3: 'قوية', m4: 'ممتازة 💪', show: 'إظهار', hide: 'إخفاء',
       t_verify: 'اكتب الرمز اللي وصلك 📬', s_verify: 'بعتنا رمز من 6 أرقام على', resend: 'إعادة إرسال الرمز', resendIn: n => `إعادة الإرسال بعد ${n} ثانية`, change: 'غيّر البريد', verify: 'تأكيد', checking: 'بنتأكد…',
-      t_forgot: 'نسيت كلمة المرور؟ 🔑', s_forgot: 'اكتب بريدك وهنبعتلك رمز لتغيير كلمة المرور', send: 'ابعتلي الرمز', back: '← رجوع للدخول',
+      t_forgot: 'نسيت كلمة المرور؟ 🔑', s_forgot: 'اكتب البريد أو رقم الجامعة لاستعادة الحساب', recover: 'البريد الإلكتروني أو رقم الجامعة', recoverSent: 'لو الرقم مرتبط بحساب، بعتنا رمز للبريد المسجل:', send: 'ابعتلي الرمز', back: '← رجوع للدخول',
       t_reset: 'كلمة مرور جديدة 🔐', s_reset: 'اكتب الرمز واختار كلمة مرور جديدة', newpw: 'كلمة المرور الجديدة', save: 'حفظ ودخول', code: 'الرمز',
       t_complete: 'خطوة أخيرة 🎓', s_complete: 'محتاجين رقم الجامعة بتاعك عشان نكمّل حسابك', go: 'كمّل',
       welcome: n => `أهلاً ${n}!`, going: 'بنوديك للموقع…', already: 'إنت داخل بالفعل', home: 'الرئيسية', mine: 'حسابي', out: 'تسجيل خروج',
@@ -102,7 +102,7 @@
       or: 'or continue with', google: 'Continue with Google', github: 'Continue with GitHub', facebook: 'Continue with Facebook', create: 'Create account', uniHint: 'Only admins can see it, nobody else.', pwHint: 'At least 8 characters.',
       m0: 'Weak', m1: 'Weak', m2: 'Okay', m3: 'Strong', m4: 'Excellent 💪', show: 'Show', hide: 'Hide',
       t_verify: 'Enter the code we sent 📬', s_verify: 'We sent a 6-digit code to', resend: 'Resend code', resendIn: n => `Resend in ${n}s`, change: 'Change e-mail', verify: 'Verify', checking: 'Checking…',
-      t_forgot: 'Forgot your password? 🔑', s_forgot: 'Enter your e-mail and we will send you a code', send: 'Send me the code', back: '← Back to sign in',
+      t_forgot: 'Forgot your password? 🔑', s_forgot: 'Enter your e-mail or university ID to recover your account', recover: 'E-mail or university ID', recoverSent: 'If this ID belongs to an account, a code was sent to:', send: 'Send me the code', back: '← Back to sign in',
       t_reset: 'New password 🔐', s_reset: 'Enter the code and choose a new password', newpw: 'New password', save: 'Save & sign in', code: 'Code',
       t_complete: 'One last step 🎓', s_complete: 'We need your university ID to finish your account', go: 'Continue',
       welcome: n => `Welcome ${n}!`, going: 'Taking you to the site…', already: 'You are already signed in', home: 'Home', mine: 'My account', out: 'Sign out',
@@ -122,7 +122,7 @@
   const F_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#1877F2" d="M24 12a12 12 0 1 0-13.875 11.85v-8.38H7.08V12h3.045V9.35c0-3.005 1.79-4.665 4.53-4.665 1.31 0 2.68.235 2.68.235v2.945h-1.51c-1.49 0-1.955.925-1.955 1.875V12h3.325l-.53 3.47H13.87v8.38A12.003 12.003 0 0 0 24 12"/></svg>';
 97c0-6.627-5.373-12-12-12"/></svg>';
 
-  const S = { mode: 'login', email: '', cfg: {}, cf: '', capId: null, resendAt: 0, tick: null, next: E.nextParam(), user: null, challengeId: '', deviceTicket: '', emailHint: '' };
+  const S = { mode: 'login', email: '', cfg: {}, cf: '', capId: null, resendAt: 0, tick: null, next: E.nextParam(), user: null, challengeId: '', deviceTicket: '', emailHint: '', uniId: '' };
   $('orb').innerHTML = E.starSvg('a');
   // floating stars in the background
   (() => { const dr = $('drift'); for (let i = 0; i < 14; i++) { const s = document.createElement('i'); s.textContent = '★'; s.style.cssText = `left:${Math.random() * 100}%;font-size:${10 + Math.random() * 22}px;animation-duration:${14 + Math.random() * 22}s;animation-delay:${-Math.random() * 30}s`; dr.appendChild(s); } })();
@@ -252,28 +252,37 @@
   }
   function vForgot() {
     setHead(d('t_forgot'), d('s_forgot'));
-    view.innerHTML = `<form id="f" novalidate><label class="e-field"><span>${d('email')}</span><div class="e-in"><input id="em" type="email" autocomplete="email" dir="ltr" value="${esc(S.email || '')}"></div></label>
+    view.innerHTML = `<form id="f" novalidate><label class="e-field"><span>${d('recover')}</span><div class="e-in"><input id="em" type="text" autocomplete="username" autocapitalize="off" dir="ltr" placeholder="name@example.com / 123456" value="${esc(S.email || '')}"></div></label>
       <div id="cap"></div><div class="e-err" id="err" role="alert"></div><button class="e-btn block" id="go">${d('send')}</button>
       <div class="center" style="margin-top:12px"><button type="button" class="e-link" id="bk">${d('back')}</button></div></form>`;
     mountCaptcha(); $('bk').onclick = () => go('login');
     $('f').onsubmit = async ev => {
-      ev.preventDefault(); err(''); const em = $('em').value.trim().toLowerCase(); if (!/^\S+@\S+\.\S+$/.test(em)) return err(d('e_email')); const b = $('go'); busy(b, true);
-      try { await E.api('/api/auth/forgot', { email: em, cf: S.cf }); go('reset', { email: em }); } catch (e) { busy(b, false); resetCaptcha(); err(e); }
+      ev.preventDefault(); err(''); const value = $('em').value.trim(), b = $('go'); busy(b, true);
+      try {
+        if (/^[0-9]{6}$/.test(value)) {
+          const r = await E.api('/api/auth/forgot-id', { uniId: value, cf: S.cf });
+          go('reset', { uniId: value, email: '', emailHint: r.emailHint || '' });
+        } else {
+          const em = value.toLowerCase(); if (!/^\\S+@\\S+\\.\\S+$/.test(em)) { busy(b, false); return err(d('e_email')); }
+          await E.api('/api/auth/forgot', { email: em, cf: S.cf });
+          go('reset', { email: em, uniId: '', emailHint: '' });
+        }
+      } catch (e) { busy(b, false); resetCaptcha(); err(e); }
     };
   }
   function vReset() {
     setHead(d('t_reset'), d('s_reset'));
-    view.innerHTML = `<div class="center"><span class="mail">${esc(S.email)}</span></div>${otpHTML()}
+    view.innerHTML = `<div class="center"><span class="mail">${esc(S.uniId ? (S.emailHint || d('recoverSent')) : S.email)}</span></div>${otpHTML()}
       <label class="e-field"><span>${d('newpw')}</span><div class="e-in"><input id="pw" type="password" class="hasEye" autocomplete="new-password" dir="ltr">${eye()}</div><div class="meter"><i></i><i></i><i></i><i></i></div><div class="mlab">${d('pwHint')}</div></label>
       <div class="e-err" id="err" role="alert"></div><button class="e-btn block" id="go">${d('save')}</button>
       <div class="center" style="margin-top:12px"><button type="button" class="e-link" id="rs"></button> · <button type="button" class="e-link" id="bk">${d('back')}</button></div>`;
     bindEyes(view); bindMeter($('pw')); const ob = otpBoxes(() => $('pw').focus()); ob.ins[0].focus();
     $('bk').onclick = () => go('login');
-    $('rs').onclick = async () => { err(''); try { await E.api('/api/auth/resend', { email: S.email, purpose: 'reset' }); startCountdown(45); } catch (e) { err(e); if (e.code === 'otp_wait' && e.data.wait) startCountdown(e.data.wait); } };
+    $('rs').onclick = async () => { err(''); try { if (S.uniId) await E.api('/api/auth/forgot-id', { uniId: S.uniId }); else await E.api('/api/auth/resend', { email: S.email, purpose: 'reset' }); startCountdown(45); } catch (e) { err(e); if (e.code === 'otp_wait' && e.data.wait) startCountdown(e.data.wait); } };
     $('go').onclick = async () => {
       err(''); const code = ob.val(), pw = $('pw').value; if (code.length !== 6) return err(d('e_otp')); if (pw.length < 8) return err(d('e_pw_short'));
       const b = $('go'); busy(b, true);
-      try { const r = await E.api('/api/auth/reset', { email: S.email, code, password: pw }); finish(r); } catch (e) { busy(b, false); err(e); }
+      try { const r = S.uniId ? await E.api('/api/auth/reset-by-id', { uniId: S.uniId, code, password: pw }) : await E.api('/api/auth/reset', { email: S.email, code, password: pw }); finish(r); } catch (e) { busy(b, false); err(e); }
     };
     startCountdown(45);
   }
