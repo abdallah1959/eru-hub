@@ -24,6 +24,20 @@ function section(source, start, end) {
 const checks = [];
 function check(name, fn) { fn(); checks.push(name); }
 
+check('OTP flows explain where to find verification emails in both locales', () => {
+  assert.ok(account.includes("mailHint: 'لو مش لاقي الرسالة"));
+  assert.ok(account.includes("mailHint: 'If you cannot find the email"));
+  assert.ok(account.includes("const mailHintHTML = () =>"));
+  const flows = [
+    section(account, 'function vDevice()', 'function vRegister()'),
+    section(account, 'function vVerify()', 'function vFacebookVerify()'),
+    section(account, 'function vFacebookVerify()', 'function vForgot()'),
+    account.slice(account.indexOf('function vReset()'), account.indexOf('function vReset()') + 600)
+  ];
+  assert.ok(flows.every(block => block.includes('mailHintHTML()')), 'all four OTP flows must show inbox and spam guidance');
+});
+
+
 // Protected routes never silently disable CAPTCHA when the secret is missing.
 check('API responses cannot cross an account/session switch', () => {
   const session = section(core, '/* ---------- session ---------- */', '/* ---------- toast ---------- */');
@@ -117,6 +131,7 @@ check('Owner role mutations recheck live authority inside each database write', 
   assert.ok(actions.includes("role='user' AND banned=0 AND ${mutationGuard.sql}"));
   assert.ok(actions.includes("role='admin' AND ${mutationGuard.sql}"));
   assert.ok(actions.includes(".bind(u.id,...mutationGuard.values)"));
+  assert.ok(!actions.includes("await audit(c, me, 'user.' + b.action"), 'account action must not create a duplicate best-effort audit row');
   const add = section(worker, 'async function adminAddAdmin(c)', 'async function adminRemoveInvite(c)');
   assert.ok(add.includes("role='owner' AND banned=0"));
   assert.ok(add.includes("INSERT OR REPLACE INTO admin_invites"));
@@ -126,6 +141,19 @@ check('Owner role mutations recheck live authority inside each database write', 
   assert.ok(remove.includes("role='owner' AND banned=0"));
 });
 
+check('Drive sync audit is persisted before external work and finalized with its outcome', () => {
+  const drive = section(worker, 'async function adminDriveCheck(c)', 'async function adminStatus(c)');
+  const start = drive.indexOf("INSERT INTO audit");
+  const sync = drive.indexOf("driveTick(c.env,c)");
+  const finish = drive.indexOf("UPDATE audit SET meta=?");
+  assert.ok(start >= 0 && sync > start && finish > sync);
+  assert.ok(drive.includes("state:'started'"));
+  assert.ok(drive.includes("state:'completed'"));
+  assert.ok(drive.includes("state:'failed'"));
+  assert.ok(drive.includes("started.meta.last_row_id"));
+  assert.ok(drive.includes("WHERE rowid=? AND user_id=? AND action='drive.check'"));
+  assert.ok(!drive.includes("await audit(c, me, 'drive.check'"));
+});
 check('University-ID password recovery has per-ID throttling and ban-safe session creation', () => {
   const reset = section(worker, 'async function authResetByUni(', 'async function authReset(');
   assert.match(reset, /identityHash\(c,'university_id',uni\)/);
@@ -143,6 +171,20 @@ check('University-ID password recovery has per-ID throttling and ban-safe sessio
 });
 
 // Pending requests are preview-only; accepted message reads start each message TTL.
+check('Duplicate in-app DM notifications do not send duplicate web pushes', () => {
+  const notify = section(worker, 'async function dmNotify(c,uid,kind,title,url,payload)', 'async function dmRequest(c)');
+  assert.ok(notify.includes('INSERT OR IGNORE INTO notifications'));
+  assert.ok(notify.includes('Number(inserted.meta&&inserted.meta.changes)===1'));
+  assert.ok(notify.indexOf('Number(inserted.meta&&inserted.meta.changes)===1') < notify.indexOf('await notifyUser'));
+  assert.ok(notify.includes('if(Number(inserted.meta&&inserted.meta.changes)===1)'));
+});
+check('Rejected DM request alerts do not deep-link to an unavailable conversation', () => {
+  const respond = section(worker, 'async function dmRespond(c)', 'async function dmConversations(c)');
+  assert.ok(respond.includes("action==='accept'?'chat.html?c='+id:'chat.html'"));
+  assert.ok(respond.includes("action==='accept'?'dm_accepted':'dm_rejected'"));
+  const block = section(worker, 'async function dmBlock(c)', 'async function dmReport(c)');
+  assert.ok(block.includes("kind IN ('dm_request','dm_accepted','dm_rejected','dm_message')"));
+});
 check('Pending DM previews do not create read receipts', () => {
   const s = section(worker, 'async function dmMessages(', 'async function dmSend(');
   const pending = s.indexOf("if(access.status==='request')");
@@ -197,6 +239,13 @@ check('Reactions and public reports cannot target replies whose parent thread is
   assert.match(report, /p\.status AS parent_status,p\.visibility AS parent_visibility/);
   assert.match(report, /m\.parent_id && \(m\.parent_status !== 'approved' \|\| m\.parent_visibility !== 'public'\)/);
 });
+check('Public reply listing and quote previews exclude non-public replies', () => {
+  const replies = section(worker, 'async function repliesList(c)', 'async function whatsNew(c)');
+  const create = section(worker, 'async function createMessage(c, kind)', 'async function react(c)');
+  assert.match(replies, /m\.status='approved' AND m\.visibility='public'/);
+  assert.match(create, /SELECT id,nick,body FROM messages WHERE id=\? AND parent_id=\? AND status='approved' AND visibility='public'/);
+  assert.match(worker, /LEFT JOIN messages q ON q\.id=m\.quote_id AND q\.status='approved' AND q\.visibility='public'/);
+});
 check('Public report quota uses the atomic D1 rate limiter', () => {
   const report = section(worker, 'async function report(c)', 'async function deleteOwn(c)');
   assert.match(report, /await rate\(c, 'report:' \+ me\.id, LIM\.reportsPerDay, 864e5, 'daily'\)/);
@@ -204,6 +253,52 @@ check('Public report quota uses the atomic D1 rate limiter', () => {
 });
 
 // Administrative boundaries and sensitive report access are explicit.
+check('Content moderation endpoints enforce admin access and bounded state transitions', () => {
+  for (const [name, next] of [
+    ['adminList', 'async function adminThread(c)'],
+    ['adminThread', 'async function adminSummary(c)'],
+    ['adminSummary', 'async function adminAct(c)'],
+    ['adminAct', 'async function adminReply(c)']
+  ]) {
+    const start = worker.indexOf('async function ' + name + '(c)');
+    const end = worker.indexOf(next, start + 1);
+    assert.ok(start >= 0 && end > start, 'missing moderation handler: ' + name);
+    assert.match(worker.slice(start, end), /requireAdmin\(c\)/);
+  }
+  const act = section(worker, 'async function adminAct(c)', 'async function adminReply(c)');
+  assert.match(act, /case 'publish':[\s\S]{0,180}if \(m\.parent_id\) throw new HttpError\(400,\s*'bad'\)/);
+  assert.match(act, /if \(isAdminRole\(target\.role\)\) throw new HttpError\(403,\s*'forbidden'\)/);
+  assert.match(act, /default: throw new HttpError\(400, 'bad'\)/);
+});
+check('Deleting a moderated post removes its replies, reactions, and reports together', () => {
+  const del = section(worker, 'async function deleteMessage(c, m, auditInfo=null)', '/* ===================== notifications');
+  assert.match(del, /DELETE FROM reactions WHERE message_id IN \(SELECT id FROM messages WHERE id=\? OR parent_id=\?\)/);
+  assert.match(del, /DELETE FROM reports WHERE message_id IN \(SELECT id FROM messages WHERE id=\? OR parent_id=\?\)/);
+  assert.match(del, /DELETE FROM messages WHERE \(id=\? OR parent_id=\?\)/);
+  assert.match(del, /await DB\.batch\(st\)/);
+});
+check('Administrative replies inherit parent visibility and cannot publish into a private thread', () => {
+  const reply = section(worker, 'async function adminReply(c)', 'async function adminPost(c)');
+  assert.match(reply, /const live = par\.status === 'approved' && par\.visibility === 'public'/);
+  assert.match(reply, /SELECT \?[\s\S]*?,'approved',/);
+  assert.ok(reply.includes('par.visibility,t,t,me.id,me.id'));
+  assert.ok(reply.includes("'msg.reply'"));
+  assert.ok(reply.includes('CAST(last_insert_rowid() AS TEXT)'));
+  assert.ok(reply.includes('DB.batch(statements)'));
+});
+check('Admin-created posts and replies are committed with their audit rows', () => {
+  const reply = section(worker, 'async function adminReply(c)', 'async function adminPost(c)');
+  assert.ok(reply.includes('WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN (\'admin\',\'owner\') AND banned=0)'));
+  assert.ok(reply.includes("'msg.reply'"));
+  assert.ok(reply.includes('CAST(last_insert_rowid() AS TEXT)'));
+  assert.ok(reply.includes('DB.batch(statements)'));
+  const post = section(worker, 'async function adminPost(c)', '/* ---------- people ---------- */');
+  assert.ok(post.includes('WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN (\'admin\',\'owner\') AND banned=0)'));
+  assert.ok(post.includes("'msg.post'"));
+  assert.ok(post.includes('CAST(last_insert_rowid() AS TEXT)'));
+  assert.ok(post.includes('DB.batch(['));
+  assert.ok(!post.includes("await audit(c, me, 'msg.post'"));
+});
 check('Only owner can delete user accounts', () => {
   const s = section(worker, 'async function adminDeleteUser(', 'async function adminAdmins(');
   assert.match(s, /if\(me\.role!=='owner'\) throw new HttpError\(403,'owner_only'\)/);
@@ -316,6 +411,18 @@ check('Facebook email is independently verified before identity linking', () => 
   assert.ok(account.includes("location.href = S.next || 'index.html'"));
   assert.equal((account.match(/e_oauth_pending:/g) || []).length, 2, 'Facebook invalid-pending error must be translated in Arabic and English');
 });
+check('Queued private push jobs revalidate account ownership at delivery time', () => {
+  const delivery = section(worker, 'async function processChunk(env, jobId, ids)', '/* creates the job and fans it out');
+  assert.ok(delivery.includes('const { sql, params } = audienceSql(job)'));
+  assert.ok(delivery.includes('WHERE id IN (${ph}) AND ${sql}'));
+  assert.ok(delivery.includes('.bind(...ids, ...params)'));
+  assert.ok(delivery.indexOf('audienceSql(job)') < delivery.indexOf('SELECT * FROM push_subs'));
+  const globalLogout = section(worker, 'async function authLogoutAll(', 'async function authExchange(');
+  assert.ok(globalLogout.includes('UPDATE push_subs SET user_id=NULL WHERE user_id=?'));
+  const passwordReset = section(worker, 'async function authReset(', 'async function authLogout(');
+  assert.ok(passwordReset.includes('UPDATE push_subs SET user_id=NULL WHERE user_id=?'));
+  assert.ok(delivery.includes('failed += ids.length - subs.length'));
+});
 check('Push subscription ownership is enforced for registration, settings and removal', () => {
   const subscribe = section(worker, 'async function pushSubscribe(', 'async function pushUnsubscribe(');
   assert.ok(subscribe.includes('user_id=COALESCE(excluded.user_id,push_subs.user_id)'));
@@ -404,6 +511,17 @@ check('DM account deletion cascades erase linked report evidence', () => {
 });
 
 
+check('Private profile avatars require the owner or an admin and are never shared-cacheable', () => {
+  const avatar = section(worker, 'async function avatarGet(c)', 'async function meDelete(c)');
+  assert.ok(avatar.includes("SELECT id,banned FROM users WHERE id=?"));
+  assert.ok(avatar.includes("SELECT profile_visibility FROM user_privacy_settings WHERE user_id=?"));
+  assert.ok(avatar.includes("if (privacy && privacy.profile_visibility === 'private')"));
+  assert.ok(avatar.includes('const viewer = await authUser(c, false)'));
+  assert.ok(avatar.includes("viewer.id !== id && !isAdminRole(viewer.role)"));
+  assert.ok(avatar.includes("'Cache-Control': 'private, no-store'"));
+  assert.ok(!avatar.includes('max-age=31536000'));
+  assert.ok(avatar.indexOf('profile_visibility') < avatar.indexOf("SELECT mime,data FROM avatars"));
+});
 check('Expired DM cleanup removes associated message notifications atomically', () => {
   const cleanup = section(worker, 'async function dmCleanupTick(env)', '/* ===================== router ===================== */');
   const notificationDelete = cleanup.indexOf("DELETE FROM notifications WHERE kind='dm_message'");
@@ -490,6 +608,215 @@ check('Staging authorization E2E secrets are scoped to a manual staging-only wor
   assert.ok(stagingWorkflow.includes('secrets.ERU_E2E_ADMIN_TOKEN'));
   assert.ok(stagingWorkflow.includes('secrets.ERU_E2E_OWNER_TOKEN'));
   assert.ok(stagingWorkflow.includes('node worker/staging-authz-e2e.mjs'));
+});
+
+
+check('New-device verification is bound to a one-time browser challenge and trusted-device token', () => {
+  const begin = section(worker, 'async function beginDeviceChallenge(c, u)', 'async function authForgot(c)');
+  assert.ok(begin.includes("purpose,attempts,expires_at,created_at"));
+  assert.ok(begin.includes("'new_device'"));
+  assert.ok(begin.includes('device_token_hash'));
+  assert.ok(begin.includes('signals.uaHash'));
+  assert.ok(begin.includes('t + 10 * 60e3'));
+  const verify = section(worker, 'async function authDeviceVerify(c)', 'async function authDeviceResend(c)');
+  assert.ok(verify.includes("purpose='new_device' AND consumed_at IS NULL AND expires_at>?"));
+  assert.ok(verify.includes('safeEq(await sha256hex(ticket), ch.device_token_hash)'));
+  assert.ok(verify.includes('safeEq(ch.ua_hash, signals.uaHash)'));
+  assert.ok(verify.includes("purpose='new_device' AND code_hash=? AND expires_at>?"));
+  assert.ok(verify.includes('UPDATE auth_challenges SET consumed_at=?'));
+  assert.ok(verify.includes('WHERE EXISTS (SELECT 1 FROM auth_challenges WHERE id=? AND consumed_at=?)'));
+  assert.ok(verify.includes("sessionReply(c, u, { deviceTrusted: true }, ticket, trusted.id)"));
+  const trusted = section(worker, 'async function trustedDevice(c, userId, rawToken)', 'let DUMMY_HASH');
+  assert.ok(trusted.includes('user_id=? AND token_hash=? AND revoked_at IS NULL AND expires_at>?'));
+  assert.ok(trusted.includes('safeEq(row.ua_hash, signals.uaHash)'));
+});
+check('Trusted-device inventory exposes no raw device token, IP address or user-agent', () => {
+  const inventory = section(worker, 'async function authDevices(c)', 'async function authDeviceRevoke(c)');
+  assert.ok(inventory.includes('SELECT id,label,first_seen,last_seen,expires_at,revoked_at'));
+  assert.ok(!inventory.includes('token_hash'));
+  assert.ok(!inventory.includes('first_ip_hash'));
+  assert.match(inventory, /CASE WHEN last_ip_hash IS NULL THEN 0 ELSE 1 END AS has_recent_network/);
+  assert.ok(!inventory.includes('ua_hash'));
+});
+
+
+check('Account bans are enforced across registration, password login and OAuth identity', () => {
+  const identity = section(worker, 'async function identityBanned(c,type,value)', 'async function identityBanSetStatements(c,u,actor,guard=null)');
+  assert.ok(identity.includes("identifier_type=? AND identifier_hash=? AND active=1"));
+  const banSet = section(worker, 'async function identityBanSetStatements(c,u,actor,guard=null)', 'async function identityBanClearStatements(c,u,guard=null)');
+  assert.ok(banSet.includes("'account_ban'"));
+  const banClear = section(worker, 'async function identityBanClearStatements(c,u,guard=null)', '/* ---------- endpoints ---------- */');
+  assert.ok(banClear.includes("reason='account_ban'"));
+  const register = section(worker, 'async function authRegister(c)', 'async function authVerify(c)');
+  assert.ok(register.includes("identityBanned(c, 'email', email)"));
+  assert.ok(register.includes("identityBanned(c, 'university_id', uni)"));
+  const login = section(worker, 'async function authLogin(c)', 'async function beginDeviceChallenge(c, u)');
+  assert.ok(login.includes('if (u.banned) throw new HttpError(403, \'banned\')'));
+  const oauth = section(worker, 'async function oauthCallback(c, provider)', 'async function meGet(c)');
+  assert.ok(oauth.includes("identityBanned(c, 'email', p.email)"));
+  assert.ok(oauth.includes("return fail('banned')"));
+});
+check('Account ban atomically revokes sessions, trusted devices, challenges and private push ownership', () => {
+  const act = section(worker, 'async function adminAct(c)', 'async function adminReply(c)');
+  const ban = act.slice(act.indexOf("case 'ban':"), act.indexOf("default:"));
+  assert.ok(ban.includes('identityBanSetStatements(c,target,me,banGuard)'));
+  assert.ok(ban.includes('DELETE FROM sessions'));
+  assert.ok(ban.includes('UPDATE trusted_devices SET revoked_at'));
+  assert.ok(ban.includes('UPDATE auth_challenges SET consumed_at'));
+  assert.ok(ban.includes('UPDATE push_subs SET user_id=NULL'));
+  assert.ok(ban.includes('results[0].meta.changes!==1'));
+});
+check('Appeal approval is single-use, audited and only clears account-ban identity hashes', () => {
+  const review = section(worker, 'async function adminAppealReview(c)', 'async function notificationsList(c)');
+  assert.ok(review.includes("WHERE id=? AND status='pending'"));
+  assert.ok(review.includes("WHERE changes()=1 AND EXISTS"));
+  assert.ok(review.includes("status='approved' AND reviewed_by=?"));
+  assert.ok(review.includes("UPDATE users SET banned=0"));
+  assert.ok(review.includes("ban.appeal.'+status"));
+  assert.ok(review.includes("if(!results[1]||!results[1].meta||results[1].meta.changes!==1)"));
+});
+
+
+check('Account bans, unbans and role changes require an audit insert in the same D1 batch', () => {
+  const act = section(worker, 'async function adminUserAct(c)', 'async function adminDeleteUser(c)');
+  for (const [action, auditAction, predicate] of [
+    ['ban', 'user.ban', 'banned=1'],
+    ['unban', 'user.unban', 'banned=0'],
+    ['promote', 'user.promote', "role='admin'"],
+    ['demote', 'user.demote', "role='user'"]
+  ]) {
+    const start = act.indexOf("case '" + action + "':");
+    const next = act.indexOf("case '", start + 6);
+    const block = act.slice(start, next < 0 ? act.length : next);
+    assert.ok(block.includes('DB.batch(['), action + ' must use a D1 batch');
+    assert.ok(block.includes("'" + auditAction + "'"), action + ' audit action missing');
+    assert.ok(block.includes('WHERE changes()=1'), action + ' audit must follow winning transition');
+    assert.ok(block.includes(predicate), action + ' audit must verify resulting state');
+    assert.match(block, /throw new HttpError\(500,\s*'audit_failed'\)/, action + ' must fail if audit insert is missing');
+  }
+});
+check('Owner admin promotion and invite lifecycle are audited in the same D1 batch', () => {
+  const add = section(worker, 'async function adminAddAdmin(c)', 'async function adminRemoveInvite(c)');
+  assert.ok(add.includes("'admin.add'"));
+  assert.ok(add.includes("'admin.invite'"));
+  assert.ok(add.includes('DB.batch(['));
+  assert.ok(add.includes('WHERE changes()=1'));
+  assert.ok(add.includes("throw new HttpError(500, 'audit_failed')"));
+  const remove = section(worker, 'async function adminRemoveInvite(c)', '/* ---------- notifications ---------- */');
+  assert.ok(remove.includes("'admin.invite.remove'"));
+  assert.ok(remove.includes('c.env.DB.batch(['));
+  assert.ok(remove.includes('WHERE changes()=1'));
+  assert.ok(remove.includes("throw new HttpError(500,'audit_failed')"));
+});
+check('Moderation-triggered account bans persist their audit entry with the ban transition', () => {
+  const act = section(worker, 'async function adminAct(c)', 'async function adminReply(c)');
+  const ban = act.slice(act.indexOf("case 'ban':"), act.indexOf('default:'));
+  assert.ok(ban.includes("UPDATE users SET banned=1"));
+  assert.ok(ban.includes("'user.ban'"));
+  assert.ok(ban.includes('WHERE changes()=1'));
+  assert.ok(ban.includes('results[1].meta.changes!==1'));
+});
+check('Account deletion and audit insertion are part of the same guarded D1 batch', () => {
+  const del = section(worker, 'async function adminDeleteUser(c)', 'async function adminAdmins(c)');
+  assert.ok(del.includes("DELETE FROM users WHERE id=? AND role<>'owner'"));
+  assert.ok(del.includes("'user.delete'"));
+  assert.ok(del.includes('WHERE changes()=1'));
+  assert.ok(del.includes('auditResult=results[results.length-1]'));
+  assert.ok(del.includes("throw new HttpError(500,'audit_failed')"));
+});
+check('Content moderation transitions and their audit records are committed together', () => {
+  const act = section(worker, 'async function adminAct(c)', 'async function adminReply(c)');
+  assert.ok(act.includes("setStatus(c, m, 'approved', auditInfo('approve'))"));
+  assert.ok(act.includes("setStatus(c, m, 'hidden', auditInfo('hide'))"));
+  assert.ok(act.includes("adminAuditInsertStatement(DB,me,'msg.dismiss'"));
+  assert.ok(act.includes("adminAuditInsertStatement(DB,me,'msg.publish'"));
+  assert.ok(act.includes("adminAuditInsertStatement(DB,me,'msg.'+b.action"));
+  assert.ok(act.includes("deleteMessage(c, m, auditInfo('delete'))"));
+  assert.ok(act.includes("'user.ban'") && act.includes("'msg.ban'"));
+  assert.ok(!act.includes("await audit(c, me, 'msg.'"));
+  const status = section(worker, 'async function setStatus(c, m, ns, auditInfo=null)', 'async function deleteMessage(c, m, auditInfo=null)');
+  assert.ok(status.includes('adminAuditInsertStatement(DB,auditInfo.actor,auditInfo.action,m.id,auditInfo.meta)'));
+  assert.ok(status.includes('AND changes()=1'));
+  const del = section(worker, 'async function deleteMessage(c, m, auditInfo=null)', '/* ===================== notifications');
+  assert.ok(del.includes('WHERE changes()>0'));
+  assert.ok(del.includes('AND changes()=1'));
+});
+check('Push announcement creation and its audit entry are atomic before queueing delivery', () => {
+  const send = section(worker, 'async function adminPushSend(c)', 'async function adminPushJobs(c)');
+  assert.ok(send.includes('DB.batch(['));
+  assert.ok(send.includes("'push.send'"));
+  assert.ok(send.includes('CAST(id AS TEXT),?,? FROM announcements'));
+  assert.ok(send.includes('WHERE changes()=1'));
+  assert.match(send, /throw new HttpError\(500,\s*'audit_failed'\)/);
+  assert.ok(send.indexOf('DB.batch([') < send.indexOf('enqueuePush('));
+  assert.ok(!send.includes('await audit(c, me, \'push.send\''));
+});
+check('Announcement deletion is audited only when the delete actually changes a row', () => {
+  const del = section(worker, 'async function adminAnnounceDelete(c)', '/* ---------- drive + health ---------- */');
+  assert.ok(del.includes('c.env.DB.batch(['));
+  assert.ok(del.includes("'announce.delete'"));
+  assert.ok(del.includes('WHERE changes()=1'));
+  assert.ok(del.includes('results[0].meta.changes'));
+  assert.match(del, /throw new HttpError\(500,\s*'audit_failed'\)/);
+});
+check('Exam schedule upsert and its audit record are committed together', () => {
+  const save = section(worker, 'async function adminExamsSave(c)', '/* ===================== private messaging + privacy ===================== */');
+  assert.ok(save.includes('c.env.DB.batch(['));
+  assert.ok(save.includes('ON CONFLICT(id) DO UPDATE'));
+  assert.ok(save.includes("'exams.update'"));
+  assert.ok(save.includes('WHERE changes()=1'));
+  assert.match(save, /throw new HttpError\(500,\s*'audit_failed'\)/);
+  assert.ok(!save.includes("await audit(c, me, 'exams.update'"));
+});
+check('Audit records are bounded and never exposed through a generic audit-list API', () => {
+  const auditFn = section(worker, 'async function audit(c, u, action, target, meta)', '/* ===================== accounts (email + password) ===================== */');
+  assert.ok(auditFn.includes('JSON.stringify(meta).slice(0, 500)'));
+  assert.ok(auditFn.includes('catch (_)'));
+  assert.ok(!worker.includes("'/api/admin/audit':"));
+  assert.ok(!worker.includes("'/api/audit':"));
+  assert.ok(worker.includes("'POST /api/admin/security/events': sentinelList"));
+  assert.ok(worker.includes("'POST /api/admin/security/review': sentinelReview"));
+});
+check('Sensitive report and Sentinel reviews persist their audit record with the winning state transition', () => {
+  const dm = section(worker, 'async function dmAdminReviewReport(c)', 'async function dmAdminReport(c)');
+  assert.ok(dm.includes('c.env.DB.batch(['));
+  assert.ok(dm.includes("'dm.report.review'"));
+  assert.match(dm, /if\(!results\[1\]\?\.meta\?\.changes\)\s*throw new HttpError\(500,\s*'audit_failed'\)/);
+  const sentinel = section(worker, 'async function sentinelReview(c)', 'async function audit(c');
+  assert.ok(sentinel.includes('c.env.DB.batch(['));
+  assert.ok(sentinel.includes("'security.event.review'"));
+  assert.match(sentinel, /if\(reviewed&&!results\[1\]\?\.meta\?\.changes\)\s*throw new HttpError\(500,\s*'audit_failed'\)/);
+});
+check('Security Sentinel stores only allowlisted bounded details and keyed network hashes', () => {
+  const safe = section(worker, 'function sentinelSafeDetails(input)', 'async function sentinelEvent(c, type');
+  assert.ok(safe.includes("['reason', 'method', 'route', 'provider', 'resource', 'count']"));
+  assert.ok(safe.includes("slice(0, 100)"));
+  assert.ok(!safe.includes("'email'"));
+  assert.ok(!safe.includes("'password'"));
+  assert.ok(!safe.includes("'token'"));
+  const event = section(worker, 'async function sentinelEvent(c, type', 'async function sentinelRequireOwner(c)');
+  assert.ok(event.includes("hmacHex(salt, 'sentinel-ip|' + ip)"));
+  assert.ok(event.includes("hmacHex(salt, 'sentinel-ua|' + ua)"));
+  assert.ok(event.includes('ip_hash,country,region,ua_hash,path,request_id,details_json'));
+  assert.ok(!event.includes('(ip,'));
+  assert.ok(!event.includes('(ua,'));
+  assert.ok(event.includes('catch (_)'));
+});
+check('Security Sentinel listing and review are Owner-only, bounded, filtered and audited', () => {
+  const owner = section(worker, 'async function sentinelRequireOwner(c)', 'async function sentinelList(c)');
+  assert.ok(owner.includes("u.role !== 'owner'"));
+  const list = section(worker, 'async function sentinelList(c)', 'async function sentinelReview(c)');
+  assert.ok(list.includes('await sentinelRequireOwner(c)'));
+  assert.ok(list.includes('Math.min(Number(b.limit) || 30, 100)'));
+  assert.ok(list.includes('SENTINEL_SEVERITY.has(b.severity)'));
+  assert.ok(list.includes('SENTINEL_TYPES.has(b.type)'));
+  assert.ok(!list.includes('ip_hash'));
+  assert.ok(!list.includes('ua_hash'));
+  const review = section(worker, 'async function sentinelReview(c)', 'async function audit(c');
+  assert.ok(review.includes('await sentinelRequireOwner(c)'));
+  assert.ok(review.includes('WHERE id=? AND reviewed_at IS NULL'));
+  assert.ok(review.includes("'security.event.review'"));
+  assert.ok(review.includes('WHERE changes()=1'));
 });
 
 console.log(`Security invariant checks passed: ${checks.length}`);
