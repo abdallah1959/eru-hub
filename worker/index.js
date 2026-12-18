@@ -629,6 +629,7 @@ async function beginDeviceChallenge(c, u) {
     (challenge_hash,user_id,device_token_hash,ip_hash,ua_hash,purpose,attempts,expires_at,created_at)
     VALUES (?,?,?,?,?,'new_device',0,?,?)`)
     .bind(challengeHash, u.id, ticketHash, signals.ipHash, signals.uaHash, t + 10 * 60e3, t).run();
+  await sentinelEvent(c, 'new_device_challenge', 'medium', u.id, { reason: 'untrusted_device' });
   try {
     await sendOtp(c, u.email, 'new_device', u.name);
   } catch (e) {
@@ -711,12 +712,23 @@ async function authDeviceVerify(c) {
   const ch = await c.env.DB.prepare(`SELECT * FROM auth_challenges
     WHERE challenge_hash=? AND purpose='new_device' AND consumed_at IS NULL AND expires_at>?`)
     .bind(challengeHash, Date.now()).first();
-  if (!ch || !ch.device_token_hash) throw new HttpError(400, 'challenge_expired');
+  if (!ch || !ch.device_token_hash) {
+    await sentinelEvent(c, 'device_verify_failed', 'medium', ch ? ch.user_id : null, { reason: 'challenge_expired' });
+    throw new HttpError(400, 'challenge_expired');
+  }
   const ticket = typeof b.deviceTicket === 'string' ? b.deviceTicket : '';
-  if (ticket.length < 32 || !safeEq(await sha256hex(ticket), ch.device_token_hash)) throw new HttpError(400, 'challenge_expired');
+  if (ticket.length < 32 || !safeEq(await sha256hex(ticket), ch.device_token_hash)) {
+    await sentinelEvent(c, 'device_verify_failed', 'high', ch.user_id, { reason: 'ticket_mismatch' });
+    throw new HttpError(400, 'challenge_expired');
+  }
   const u = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(ch.user_id).first();
   if (!u || u.banned || !u.email_verified) throw new HttpError(403, 'auth');
-  const otpHash = await checkOtp(c, u.email, 'new_device', b.code, false);
+  let otpHash;
+  try { otpHash = await checkOtp(c, u.email, 'new_device', b.code, false); }
+  catch (e) {
+    await sentinelEvent(c, 'device_verify_failed', 'medium', u.id, { reason: e.code === 'otp_locked' ? 'otp_locked' : 'invalid_otp' });
+    throw e;
+  }
   const signals = await clientSignalHashes(c);
   const t = Date.now();
   const claim = c.env.DB.prepare(`UPDATE auth_challenges SET consumed_at=?
@@ -755,6 +767,8 @@ async function authDeviceResend(c) {
   const u = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(ch.user_id).first();
   if (!u || u.banned || !u.email_verified) throw new HttpError(403, 'auth');
   await sendOtp(c, u.email, 'new_device', u.name);
+  await c.env.DB.prepare('UPDATE auth_challenges SET expires_at=? WHERE user_id=? AND purpose=\'new_device\' AND consumed_at IS NULL AND expires_at>?')
+    .bind(Date.now() + 10 * 60e3, u.id, Date.now()).run();
   return c.send({ ok: true });
 }
 
