@@ -149,6 +149,14 @@ check('OAuth callback binds and atomically consumes browser state', () => {
 });
 
 
+check('Push subscriptions accept only known push-service hosts and sender revalidates stored endpoints', () => {
+  assert.ok(worker.includes('function validPushEndpoint(value)'));
+  for (const host of ['fcm.googleapis.com', 'fcmregistrations.googleapis.com', 'updates.push.services.mozilla.com', 'push.services.mozilla.com', 'web.push.apple.com', '.notify.windows.com']) assert.ok(worker.includes(host));
+  const sender = section(worker, 'async function sendOnePush(', '/* ---- who gets a job ---- */');
+  assert.ok(sender.includes("if (!validPushEndpoint(sub && sub.endpoint)) return 'gone'"));
+  const subscribe = section(worker, 'async function pushSubscribe(', 'async function pushUnsubscribe(');
+  assert.ok(subscribe.includes('!validPushEndpoint(s.endpoint)'));
+});
 check('OAuth avatar imports are restricted to provider hosts and cannot follow redirects', () => {
   assert.ok(worker.includes('function trustedAvatarUrl(provider, value)'));
   assert.ok(worker.includes("? ['googleusercontent.com']"));
