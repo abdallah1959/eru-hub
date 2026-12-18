@@ -3091,6 +3091,34 @@ async function dmCleanupTick(env) {
   // Remove stale in-app message alerts in the same D1 batch as their expired messages.
   // The notification payload contains IDs only; it must not outlive the message it points to.
   await env.DB.batch([
+    // Remove stale DM alerts whose conversation/member/message is no longer valid.
+    env.DB.prepare(`DELETE FROM notifications AS n
+      WHERE n.kind IN ('dm_request','dm_accepted','dm_rejected','dm_message')
+      AND NOT EXISTS (
+        SELECT 1 FROM dm_conversations dc
+        JOIN dm_members mine ON mine.conversation_id=dc.id AND mine.user_id=n.user_id
+        WHERE dc.id=COALESCE(CASE WHEN json_valid(n.payload_json) THEN json_extract(n.payload_json,'$.conversationId') END,0)
+          AND (
+            (n.kind='dm_request' AND dc.status='request' AND mine.state='pending')
+            OR (n.kind='dm_accepted' AND dc.status='accepted' AND mine.state='accepted')
+            OR (n.kind='dm_rejected' AND dc.status='rejected' AND mine.state='rejected')
+            OR (n.kind='dm_message' AND dc.status='accepted' AND mine.state='accepted'
+              AND EXISTS (
+                SELECT 1 FROM dm_messages m
+                WHERE m.id=COALESCE(CASE WHEN json_valid(n.payload_json) THEN json_extract(n.payload_json,'$.messageId') END,0)
+                  AND m.conversation_id=dc.id AND m.deleted_at IS NULL
+                  AND (m.expires_at IS NULL OR m.expires_at>?)
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM dm_members other
+                JOIN user_blocks ub ON (ub.blocker_user_id=n.user_id AND ub.blocked_user_id=other.user_id)
+                  OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=n.user_id)
+                WHERE other.conversation_id=dc.id AND other.user_id<>n.user_id
+              )
+            )
+          )
+      )`).bind(t),
+    // Remove message alerts before their referenced messages expire/delete.
     env.DB.prepare("DELETE FROM notifications WHERE kind='dm_message' AND COALESCE(CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.messageId') END,0) IN (SELECT id FROM dm_messages WHERE expires_at IS NOT NULL AND expires_at<=?)").bind(t),
     env.DB.prepare("DELETE FROM dm_messages WHERE expires_at IS NOT NULL AND expires_at<=?").bind(t)
   ]);
