@@ -1424,7 +1424,7 @@ async function pushSubscribe(c) {
   if (typeof s.endpoint !== 'string' || !/^https:\/\//.test(s.endpoint) || s.endpoint.length > 600 || !s.keys || typeof s.keys.p256dh !== 'string' || typeof s.keys.auth !== 'string') throw new HttpError(400, 'bad');
   if (unb64u(s.keys.p256dh).length !== 65 || unb64u(s.keys.auth).length !== 16) throw new HttpError(400, 'bad');
   await rate(c, 'sub:' + clientIp(c), 20, 3600e3);
-  const topics = Array.isArray(b.topics) ? b.topics.filter(t => TOPICS.includes(t)).join(',') : 'news,drive,replies';
+  const topics = Array.isArray(b.topics) ? b.topics.filter(t => TOPICS.includes(t)).join(',') : 'news,drive,replies,dm';
   await c.env.DB.prepare(
     `INSERT INTO push_subs (endpoint,p256dh,auth,user_id,topics,created_at,ua) VALUES (?,?,?,?,?,?,?)
      ON CONFLICT(endpoint) DO UPDATE SET p256dh=excluded.p256dh, auth=excluded.auth, user_id=COALESCE(excluded.user_id, user_id), fails=0`
