@@ -466,7 +466,7 @@ async function sendOtp(c, email, purpose, name) {
       ? { subject: 'تسجيل دخول من جهاز جديد — ERU Hub', title: 'تأكيد جهاز جديد', body: `أهلاً ${name || ''}، فيه محاولة تسجيل دخول لحسابك من متصفح أو جهاز جديد. استخدم الرمز داخل ERU Hub لو إنت صاحب المحاولة.` }
       : purpose === 'appeal'
         ? { subject: 'طلب مراجعة إيقاف الحساب — ERU Hub', title: 'تأكيد طلب المراجعة', body: 'استخدم الرمز ده لتأكيد ملكيتك للبريد وإرسال طلب مراجعة إيقاف الحساب.' }
-        : purpose === 'uni_dispute'
+        : purpose.startsWith('uni_dispute:')
           ? { subject: 'بلاغ رقم الجامعة — ERU Hub', title: 'تأكيد البريد لإرسال البلاغ', body: 'استخدم الرمز ده لتأكيد بريد التواصل وإرسال بلاغ مراجعة رقم الجامعة.' }
           : { subject: 'استعادة كلمة المرور — ERU Hub', title: 'استعادة كلمة المرور', body: 'اكتب الرمز ده في الموقع عشان تختار كلمة مرور جديدة.' };
   try {
@@ -792,7 +792,7 @@ async function uniIdDisputeRequest(c) {
   await rate(c,'uni-dispute-ip:'+clientIp(c),5,3600000,'slow');
   await rate(c,'uni-dispute-id:'+key,3,86400000,'slow');
   await rate(c,'uni-dispute-email:'+await hmacHex(c.env.HASH_SALT||c.env.OTP_SECRET,email),3,3600000,'slow');
-  await sendOtp(c,email,'uni_dispute');
+  await sendOtp(c,email,'uni_dispute:'+key);
   return c.send({ok:true});
 }
 async function uniIdDisputeSubmit(c) {
@@ -802,7 +802,7 @@ async function uniIdDisputeSubmit(c) {
     throw new HttpError(400,'dispute_data');
   await rate(c,'uni-dispute-submit-ip:'+clientIp(c),5,3600000,'slow');
   const hash=await identityHash(c,'university_id',uni),t=Date.now();
-  await checkOtp(c,email,'uni_dispute',code);
+  await checkOtp(c,email,'uni_dispute:'+hash,code);
   const existing=await c.env.DB.prepare("SELECT id FROM uni_id_disputes WHERE uni_id_hash=? AND status IN ('pending','reviewing') LIMIT 1").bind(hash).first();
   if(existing) return c.send({ok:true,duplicate:true});
   try {
