@@ -134,7 +134,7 @@ Source review found development fallback strings in the Worker for `HASH_SALT`, 
 - The current password hash format does not record a pepper version. Changing `PASSWORD_PEPPER` (or the fallback value used by older hashes) without a compatibility/rehash plan can lock out existing password users. Preserve the currently effective pepper until a separately tested migration supports versioned verification and rehash-on-login.
 - Configure a real email provider (`MAIL_PROVIDER` plus its required credentials/from address) before enabling registration, password reset, device verification, or appeals. The staging harness intentionally has no mail credentials and cannot validate OTP delivery.
 - CAPTCHA is fail-open when `TURNSTILE_SECRET` is absent: `captcha()` returns without verification. If CAPTCHA is a production requirement, configure the server secret and matching public site key and verify both success and failure paths in staging.
-- Set `ALLOWED_ORIGINS` to the exact deployed frontend origin(s); do not use `*` with authenticated APIs. Confirm OAuth client IDs/secrets and callback URLs separately. Facebook OAuth is not implemented by the current Worker routes.
+- Set `ALLOWED_ORIGINS` to the exact deployed frontend origin(s); do not use `*` with authenticated APIs. Confirm OAuth client IDs/secrets and callback URLs separately. Facebook OAuth is implemented on the feature branch and requires `FACEBOOK_CLIENT_ID` / `FACEBOOK_CLIENT_SECRET` plus a matching Facebook Login callback URL. The frontend shows the button only when both values are configured.
 - Verify the owner identity configuration (`OWNER_EMAIL`) and all required bindings before deployment. Never infer that an unset secret is safe merely because the Worker can start.
 
 These are configuration and compatibility gates identified by source inspection, not proof of the current production secret state. No secret values were read or changed. Password-pepper rotation remains blocked until a versioned migration is designed and tested.
@@ -304,3 +304,30 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Adding an already-registered administrator is idempotent for an existing admin, rejects owner targets, and conditionally promotes only an unbanned regular account.
 - Source-level verification only. Runtime tests for verified/unverified accounts, invite removal racing with login, duplicate invite acceptance, and concurrent promotion/demotion are still required. The current staging Worker exposes only read-only health/schema endpoints.
 - No production deployment, migration, data change, or PR merge was performed.
+
+
+## Facebook OAuth — feature branch
+
+- Added Facebook Login using the Meta OAuth dialog and Graph API profile lookup (id, name, email, and profile picture). It uses the existing provider-scoped state cookie, one-time state consumption, login-code exchange, trusted-device checks, and identity-linking rules.
+- Configure FACEBOOK_CLIENT_ID and FACEBOOK_CLIENT_SECRET in the target environment and register the exact callback URL: https://<worker-host>/api/auth/facebook/callback. Request email and public_profile permissions and complete Meta app review/availability requirements before enabling it for general users.
+- The source and UI are implemented; no Facebook app credentials are configured or tested in this repository. Facebook sign-in is not considered enabled until a staging app is configured and a full browser test passes.
+
+## Per-message read-relative DM expiry — feature branch
+
+- A pending request exposes only its opening message to the recipient. Fetching that preview does not update read_at, so the sender sees no read receipt while the request is pending.
+- Accepting a request does not start a conversation-wide timer. When the recipient opens an accepted chat, each unread incoming message receives its first read_at and an expires_at exactly 24 hours later. New outgoing messages have no expiry until the other participant reads them.
+- Conversations remain accepted after 24 hours; scheduled cleanup deletes only individual messages whose own expiry has elapsed. This preserves the chat container and any newer/unread messages.
+- The migration converts legacy unread messages to no expiry and legacy read messages to read_at + 24 hours. Validate the migration on a disposable staging database before any production application.
+- Runtime tests still required: pending preview has no read receipt; accepting alone does not mark read; opening after acceptance marks only incoming unread messages; each message expires from its own read timestamp; unread messages persist; a chat remains usable after earlier messages expire.
+
+## Six-digit unique university ID — feature branch
+
+- Registration and profile completion now require exactly six ASCII digits. New pending registrations and users are protected by partial unique indexes for six-digit IDs, while source-level checks return uni_id_taken for an existing ID.
+- The index migration includes a preflight query for duplicate six-digit IDs in existing users. Resolve any existing duplicates before applying it to a database with real account data; do not bypass or drop the unique index to force a migration.
+- Concurrent registration/verification is protected by the pending-registration and users unique indexes. Runtime D1 tests for duplicate attempts and concurrent claims remain pending.
+
+## Owner-only account deletion — feature branch
+
+- Added POST /api/admin/user-delete, restricted to the current owner role. Regular admins cannot call it; owner accounts cannot be deleted through this route.
+- The operation removes private posts and account-linked data, anonymizes public wall posts, revokes sessions/trusted devices/challenges, removes OAuth identities and deletes the user in a guarded D1 batch. The admin dashboard shows the delete action only to the owner.
+- This route has not yet been exercised against staging. Confirm foreign-key behavior and the resulting anonymization/deletion scope before rollout.
