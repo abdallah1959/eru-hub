@@ -345,3 +345,10 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - DM report metadata and status management remain available to admins, but opening the private-message snapshot is owner-only. The dashboard hides the content-view action from regular admins.
 - Existing owner-only controls include role promotion/demotion, admin invitations/removal, Security Sentinel, and account deletion. Regular admins cannot delete accounts or change admin roles; they can still perform routine moderation within the existing policy.
 - This is the current source-level permission boundary. Continue reviewing every admin route for sensitive data exposure and role-change races before deployment.
+
+## Ban/unban role-race guards (2026-12-18)
+
+- Both account-management and message-moderation ban paths now re-check the acting administrator's current database role and the target account's current role inside the same D1 batch as the ban mutation.
+- Session deletion, trusted-device revocation, pending-challenge consumption, OAuth login-code deletion, and HMAC identity-ban inserts use the same guard. A role change between the initial read and the write cannot cause a regular admin to ban an account that has since become an admin, or allow a demoted actor to finish the action.
+- Unban uses the same actor/target role guard for the account update and identity-ban clearing. Stale actions return HTTP 409 user_changed without running the guarded side effects.
+- This is a source-level race hardening change. Concurrent admin/owner role-change tests and full staging Worker authorization tests remain required; no production resources were changed.
