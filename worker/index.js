@@ -982,17 +982,49 @@ async function oauthUser(c, provider, p) {
     return u;
   }
   const name = (oneLine(p.name) || p.email.split('@')[0]).slice(0, LIM.name);
-  const username = await uniqueUsername(c, p.login || p.email.split('@')[0]);
   const safeName = RESERVED_NAME.test(name) ? 'طالب' : name;
-  const ins = await DB.prepare('INSERT INTO users (email,email_verified,username,name,role,profile_done,created_at) VALUES (?,1,?,?,?,0,?)')
-    .bind(p.email, username, safeName, 'user', Date.now()).run();
-  const id = ins.meta.last_row_id;
-  await DB.prepare('INSERT INTO identities (provider,provider_id,user_id,created_at) VALUES (?,?,?,?)').bind(provider, p.id, id, Date.now()).run();
-  if (p.picture) {
-    if (await importAvatar(c, id, p.picture)) await DB.prepare('UPDATE users SET avatar_ver=1 WHERE id=?').bind(id).run();
-    else await DB.prepare('UPDATE users SET avatar_ext=? WHERE id=?').bind(p.picture, id).run();
+  let u = null, linked = null;
+  // Create the OAuth-only account and claim its provider identity in one D1 batch.
+  // Conditional inserts plus the users.email UNIQUE constraint make simultaneous
+  // callbacks for the same verified email converge on one account.
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const username = await uniqueUsername(c, p.login || p.email.split('@')[0]);
+    const now = Date.now();
+    try {
+      await DB.batch([
+        DB.prepare(`INSERT OR IGNORE INTO users
+          (email,email_verified,username,name,role,profile_done,created_at)
+          SELECT ?,1,?,?,?,0,?
+          WHERE NOT EXISTS (SELECT 1 FROM identities WHERE provider=? AND provider_id=?)
+            AND NOT EXISTS (SELECT 1 FROM users WHERE email=?)`)
+          .bind(p.email, username, safeName, 'user', now, provider, p.id, p.email),
+        DB.prepare(`INSERT OR IGNORE INTO identities (provider,provider_id,user_id,created_at)
+          SELECT ?,?,id,? FROM users WHERE email=?
+            AND NOT EXISTS (SELECT 1 FROM identities WHERE provider=? AND provider_id=?)`)
+          .bind(provider, p.id, now, p.email, provider, p.id)
+      ]);
+    } catch (e) {
+      // A uniqueness race may be recoverable if the winning request has committed.
+      const winner = await DB.prepare('SELECT user_id FROM identities WHERE provider=? AND provider_id=?').bind(provider, p.id).first();
+      if (!winner && attempt === 7) throw e;
+    }
+    linked = await DB.prepare('SELECT user_id FROM identities WHERE provider=? AND provider_id=?').bind(provider, p.id).first();
+    if (linked) {
+      u = await DB.prepare('SELECT * FROM users WHERE id=?').bind(linked.user_id).first();
+      if (!u || u.email.toLowerCase() !== p.email) throw new HttpError(409, 'identity_conflict');
+      break;
+    }
+    // If another verified provider identity created the same email first, retry
+    // the identity claim against that account rather than creating a duplicate.
+    u = await byEmail(c, p.email);
+    if (u) continue;
   }
-  return DB.prepare('SELECT * FROM users WHERE id=?').bind(id).first();
+  if (!u || !linked || linked.user_id !== u.id) throw new HttpError(409, 'identity_conflict');
+  if (p.picture) {
+    if (await importAvatar(c, u.id, p.picture)) await DB.prepare('UPDATE users SET avatar_ver=1 WHERE id=?').bind(u.id).run();
+    else await DB.prepare('UPDATE users SET avatar_ext=? WHERE id=?').bind(p.picture, u.id).run();
+  }
+  return DB.prepare('SELECT * FROM users WHERE id=?').bind(u.id).first();
 }
 
 async function oauthCallback(c, provider) {
