@@ -1032,7 +1032,7 @@ async function authDeviceRevoke(c) {
   const t = Date.now();
   const results = await c.env.DB.batch([
     c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE id=? AND user_id=? AND revoked_at IS NULL').bind(t, id, u.id),
-    c.env.DB.prepare('DELETE FROM sessions WHERE token_hash IN (SELECT session_hash FROM session_device_links WHERE device_id=?) AND EXISTS (SELECT 1 FROM trusted_devices WHERE id=? AND user_id=? AND revoked_at=?)').bind(id, id, u.id),
+    c.env.DB.prepare('DELETE FROM sessions WHERE token_hash IN (SELECT session_hash FROM session_device_links WHERE device_id=?) AND EXISTS (SELECT 1 FROM trusted_devices WHERE id=? AND user_id=? AND revoked_at=?)').bind(id, id, u.id, t),
     // A trusted device owns only its own push endpoint(s); revoke those too.
     c.env.DB.prepare('DELETE FROM push_subs WHERE endpoint IN (SELECT endpoint FROM push_device_links WHERE device_id=?) AND EXISTS (SELECT 1 FROM trusted_devices WHERE id=? AND user_id=? AND revoked_at=?)').bind(id, id, u.id, t)
   ]);
