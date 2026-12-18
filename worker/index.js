@@ -1876,7 +1876,7 @@ async function pushSubscribe(c) {
   if (!saved.meta || saved.meta.changes !== 1) throw new HttpError(409, 'push_owner');
   if (linked) {
     await c.env.DB.prepare(`INSERT INTO push_device_links (endpoint,device_id,created_at)
-      SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM push_subs WHERE endpoint=? AND user_id=?)
+      SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM push_subs WHERE endpoint=? AND user_id=?)
       ON CONFLICT(endpoint) DO UPDATE SET device_id=excluded.device_id,created_at=excluded.created_at
       WHERE push_device_links.device_id=excluded.device_id
         OR EXISTS (SELECT 1 FROM trusted_devices old WHERE old.id=push_device_links.device_id AND (old.revoked_at IS NOT NULL OR old.expires_at<=?))`)
