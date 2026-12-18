@@ -1474,7 +1474,7 @@ async function meDelete(c) {
   if (u.pass_hash) { const v = await verifyPassword(String(b.password || ''), u.pass_hash, c.env); if (!v.ok) throw new HttpError(401, 'bad'); }
   else if (b.confirm !== 'DELETE') throw new HttpError(400, 'confirm');
   const dh = 'u' + u.id, DB = c.env.DB;
-  await DB.batch([
+  const results=await DB.batch([
     DB.prepare(`DELETE FROM messages WHERE user_id=? AND visibility='private'`).bind(u.id),
     DB.prepare(`UPDATE messages SET user_id=NULL, anon=1, nick='حساب محذوف', avatar='👤', device_hash='deleted' WHERE user_id=?`).bind(u.id),
     DB.prepare('DELETE FROM reactions WHERE device_hash=?').bind(dh), DB.prepare('DELETE FROM reports WHERE device_hash=?').bind(dh),
@@ -1486,8 +1486,11 @@ async function meDelete(c) {
     DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(u.id),
     DB.prepare('DELETE FROM push_subs WHERE user_id=?').bind(u.id),
     DB.prepare('DELETE FROM avatars WHERE user_id=?').bind(u.id), DB.prepare('DELETE FROM identities WHERE user_id=?').bind(u.id),
-    DB.prepare('DELETE FROM users WHERE id=?').bind(u.id)
+    // Re-check the protected role at commit time; the earlier auth snapshot is not sufficient.
+    DB.prepare("DELETE FROM users WHERE id=? AND role<>'owner' AND banned=0").bind(u.id)
   ]);
+  const deleted=results[results.length-1];
+  if(!deleted||!deleted.meta||deleted.meta.changes!==1) throw new HttpError(409,'account_changed');
   return c.send({ ok: true });
 }
 async function userCard(c) {
