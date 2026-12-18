@@ -187,3 +187,10 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Retained the first complete Worker module, which contains the current atomic rate-limit helper, PBKDF2 parameter checks, and password-reset trusted-device revocation.
 - Added `.github/workflows/worker-syntax.yml` to run Node's ES-module syntax parser on pull requests and feature-branch pushes that touch the Worker.
 - The workflow run has not yet been observed through the connected GitHub status endpoint. Treat the source integrity checks performed during the edit as structural checks, not as a completed Node syntax test.
+
+## New-device challenge User-Agent binding — 2026-12-18
+
+- New-device verification now compares the current User-Agent hash with the hash captured when the challenge was created. The comparison is repeated in the atomic challenge-consumption `UPDATE`, so a challenge cannot be consumed from a different User-Agent between the initial read and the claim.
+- IP is intentionally not required to match: a legitimate network change during email verification should not invalidate the challenge. The challenge still requires its secret device ticket and the email OTP.
+- A User-Agent mismatch returns the same generic expired-challenge response and records only an allowlisted Sentinel reason; no raw User-Agent or IP is logged.
+- Runtime tests for same-UA success, changed-UA rejection, IP-only change acceptance, and concurrent verification remain pending on a staging Worker with the full auth routes.
