@@ -648,7 +648,7 @@ check('Account bans, unbans and role changes require an audit insert in the same
     assert.ok(block.includes("'" + auditAction + "'"), action + ' audit action missing');
     assert.ok(block.includes('WHERE changes()=1'), action + ' audit must follow winning transition');
     assert.ok(block.includes(predicate), action + ' audit must verify resulting state');
-    assert.match(block, /throw new HttpError\\(500,\\s*'audit_failed'\\)/, action + ' must fail if audit insert is missing');
+    assert.match(block, /throw new HttpError\(500,\s*'audit_failed'\)/, action + ' must fail if audit insert is missing');
   }
 });
 check('Owner admin promotion and invite lifecycle are audited in the same D1 batch', () => {
