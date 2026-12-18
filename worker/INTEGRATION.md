@@ -92,3 +92,14 @@ The `dm` push topic is now allowlisted and included by default for new push subs
 ### Admin review of explicit DM reports
 
 The admin dashboard now has a dedicated private-message reports tab. It lists report metadata without conversation content; an administrator must explicitly open a report to retrieve its bounded snapshot, and can set its status to reviewing/resolved/dismissed. Review actions are audited. The `dm` push topic is available in notification preferences and included for new subscriptions.
+
+
+## Account suspension appeals
+
+- `POST /api/appeals/request` sends an OTP only when the submitted email belongs to a banned account, while returning the same generic success response for all addresses to reduce account enumeration.
+- `POST /api/appeals/submit` requires the appeal-purpose OTP and a bounded reason, then creates or updates the account's pending appeal.
+- `POST /api/admin/appeals` lists appeal metadata for admins. `POST /api/admin/appeals/review` permits one pending-to-approved/rejected decision, records the reviewer and note, audits the action, and clears `users.banned` only on approval. It does not create a session.
+- `appeal.html` is linked from the account login screen. The user must sign in normally after approval.
+- Rate limits apply to appeal requests/submissions; OTP secrets are not returned to the browser.
+
+Appeals still require email-delivery and two-account staging tests before deployment. Identity-ban enforcement is not yet integrated into registration/login; the `identity_bans` table remains staged for a later phase.
