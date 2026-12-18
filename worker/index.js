@@ -921,7 +921,7 @@ async function authResetByUni(c) {
     c.env.DB.prepare('UPDATE users SET pass_hash=? WHERE id=? AND uni_id=? AND banned=0').bind(hash,u.id,uni),
     c.env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id),
     c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(resetAt,u.id),
-     c.env.DB.prepare('UPDATE push_subs SET user_id=NULL WHERE user_id=?').bind(u.id),
+     c.env.DB.prepare('DELETE FROM push_subs WHERE user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)').bind(u.id,u.id),
     c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND purpose='new_device' AND consumed_at IS NULL").bind(resetAt,u.id),
     c.env.DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(u.id)
   ]);
@@ -946,7 +946,7 @@ async function authReset(c) {
     c.env.DB.prepare('UPDATE users SET pass_hash=?, email_verified=1 WHERE id=? AND banned=0').bind(hash, u.id),
     c.env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id),
     c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(resetAt, u.id),
-    c.env.DB.prepare('UPDATE push_subs SET user_id=NULL WHERE user_id=?').bind(u.id),
+    c.env.DB.prepare('DELETE FROM push_subs WHERE user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)').bind(u.id,u.id),
     c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND purpose='new_device' AND consumed_at IS NULL").bind(resetAt, u.id),
     c.env.DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(u.id)
   ]);
@@ -991,7 +991,7 @@ async function authLogoutAll(c) {
     // Stop server-side delivery to every browser after a global sign-out.
     // The browser may retain its native push subscription; it can be claimed
     // again by the next authenticated sign-in through pushSubscribe().
-    c.env.DB.prepare('UPDATE push_subs SET user_id=NULL WHERE user_id=?').bind(u.id)
+    c.env.DB.prepare('DELETE FROM push_subs WHERE user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)').bind(u.id,u.id)
   ]);
   return c.send({ ok: true });
 }
@@ -2010,7 +2010,7 @@ async function pushUnsubscribe(c) {
   const me = await authUser(c);
   const b = await bodyOf(c);
   if (typeof b.endpoint !== 'string' || !validPushEndpoint(b.endpoint)) throw new HttpError(400, 'bad');
-  await c.env.DB.prepare('DELETE FROM push_subs WHERE endpoint=? AND user_id=?').bind(b.endpoint, me.id).run();
+  await c.env.DB.prepare(`DELETE FROM push_subs WHERE endpoint=? AND (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?))`).bind(b.endpoint, me.id, me.id).run();
   return c.send({ ok: true });
 }
 async function pushTopics(c) {
@@ -2300,7 +2300,7 @@ async function adminAct(c) {
         DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'msg.ban',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM messages WHERE id=?) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
           .bind(me.id,String(m.id),Date.now(),m.id,me.id),
         DB.prepare('DELETE FROM sessions WHERE user_id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
-        DB.prepare('UPDATE push_subs SET user_id=NULL WHERE user_id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
+        DB.prepare('DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND '+banGuard.sql).bind(target.id,target.id,...banGuard.values),
         DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND '+banGuard.sql).bind(revokedAt,target.id,...banGuard.values),
         DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND '+banGuard.sql).bind(revokedAt,target.id,...banGuard.values),
         DB.prepare('DELETE FROM login_codes WHERE user_id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
@@ -2407,7 +2407,7 @@ async function adminUserAct(c) {
         DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.ban',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)")
           .bind(me.id,String(u.id),Date.now(),u.id),
         DB.prepare('DELETE FROM sessions WHERE user_id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
-         DB.prepare('UPDATE push_subs SET user_id=NULL WHERE user_id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
+         DB.prepare('DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND '+mutationGuard.sql).bind(u.id,u.id,...mutationGuard.values),
         DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND '+mutationGuard.sql).bind(revokedAt,u.id,...mutationGuard.values),
         DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND '+mutationGuard.sql).bind(revokedAt,u.id,...mutationGuard.values),
         DB.prepare('DELETE FROM login_codes WHERE user_id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
