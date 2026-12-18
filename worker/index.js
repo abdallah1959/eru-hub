@@ -806,10 +806,12 @@ async function beginDeviceChallenge(c, u) {
   const ticketHash = await sha256hex(deviceTicket);
   const signals = await clientSignalHashes(c);
   const t = Date.now();
-  await c.env.DB.prepare(`INSERT INTO auth_challenges
+  const challengeSaved=await c.env.DB.prepare(`INSERT INTO auth_challenges
     (challenge_hash,user_id,device_token_hash,ip_hash,ua_hash,purpose,attempts,expires_at,created_at)
-    VALUES (?,?,?,?,?,'new_device',0,?,?)`)
-    .bind(challengeHash, u.id, ticketHash, signals.ipHash, signals.uaHash, t + 10 * 60e3, t).run();
+    SELECT ?,?,?,?,?, 'new_device',0,?,?
+    WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)`)
+    .bind(challengeHash, u.id, ticketHash, signals.ipHash, signals.uaHash, t + 10 * 60e3, t, u.id).run();
+  if(Number(challengeSaved.meta&&challengeSaved.meta.changes)!==1) throw new HttpError(403,'banned');
   await sentinelEvent(c, 'new_device_challenge', 'medium', u.id, { reason: 'untrusted_device' });
   try {
     await sendOtp(c, u.email, 'new_device', u.name);
@@ -1048,14 +1050,16 @@ async function authDeviceVerify(c) {
   const t = Date.now();
   const claim = c.env.DB.prepare(`UPDATE auth_challenges SET consumed_at=?
     WHERE id=? AND consumed_at IS NULL AND expires_at>? AND ua_hash=?
-    AND EXISTS (SELECT 1 FROM otps WHERE email=? AND purpose='new_device' AND code_hash=? AND expires_at>?)`)
-    .bind(t, ch.id, t, signals.uaHash, u.email, otpHash, t);
+    AND EXISTS (SELECT 1 FROM otps WHERE email=? AND purpose='new_device' AND code_hash=? AND expires_at>?)
+    AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)`)
+    .bind(t, ch.id, t, signals.uaHash, u.email, otpHash, t, u.id);
   const consumeOtp = c.env.DB.prepare(`DELETE FROM otps WHERE email=? AND purpose='new_device' AND code_hash=?`).bind(u.email, otpHash);
   const insertDevice = c.env.DB.prepare(`INSERT INTO trusted_devices
     (user_id,token_hash,label,ua_hash,first_ip_hash,last_ip_hash,first_seen,last_seen,expires_at,revoked_at)
     SELECT ?,?,?, ?,?,?, ?,?,?,NULL
-    WHERE EXISTS (SELECT 1 FROM auth_challenges WHERE id=? AND consumed_at=?)`)
-    .bind(u.id, ch.device_token_hash, 'متصفح موثوق', signals.uaHash, signals.ipHash, signals.ipHash, t, t, t + 90 * 86400000, ch.id, t);
+    WHERE EXISTS (SELECT 1 FROM auth_challenges WHERE id=? AND consumed_at=?)
+      AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)`)
+    .bind(u.id, ch.device_token_hash, 'متصفح موثوق', signals.uaHash, signals.ipHash, signals.ipHash, t, t, t + 90 * 86400000, ch.id, t, u.id);
   const results = await c.env.DB.batch([claim, consumeOtp, insertDevice]);
   if (!results[0]?.meta || results[0].meta.changes !== 1) throw new HttpError(400, 'challenge_expired');
   // A ticket is returned only to the browser that initiated this challenge.
