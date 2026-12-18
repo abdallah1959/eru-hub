@@ -184,7 +184,7 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 
 - Password reset now updates the password, deletes all active sessions, revokes all currently active trusted-device records, and consumes pending new-device challenges for that user in one D1 batch.
 - This prevents a previously trusted browser token from silently authorizing a fresh login after the account password has been reset. The reset request itself still receives a normal session on the current browser; future logins must re-verify the device.
-- The change is source-level only. A staging test must verify reset invalidates sessions and trusted-device tokens while preserving other users' devices. No production data or deployment was changed.
+- The source change is now present in the isolated staging Worker. Runtime verification of reset/session/device revocation through authenticated HTTP flows is still pending; no production data or deployment was changed.
 
 ## OTP resend cooldown concurrency fix — 2026-12-18
 
@@ -212,7 +212,7 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Google and GitHub OAuth start now set a short-lived, HttpOnly, Secure, SameSite=Lax cookie containing the random state, scoped only to that provider's callback path. The callback requires the returned state to match the initiating browser's cookie, reducing login-CSRF risk from a state created in an attacker's browser.
 - Callback state is claimed with one conditional `DELETE ... RETURNING` statement requiring the matching provider and a creation time within the 10-minute validity window. Parallel or replayed callbacks cannot both claim the same state.
 - Callback responses clear the short-lived state cookie. A provider denial, missing/mismatched state, expired state, token failure, and success all follow the cleanup path.
-- The flow fails closed when cookies are unavailable. Browser tests are still needed for Google/GitHub redirects, provider denial, multiple tabs, cookie policy, replay, and callback URL configuration. This source change has not been deployed.
+- The flow fails closed when cookies are unavailable. The full Worker source is deployed only to isolated staging; browser tests are still needed for Google/GitHub redirects, provider denial, multiple tabs, cookie policy, replay, and callback URL configuration.
 
 ## Session revocation review — 2026-12-18
 
@@ -225,7 +225,7 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Google profile acceptance now requires `email_verified === true`; missing, false, or malformed verification metadata is rejected. GitHub continues to select only an explicitly verified email (preferring the verified primary email).
 - The normalized provider email is tagged internally as verified, and `oauthUser` refuses account lookup/linking unless that explicit verification flag is present.
 - Existing provider-ID mappings no longer fall through to email lookup if their user row is missing. When linking a new provider ID to an existing account by verified email, the code re-reads the identity after `INSERT OR IGNORE` and continues only if the mapping belongs to the selected account; a uniqueness race/conflict fails closed.
-- Required tests: Google verified=true / false / missing; GitHub primary verified and unverified-only cases; existing verified-email account linking; provider ID already linked to another account; concurrent identity-link attempts; stale identity mapping. These changes are source-level only and have not been deployed.
+- Required tests: Google verified=true / false / missing; GitHub primary verified and unverified-only cases; existing verified-email account linking; provider ID already linked to another account; concurrent identity-link attempts; stale identity mapping. The code is deployed only to isolated staging; provider/browser E2E remains pending.
 
 
 ## OAuth concurrent account creation — 2026-12-18
@@ -242,14 +242,14 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Session creation and trusted-device linkage now run in one D1 batch. For trusted sessions, the session insert is conditional on the device still belonging to the user, remaining unrevoked, and not being expired; the link insert is conditional on the session row and active device existing in the same batch. The response is not returned unless both inserts report exactly one changed row.
 - This closes the gap where a session could be created but its device link fail separately, leaving a valid session outside per-device revocation tracking. The old standalone session helper was removed to avoid an alternate non-atomic path.
 - Staging schema inspection confirmed `session_device_links.session_hash` references `sessions.token_hash` with ON DELETE CASCADE and `device_id` references `trusted_devices.id` with ON DELETE CASCADE.
-- Required runtime tests: parallel exchange of one code (exactly one success), expired code rejection, trusted-device revoke racing session creation, session/device-link creation and cascade on logout, and cross-account device-ID attempts. No full Worker auth API is deployed to the staging harness yet; these remain untested at runtime.
+- Required runtime tests: parallel exchange of one code (exactly one success), expired code rejection, trusted-device revoke racing session creation, session/device-link creation and cascade on logout, and cross-account device-ID attempts. The full Worker is now deployed to isolated staging, but authenticated HTTP/browser E2E remains pending.
 
 
 ## Ban and account-deletion credential revocation (2026-12-18)
 
 - Both admin ban entry points (user-management action and message moderation action) now revoke active trusted-device credentials, consume outstanding new-device challenges, and delete unexchanged OAuth login codes in the same D1 batch that marks the account banned and deletes active sessions.
 - Self-service account deletion explicitly revokes trusted devices, consumes outstanding challenges, and deletes pending OAuth login codes before deleting the user. Existing foreign-key cascades remain an additional cleanup safeguard.
-- This is source-level consistency hardening. Concurrent ban-vs-login/device-verification tests and account-deletion cascade tests still require the full staging Worker runtime; the current staging Worker exposes only read-only health/schema endpoints.
+- This is source-level consistency hardening. The full Worker is now deployed to isolated staging; concurrent ban-vs-login/device-verification and account-deletion cascade tests still require authenticated HTTP test accounts and end-to-end execution.
 - No production deployment, migration, data change, or PR merge was performed.
 
 
@@ -258,14 +258,14 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Password reset now deletes outstanding, unexchanged OAuth login codes in the same D1 batch that changes the password, revokes sessions and trusted devices, and consumes pending new-device challenges.
 - University-ID profile completion/update now enforces case-insensitive uniqueness in the conditional UPDATE itself. The existing staging schema has a non-unique lookup index on `users.uni_id`, so application-level conditional ownership is required; a conflict returns `uni_exists` rather than silently overwriting another user's identifier.
 - Email-change and authenticated password-change endpoints are not present in the reviewed Worker source; password recovery is handled by the OTP reset flow. No new email-change feature was introduced.
-- Staging schema/index inspection was read-only. Runtime concurrency tests for simultaneous university-ID claims and reset-vs-OAuth-exchange still require the full staging Worker API, which is not currently deployed.
+- Staging schema/index inspection was read-only. The full staging Worker is now deployed; runtime concurrency tests for simultaneous university-ID claims and reset-vs-OAuth-exchange still require authenticated HTTP execution.
 
 
 ## University identity profile protection (2026-12-18)
 
 - The self-profile endpoint now treats an already assigned university ID as immutable through ordinary profile editing. A different value is rejected; first assignment checks active HMAC identity bans and rejects an ID already associated with another user.
 - Email-change and authenticated password-change endpoints are not present in the current Worker route set. Password reset remains the supported password replacement path and revokes sessions, trusted devices, pending device challenges, and unused OAuth login codes.
-- Staging users schema has no UNIQUE constraint/index on uni_id. The application check prevents ordinary duplicate assignment but is not a database-level concurrency guarantee. Before adding a unique index, production duplicate counts must be assessed read-only and a migration plan reviewed.
+- The staging users schema now has a partial UNIQUE index enforcing six-digit IDs; this supersedes the earlier non-unique-index observation. The migration was applied only after staging duplicate preflight. Production duplicate counts and migration must be assessed separately before release.
 - No production deployment, migration, data change, or PR merge was performed.
 
 
@@ -274,7 +274,7 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - The authenticated-user lookup joins the session to the current `users` row on every request; admin authorization therefore uses the current database role rather than a role snapshot embedded in the session. A demoted administrator loses admin access on their next request.
 - Owner-only promotion, demotion, administrator invitation, and invite removal are enforced in the Worker handlers. Self-role changes and changes targeting an owner are rejected.
 - A review found that a regular administrator could use the `unban` action against an account whose role was administrator, even though regular administrators could not ban administrator accounts. The `unban` path now applies the same owner-only restriction to privileged targets.
-- This is a source-level authorization fix. Runtime authorization tests for owner/admin/user role combinations, concurrent role changes, and invite verification are still required; the current staging Worker exposes only read-only health/schema endpoints.
+- This is an authorization source fix deployed only to isolated staging. Runtime authorization tests for owner/admin/user combinations, concurrent role changes, and invite verification still require disposable test accounts and authenticated HTTP execution.
 - No production deployment, migration, data change, or PR merge was performed.
 
 
@@ -282,7 +282,7 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 
 - Review found that appeal approval previously read a pending appeal, then batched a conditional appeal-status update alongside unconditional account-unban and identity-ban-clear statements. Two concurrent reviewers could race: a losing approval request could still execute its unban side effects after another review had already decided the appeal.
 - Account unban and each identity-ban clear now require the same appeal row to be in `approved` state and attributed to the approving reviewer. A losing concurrent review therefore cannot perform those side effects.
-- This is a source-level race-condition fix. A staging concurrency test with opposing approve/reject requests is still required; the current staging Worker does not expose the full admin API.
+- This is a source-level race-condition fix deployed to isolated staging. A concurrency test with opposing approve/reject requests still requires authenticated admin HTTP execution.
 
 
 ## DM report content minimization and review-state guard (2026-12-18)
@@ -290,7 +290,7 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - A participant report now stores message content only when the participant explicitly selects a message. In that case, the snapshot contains only that message, with its body truncated to 300 characters. A report without a selected message stores no conversation-message content.
 - The report detail endpoint still requires an administrator and returns only the report's stored snapshot; it does not expose a conversation/thread browsing endpoint. Opening report details now creates an audit event containing the report ID and whether a target message was attached, never the message body.
 - Review updates are conditional on the report still being pending or reviewing. Once a report is resolved or dismissed, later requests cannot overwrite or reopen that decision; a stale/concurrent reviewer receives a conflict response.
-- This is a source-level privacy and state-transition fix. Runtime tests for participant-only report creation, no-message snapshots, bounded message snapshots, admin authorization, audit events, and competing review requests remain pending because the staging Worker still exposes only read-only health/schema endpoints.
+- This privacy and state-transition fix is deployed to isolated staging. Runtime tests for participant-only report creation, bounded snapshots, admin authorization, audit events, and competing review requests remain pending until authenticated HTTP test accounts are configured.
 - No production deployment, migration, data change, or PR merge was performed.
 
 
@@ -305,7 +305,7 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 
 - The administrator directory remains available to authorized admins, but pending invitation e-mail addresses are now returned only to the owner. Regular admins receive an empty invitation list and cannot enumerate pending invitees through this endpoint.
 - Removing an invitation now records an audit event when a row was actually deleted and returns whether a removal occurred. The owner-only authorization remains enforced before the delete.
-- Source-level verification only. Runtime tests for owner/admin role separation, invite listing/removal, and audit persistence remain pending until the full admin API is available in staging.
+- Source-level verification plus staging deployment are complete. Runtime tests for owner/admin role separation, invite listing/removal, and audit persistence still require authenticated admin HTTP execution.
 
 
 ## Admin role transition and invitation race hardening (2026-12-18)
@@ -314,7 +314,7 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - The role is re-read after applying the transition so the in-memory user object reflects the database's current role.
 - Manual promote/demote actions now use conditional role transitions: promotion only changes an unbanned regular user to admin; demotion only changes an admin to regular user. A stale or concurrent transition returns a conflict rather than overwriting a newer role or owner role.
 - Adding an already-registered administrator is idempotent for an existing admin, rejects owner targets, and conditionally promotes only an unbanned regular account.
-- Source-level verification only. Runtime tests for verified/unverified accounts, invite removal racing with login, duplicate invite acceptance, and concurrent promotion/demotion are still required. The current staging Worker exposes only read-only health/schema endpoints.
+- Source-level verification plus staging deployment are complete. Runtime tests for verified/unverified accounts, invite removal racing with login, duplicate invite acceptance, and concurrent promotion/demotion still require authenticated HTTP execution.
 - No production deployment, migration, data change, or PR merge was performed.
 
 
@@ -373,7 +373,7 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Password recovery by university ID currently sends the OTP only to the account's stored e-mail and returns a masked e-mail hint. No alternate recovery channel is implemented. The response intentionally avoids returning the full e-mail address.
 - Owner-only account deletion is enforced in the Worker, not only the UI. Regular admins cannot delete accounts; the delete batch rechecks the acting owner and target's non-owner role.
 - DM source behavior matches the requested lifecycle: pending request preview does not write a read receipt; accepted conversation reads mark each unread incoming message and set that message's expiry to 24 hours from that read; the conversation itself has no 24-hour expiry. This is source review, not a two-account runtime test.
-- The duplicate-ID UI message tells the student to contact/report to administration, but a dedicated university-ID ownership dispute/report submission flow is not yet implemented. Add a private support/report route and owner/admin review workflow before describing that option as available.
+- The dedicated university-ID ownership dispute/report flow is now implemented in source and linked from registration, with an admin review tab. The flow still needs mail/Turnstile configuration and authenticated end-to-end verification in staging.
 - Required next tests: Facebook verified-email/linking behavior, duplicate ID across pending and registered accounts, concurrent ID claim, ID recovery privacy/rate limits, owner-vs-admin deletion authorization, and two-account DM request/accept/read/expiry checks.
 
 ## University ID ownership dispute workflow (2026-12-18)
@@ -381,13 +381,13 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Added a public dispute request flow. A student provides a six-digit university ID, contact e-mail, name, and a bounded explanation; an OTP is sent to the supplied contact e-mail and must be verified before the dispute is stored.
 - OTP purpose is isolated as `uni_dispute`; IP, university-ID HMAC, and e-mail HMAC rate limits apply. The open-dispute partial unique index prevents multiple simultaneous pending/reviewing disputes for the same ID.
 - `uni_id_disputes` stores the disputed ID for authorized investigation plus an HMAC lookup key. The Worker returns the full ID and e-mail only to the owner; regular admins receive a masked ID and masked e-mail. Review is available to admins, with actor role checked in the conditional status update; terminal states cannot be overwritten.
-- Added `uni-id-dispute.html`, linked from registration, and an admin panel tab. The new table is additive and is included in `schema-upgrade.sql`; it has not been applied to production or staging.
+- Added `uni-id-dispute.html`, linked from registration, and an admin panel tab. The additive table and indexes are applied to isolated staging D1 only; production migration has not been applied.
 - Before release, verify the Turnstile secret/site key pairing, OTP delivery and replay resistance, rate limits, duplicate submissions under concurrency, owner/admin field masking, status transition races, and the end-to-end form in an isolated staging deployment.
 
 ### Dispute workflow implementation status update
 - The dedicated university-ID ownership dispute flow is now implemented in source and UI: e-mail OTP verification, a separate OTP purpose, IP/ID-HMAC/e-mail-HMAC rate limits, a single active dispute per ID, bounded reason text, and pending/reviewing/resolved/dismissed states.
 - The admin list returns full university ID and contact e-mail only to the owner. Regular admins receive masked values; the raw fields are removed from their JSON response rather than merely shadowed with masked aliases.
-- The form is linked from registration and the admin console has a review tab. The additive migration has not been applied to any live database.
+- The form is linked from registration and the admin console has a review tab. The additive migration is applied to isolated staging D1 only, not production.
 - Earlier note that the workflow was not implemented is superseded by this section. Runtime testing and the final post-fix Worker syntax workflow remain outstanding.
 
 ### Dispute OTP binding clarification
@@ -463,3 +463,10 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Reviewed the Facebook OTP frontend: the OAuth fragment is removed from browser history before processing; the relative `next` destination is validated before the Facebook verification view is shown; resend cooldown honors the server-provided `otp_wait` value; and successful login uses the validated next destination through the normal welcome flow.
 - Reviewed the backend: OTP verification uses compare-and-delete on the exact hash and expiry; the pending Facebook OAuth row is separately claimed with conditional `DELETE ... RETURNING`; the email identity-ban check runs after the OTP/pending claim and before account linking. The identity-linking helper independently requires `emailVerified === true`.
 - Added regression assertions for single-use OTP consumption and the Facebook callback/UI continuation path. These are source-structure checks; they do not replace browser, mail-provider, Meta OAuth, or authenticated Worker HTTP tests.
+
+
+## DM acceptance response contract correction — 2026-12-18
+
+- The accept/reject response no longer returns an `expiresAt` value for accepted requests. Acceptance changes the conversation state only; it does not start a timer.
+- The 24-hour expiry timestamp is assigned separately to each incoming message on its first read. The DM UI ignores the previous response field, so this is a contract clarification without a UI behavior change.
+- Added a structural regression invariant to prevent an acceptance-time message expiry update or misleading `expiresAt` response from being reintroduced.
