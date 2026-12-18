@@ -2227,8 +2227,9 @@ async function dmReport(c) {
   if(!id||reason.length<8||reason.length>500) throw new HttpError(400,'report');
   await rate(c,'dm-report:'+me.id,5,3600000);
   if(!await db.prepare("SELECT 1 FROM dm_members WHERE conversation_id=? AND user_id=?").bind(id,me.id).first()) throw new HttpError(404,'conversation_unavailable');
-  if(mid&&!await db.prepare("SELECT id FROM dm_messages WHERE id=? AND conversation_id=?").bind(mid,id).first()) throw new HttpError(404,'message_not_found');
-  const rows=await db.prepare("SELECT id,sender_id,substr(body,1,300) AS body,created_at FROM dm_messages WHERE conversation_id=? AND deleted_at IS NULL ORDER BY id DESC LIMIT 10").bind(id).all();
+  const now=Date.now();
+  if(mid&&!await db.prepare("SELECT id FROM dm_messages WHERE id=? AND conversation_id=? AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at>?)").bind(mid,id,now).first()) throw new HttpError(404,'message_not_found');
+  const rows=await db.prepare("SELECT id,sender_id,substr(body,1,300) AS body,created_at FROM dm_messages WHERE conversation_id=? AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at>?) ORDER BY id DESC LIMIT 10").bind(id,now).all();
   const snapshot=JSON.stringify({conversationId:id,reportedMessageId:mid,messages:(rows.results||[]).reverse().map(m=>({id:m.id,senderId:m.sender_id,body:m.body,createdAt:m.created_at}))});
   const r=await db.prepare("INSERT INTO dm_reports (conversation_id,reporter_user_id,message_id,reason,snapshot_json,created_at) VALUES (?,?,?,?,?,?)").bind(id,me.id,mid,reason,snapshot,Date.now()).run();
   return c.send({ok:true,reportId:r.meta.last_row_id});
