@@ -202,7 +202,7 @@
     box.classList.toggle('on', st === 'on'); box.querySelector('span').textContent = d(label); tp.innerHTML = ''; bt.innerHTML = '';
     if (st === 'default' || st === 'granted') { bt.innerHTML = `<button class="e-btn" id="nOn">🔔 ${d('nEnable')}</button>`; $('nOn').onclick = async ev => { ev.target.classList.add('load'); try { await E.push.enable(); } catch (e) { err(e); } paintNotif(); }; }
     if (st === 'on') {
-      const ep = await E.push.endpoint(); let topics = ['news', 'drive', 'replies'];
+      const ep = await E.push.endpoint(); let topics = ['news', 'drive', 'replies', 'dm'];
       try { const r = await E.api('/api/push/topics', { endpoint: ep }); topics = r.topics; } catch (_) {}
       const T = [['news', 'tNews', 'tNewsS', '📢'], ['drive', 'tDrive', 'tDriveS', '📁'], ['replies', 'tReplies', 'tRepliesS', '💬'], ['dm', 'tDm', 'tDmS', '✉️']];
       tp.innerHTML = T.map(([k, a, b, i]) => `<label class="topic"><input type="checkbox" data-t="${k}" ${topics.includes(k) ? 'checked' : ''}><span style="font-size:1.4rem">${i}</span><span><b>${d(a)}</b><small>${d(b)}</small></span></label>`).join('');
