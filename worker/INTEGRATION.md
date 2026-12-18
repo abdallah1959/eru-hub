@@ -2,9 +2,21 @@
 
 ## Current source state
 
-`worker/index.js` is a source snapshot of the currently deployed Cloudflare Worker, copied into this repository and modified on the `feature/platform-hardening` branch. The branch now contains the integrated registration hardening, owner-only Security Sentinel, and trusted-device authentication. These are source changes only; they have not been deployed.
+`worker/index.js` is a source snapshot of the currently deployed Cloudflare Worker, copied into this repository and modified on the `feature/platform-hardening` branch. The branch contains the integrated registration hardening, owner-only Security Sentinel, trusted-device authentication, Facebook mailbox verification, university-ID dispute flow, and private messaging. The current Worker source is deployed only to the isolated staging Worker; it has not been deployed to production.
 
 The standalone `*.patch.js` files are retained as review artifacts. They are not the source of truth for the integrated Worker.
+
+
+## Current verified staging snapshot — 2026-12-18 18:42 UTC
+
+This section supersedes older dated notes below wherever they describe an earlier staging state.
+
+- The latest staging Worker deployment is version `fe52bcbb-097c-41d8-92c4-200cf13615af` at 100% traffic on `eru-student-hub-api-staging-qa`. Its D1 binding points to `eru-voice-staging-qa` only.
+- Current staging Worker bindings are `DB`, `HASH_SALT`, `OTP_SECRET`, `PASSWORD_PEPPER`, `ALLOWED_ORIGINS`, and `SITE_URL`. No mail provider, Turnstile secret, Facebook app credentials, or disposable owner/admin test account is configured. Do not treat registration, OTP delivery, Facebook OAuth, CAPTCHA success/failure, or authenticated admin/owner E2E as tested.
+- Read-only D1 inspection confirms the required core tables and these indexes are present: six-digit unique indexes for users and pending registrations, the open university-ID dispute uniqueness index, and the Facebook OAuth pending-expiry index.
+- Read-only counts are zero for `users`, `sessions`, `oauth_pending`, and `uni_id_disputes`; `PRAGMA foreign_key_check` returns no rows. The checks made no database writes.
+- Disposable staging SQL regression tests previously verified the unique-ID constraints, dispute uniqueness/state lifecycle, per-message read-relative DM expiry, pending-request no-read behavior, atomic rate quota, OTP resend cooldown, and one-time Facebook pending-row consumption. These are D1-level tests, not Worker endpoint tests.
+- The current branch CI passes the Worker ES-module parse and all 16 structural security invariants. The latest PR remains open and draft. Production Worker, production D1, production secrets, and production schedules remain untouched.
 
 ## Required D1 migration
 
@@ -36,7 +48,7 @@ Apply the root `schema-upgrade.sql` to a disposable/staging D1 database first. I
 
 ## Deployment state
 
-No D1 migration has been applied and no Worker deployment, production database change, PR merge, or frontend publication has been performed. Syntax checks are compile-only; they do not prove D1 compatibility, mail delivery, OAuth correctness, or runtime behavior.
+The additive D1 migration has been applied only to the isolated staging database, and the feature-branch Worker is deployed only to the isolated staging Worker. No production database change, production Worker deployment, PR merge, or frontend publication has been performed. Syntax checks are compile-only; they do not prove mail delivery, OAuth correctness, authenticated API behavior, or browser end-to-end behavior.
 
 ## Security notes
 
