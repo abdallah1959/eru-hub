@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const [worker, schema, chat, account, admin] = await Promise.all([
+  readFile('worker/index.js', 'utf8'),
+  readFile('schema-upgrade.sql', 'utf8'),
+  readFile('chat.html', 'utf8'),
+  readFile('account.html', 'utf8'),
+  readFile('admin.html', 'utf8')
+]);
+
+function section(source, start, end) {
+  const a = source.indexOf(start);
+  assert.notEqual(a, -1, `missing section: ${start}`);
+  const b = source.indexOf(end, a + start.length);
+  assert.notEqual(b, -1, `missing section end: ${end}`);
+  return source.slice(a, b);
+}
+const checks = [];
+function check(name, fn) { fn(); checks.push(name); }
+
+// Protected routes never silently disable CAPTCHA when the secret is missing.
+check('CAPTCHA fails closed when unconfigured', () => {
+  const s = section(worker, 'async function captcha(c, token)', '/* ---------- Telegram');
+  assert.match(s, /if\s*\(!secret\)\s*throw new HttpError\(503,\s*'captcha_unconfigured'\)/);
+  assert.match(account, /e_captcha_unconfigured:/);
+});
+
+// Quota reservation and OTP cooldown are each a single conditional write.
+check('Rate limiting uses an atomic conditional insert', () => {
+  const s = section(worker, 'async function rate(', '/* ---------- Turnstile */');
+  assert.match(s, /INSERT INTO rl \(k, ts\)\s+SELECT \?, \?\s+WHERE \(SELECT COUNT\(\*\) FROM rl WHERE k=\? AND ts>\?\) < \?/);
+});
+check('OTP resend cooldown uses conditional upsert', () => {
+  const s = section(worker, 'async function sendOtp(', 'async function checkOtp(');
+  assert.match(s, /ON CONFLICT\(email,purpose\) DO UPDATE/);
+  assert.match(s, /WHERE otps\.created_at <= \?/);
+  assert.match(s, /RETURNING created_at/);
+});
+
+// Pending requests are preview-only; accepted message reads start each message TTL.
+check('Pending DM previews do not create read receipts', () => {
+  const s = section(worker, 'async function dmMessages(', 'async function dmSend(');
+  const pending = s.indexOf("if(access.status==='request')");
+  const acceptedRead = s.indexOf('UPDATE dm_messages SET read_at=?,expires_at=?');
+  assert.ok(pending !== -1 && acceptedRead > pending);
+  assert.match(s.slice(pending, acceptedRead), /readAt:null/);
+  assert.match(s.slice(pending, acceptedRead), /expires_at IS NULL/);
+});
+check('Accepted DM messages expire 24 hours after their own read', () => {
+  const s = section(worker, 'async function dmMessages(', 'async function dmSend(');
+  assert.match(s, /UPDATE dm_messages SET read_at=\?,expires_at=\?[^\n]*|UPDATE dm_messages SET read_at=\?,expires_at=\?/);
+  assert.match(s, /bind\(t,t\+DM_TTL,id,me\.id,t\)/);
+  assert.match(s, /read_at IS NULL/);
+});
+check('Pending DM UI does not offer reactions before acceptance', () => {
+  assert.match(chat, /drawMessages\(r\.messages\|\|\[\],true\)/);
+  assert.match(chat, /!pendingRequest\?/);
+});
+
+// University IDs are validated and protected by database-level unique indexes.
+check('University IDs require exactly six ASCII digits', () => {
+  assert.match(worker, /function validUni\(v\)[\s\S]{0,160}\/\^\[0-9\]\{6\}\$\//);
+});
+check('Six-digit IDs are unique for users and pending registrations', () => {
+  assert.match(schema, /CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uni_id_six_unique/);
+  assert.match(schema, /CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_registrations_uni_id_six_unique/);
+});
+check('Open dispute reports are unique per university-ID hash', () => {
+  assert.match(schema, /CREATE UNIQUE INDEX IF NOT EXISTS idx_uni_id_disputes_open_id/);
+  assert.match(schema, /WHERE status IN \('pending','reviewing'\)/);
+});
+
+// Administrative boundaries and sensitive report access are explicit.
+check('Only owner can delete user accounts', () => {
+  const s = section(worker, 'async function adminDeleteUser(', 'async function adminAdmins(');
+  assert.match(s, /if\(me\.role!=='owner'\) throw new HttpError\(403,'owner_only'\)/);
+  assert.match(s, /role<>'owner'/);
+});
+check('Regular admins receive masked dispute identity data', () => {
+  const s = section(worker, 'async function adminUniIdDisputes(', 'async function adminUniIdDisputeReview(');
+  assert.match(s, /const owner=me\.role==='owner'/);
+  assert.match(s, /uniId:owner\?uni_id:'••••'/);
+  assert.match(s, /email:owner\?reporter_email:maskEmail\(reporter_email\)/);
+});
+check('Sensitive DM report content is owner-only and audited before return', () => {
+  const s = section(worker, 'async function dmAdminReport(', 'async function dmCleanupTick(');
+  assert.match(s, /sentinelRequireOwner\(c\)/);
+  assert.match(s, /await auditRequired\(c,me,'dm\.report\.view'/);
+  assert.ok(s.indexOf('await auditRequired') < s.indexOf('return c.send'));
+});
+check('OAuth callback binds and atomically consumes browser state', () => {
+  const s = section(worker, 'async function oauthCallback(', '/* ===================== pr');
+  assert.match(s, /safeEq\(state, oauthCookieValue\(c, provider\)\)/);
+  assert.match(s, /DELETE FROM oauth_states[\s\S]{0,160}RETURNING next,created_at/);
+});
+
+console.log(`Security invariant checks passed: ${checks.length}`);
+for (const name of checks) console.log(`- ${name}`);
