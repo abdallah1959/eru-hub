@@ -1885,6 +1885,198 @@ async function adminExamsSave(c) {
   return c.send({ ok: true, exams, updatedAt });
 }
 
+
+/* ===================== private messaging + privacy ===================== */
+const DM_TTL = 86400000;
+const DM_REACTIONS = new Set(['👍','❤️','😂','😮','😢','🙏']);
+
+async function dmPrivacyGet(c) {
+  const me=await authUser(c);
+  const row=await c.env.DB.prepare("SELECT show_uni_id,profile_visibility,dm_policy FROM user_privacy_settings WHERE user_id=?").bind(me.id).first();
+  return c.send({ok:true,privacy:{showUniId:!!(row&&row.show_uni_id),profileVisibility:row?row.profile_visibility:'public',dmPolicy:row?row.dm_policy:'requests'}});
+}
+async function dmPrivacySave(c) {
+  const me=await authUser(c),b=await bodyOf(c),t=Date.now();
+  const pv=b.profileVisibility===undefined?'public':String(b.profileVisibility);
+  const dp=b.dmPolicy===undefined?'requests':String(b.dmPolicy);
+  if(!['public','private'].includes(pv)||!['everyone','requests','closed'].includes(dp)) throw new HttpError(400,'privacy_value');
+  const show=b.showUniId===true||b.showUniId===1?1:0;
+  await c.env.DB.prepare("INSERT INTO user_privacy_settings (user_id,show_uni_id,profile_visibility,dm_policy,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET show_uni_id=excluded.show_uni_id,profile_visibility=excluded.profile_visibility,dm_policy=excluded.dm_policy,updated_at=excluded.updated_at").bind(me.id,show,pv,dp,t).run();
+  return c.send({ok:true,privacy:{showUniId:!!show,profileVisibility:pv,dmPolicy:dp}});
+}
+async function dmBlocked(db,a,b) {
+  return !!(await db.prepare("SELECT 1 FROM user_blocks WHERE (blocker_user_id=? AND blocked_user_id=?) OR (blocker_user_id=? AND blocked_user_id=?) LIMIT 1").bind(a,b,b,a).first());
+}
+async function dmOtherUser(db,cid,uid) {
+  const row=await db.prepare("SELECT user_id FROM dm_members WHERE conversation_id=? AND user_id<>? LIMIT 1").bind(cid,uid).first();
+  if(!row) throw new HttpError(404,'conversation_unavailable');
+  return row.user_id;
+}
+async function dmNotify(c,uid,kind,title,url,payload) {
+  try {
+    const pref=await c.env.DB.prepare("SELECT dm_enabled FROM notification_preferences WHERE user_id=?").bind(uid).first();
+    if(pref&&pref.dm_enabled===0) return;
+    await c.env.DB.prepare("INSERT OR IGNORE INTO notifications (user_id,kind,title,body,url,payload_json,created_at) VALUES (?,?,?,'',?,?,?)")
+      .bind(uid,kind,title,url,JSON.stringify(payload||{}),Date.now()).run();
+    await notifyUser(c,uid,title,'لديك إشعار جديد في الرسائل الخاصة',url,'dm');
+  } catch(e) { console.error('dm notification',String(e&&e.message||e)); }
+}
+async function dmRequest(c) {
+  const me=await authUser(c),b=await bodyOf(c),db=c.env.DB,t=Date.now();
+  await rate(c,'dm-request:'+me.id,8,3600000);
+  const username=String(b.username||'').trim().toLowerCase(),body=clean(b.body||'');
+  if(!/^[a-z0-9_.]{3,20}$/.test(username)||username===me.username) throw new HttpError(400,'recipient');
+  if(!body||body.length>1000) throw new HttpError(400,'message');
+  const recipient=await db.prepare("SELECT id,username FROM users WHERE username=? COLLATE NOCASE AND banned=0").bind(username).first();
+  if(!recipient) throw new HttpError(404,'recipient_not_found');
+  if(await dmBlocked(db,me.id,recipient.id)) throw new HttpError(403,'dm_unavailable');
+  const p=await db.prepare("SELECT dm_policy FROM user_privacy_settings WHERE user_id=?").bind(recipient.id).first();
+  const policy=p?p.dm_policy:'requests';
+  if(policy==='closed') throw new HttpError(403,'dm_closed');
+  const low=Math.min(me.id,recipient.id),high=Math.max(me.id,recipient.id);
+  const old=await db.prepare("SELECT id,status FROM dm_conversations WHERE user_low_id=? AND user_high_id=? AND status IN ('request','accepted') LIMIT 1").bind(low,high).first();
+  if(old) {
+    if(old.status==='accepted') return c.send({ok:true,conversationId:old.id,status:'accepted',existing:true});
+    const own=await db.prepare("SELECT state FROM dm_members WHERE conversation_id=? AND user_id=?").bind(old.id,me.id).first();
+    throw new HttpError(409,own&&own.state==='pending'?'incoming_request_exists':'request_pending',{conversationId:old.id});
+  }
+  const accepted=policy==='everyone';
+  const ins=await db.prepare("INSERT INTO dm_conversations (user_low_id,user_high_id,status,created_at,updated_at,accepted_at,last_message_at) VALUES (?,?,?,?,?,?,?)")
+    .bind(low,high,accepted?'accepted':'request',t,t,accepted?t:null,t).run();
+  const cid=Number(ins.meta&&ins.meta.last_row_id);
+  if(!cid) throw new HttpError(500,'dm_create');
+  try {
+    await db.batch([
+      db.prepare("INSERT INTO dm_members (conversation_id,user_id,state,joined_at) VALUES (?,?,?,?),(?,?,?,?)")
+        .bind(cid,me.id,'accepted',t,cid,recipient.id,accepted?'accepted':'pending',t),
+      db.prepare("INSERT INTO dm_messages (conversation_id,sender_id,body,created_at,expires_at) VALUES (?,?,?,?,?)")
+        .bind(cid,me.id,body,t,accepted?t+DM_TTL:null)
+    ]);
+  } catch(e) {
+    await db.prepare("DELETE FROM dm_conversations WHERE id=?").bind(cid).run();
+    throw e;
+  }
+  await dmNotify(c,recipient.id,'dm_request','طلب مراسلة جديد','chat.html?c='+cid,{conversationId:cid});
+  return c.send({ok:true,conversationId:cid,status:accepted?'accepted':'request'});
+}
+async function dmRespond(c) {
+  const me=await authUser(c),b=await bodyOf(c),db=c.env.DB,t=Date.now();
+  const id=toInt(b.conversationId),action=String(b.action||'');
+  if(!id||!['accept','reject'].includes(action)) throw new HttpError(400,'request');
+  const row=await db.prepare("SELECT dc.status,dm.state FROM dm_conversations dc JOIN dm_members dm ON dm.conversation_id=dc.id AND dm.user_id=? WHERE dc.id=?")
+    .bind(me.id,id).first();
+  if(!row||row.status!=='request'||row.state!=='pending') throw new HttpError(404,'request_not_found');
+  const other=await dmOtherUser(db,id,me.id);
+  if(action==='accept') {
+    await db.batch([
+      db.prepare("UPDATE dm_conversations SET status='accepted',accepted_at=?,updated_at=? WHERE id=? AND status='request' AND EXISTS (SELECT 1 FROM dm_members WHERE conversation_id=? AND user_id=? AND state='pending')").bind(t,t,id,id,me.id),
+      db.prepare("UPDATE dm_members SET state='accepted' WHERE conversation_id=? AND EXISTS (SELECT 1 FROM dm_conversations WHERE id=? AND status='accepted')").bind(id,id),
+      db.prepare("UPDATE dm_messages SET expires_at=? WHERE conversation_id=? AND expires_at IS NULL AND EXISTS (SELECT 1 FROM dm_conversations WHERE id=? AND status='accepted')").bind(t+DM_TTL,id,id)
+    ]);
+  } else {
+    await db.batch([
+      db.prepare("UPDATE dm_conversations SET status='rejected',rejected_at=?,updated_at=? WHERE id=? AND status='request'").bind(t,t,id),
+      db.prepare("UPDATE dm_members SET state='rejected' WHERE conversation_id=? AND EXISTS (SELECT 1 FROM dm_conversations WHERE id=? AND status='rejected')").bind(id,id)
+    ]);
+  }
+  const after=await db.prepare("SELECT status FROM dm_conversations WHERE id=?").bind(id).first();
+  const expected=action==='accept'?'accepted':'rejected';
+  if(!after||after.status!==expected) throw new HttpError(409,'request_changed');
+  await dmNotify(c,other,action==='accept'?'dm_accepted':'dm_rejected',action==='accept'?'تم قبول طلب المراسلة':'لم يتم قبول طلب المراسلة','chat.html?c='+id,{conversationId:id});
+  return c.send({ok:true,status:expected,expiresAt:action==='accept'?t+DM_TTL:null});
+}
+async function dmConversations(c) {
+  const me=await authUser(c),t=Date.now();
+  const rows=await c.env.DB.prepare("SELECT dc.id,dc.status,dc.created_at,dc.accepted_at,dc.last_message_at,mine.state AS my_state,other.id AS other_id,other.username AS other_username,other.name AS other_name,other.avatar_ver AS av,other.avatar_ext AS ae,(SELECT COUNT(*) FROM dm_messages m WHERE m.conversation_id=dc.id AND m.sender_id<>? AND m.deleted_at IS NULL AND m.expires_at>?) AS unread FROM dm_conversations dc JOIN dm_members mine ON mine.conversation_id=dc.id AND mine.user_id=? JOIN dm_members om ON om.conversation_id=dc.id AND om.user_id<>mine.user_id JOIN users other ON other.id=om.user_id WHERE dc.status IN ('request','accepted') AND mine.state IN ('accepted','pending') ORDER BY COALESCE(dc.last_message_at,dc.created_at) DESC LIMIT 100")
+    .bind(me.id,t,me.id).all();
+  return c.send({ok:true,conversations:(rows.results||[]).map(r=>({id:r.id,status:r.status,myState:r.my_state,createdAt:r.created_at,acceptedAt:r.accepted_at,lastMessageAt:r.last_message_at,unread:r.unread,other:{id:r.other_id,username:r.other_username,name:r.other_name,avatar:r.av>0?'/api/avatar?u='+r.other_id+'&v='+r.av:r.ae||null}}))});
+}
+async function dmActiveConversation(c,uid,cid) {
+  const row=await c.env.DB.prepare("SELECT dc.* FROM dm_conversations dc JOIN dm_members dm ON dm.conversation_id=dc.id AND dm.user_id=? AND dm.state='accepted' WHERE dc.id=? AND dc.status='accepted' AND dc.accepted_at IS NOT NULL AND dc.accepted_at+?>?")
+    .bind(uid,cid,DM_TTL,Date.now()).first();
+  if(!row) throw new HttpError(404,'conversation_unavailable');
+  if(await dmBlocked(c.env.DB,uid,await dmOtherUser(c.env.DB,cid,uid))) throw new HttpError(403,'dm_unavailable');
+  return row;
+}
+async function dmMessages(c) {
+  const me=await authUser(c),b=await bodyOf(c),db=c.env.DB,id=toInt(b.conversationId),before=toInt(b.before);
+  if(!id) throw new HttpError(400,'conversation');
+  const conv=await dmActiveConversation(c,me.id,id),t=Date.now();
+  await db.batch([
+    db.prepare("UPDATE dm_members SET last_read_at=? WHERE conversation_id=? AND user_id=?").bind(t,id,me.id),
+    db.prepare("UPDATE dm_messages SET read_at=? WHERE conversation_id=? AND sender_id<>? AND read_at IS NULL AND deleted_at IS NULL AND expires_at>?").bind(t,id,me.id,t)
+  ]);
+  const rows=await db.prepare("SELECT id,sender_id,body,created_at,delivered_at,read_at FROM dm_messages WHERE conversation_id=? AND deleted_at IS NULL AND expires_at>? AND (?=0 OR id<?) ORDER BY id DESC LIMIT 50")
+    .bind(id,t,before,before).all();
+  return c.send({ok:true,conversationId:id,expiresAt:conv.accepted_at+DM_TTL,messages:(rows.results||[]).reverse().map(m=>({id:m.id,senderId:m.sender_id,body:m.body,createdAt:m.created_at,deliveredAt:m.delivered_at,readAt:m.read_at}))});
+}
+async function dmSend(c) {
+  const me=await authUser(c),b=await bodyOf(c),db=c.env.DB,id=toInt(b.conversationId),body=clean(b.body||'');
+  if(!id) throw new HttpError(400,'conversation');
+  if(!body||body.length>4000) throw new HttpError(400,'message');
+  await rate(c,'dm-send:'+me.id,35,300000);
+  const conv=await dmActiveConversation(c,me.id,id),t=Date.now(),expiry=conv.accepted_at+DM_TTL,other=await dmOtherUser(db,id,me.id);
+  const ins=await db.prepare("INSERT INTO dm_messages (conversation_id,sender_id,body,created_at,expires_at) VALUES (?,?,?,?,?)").bind(id,me.id,body,t,expiry).run();
+  const mid=Number(ins.meta&&ins.meta.last_row_id);
+  await db.prepare("UPDATE dm_conversations SET last_message_at=?,updated_at=? WHERE id=? AND status='accepted'").bind(t,t,id).run();
+  await dmNotify(c,other,'dm_message','رسالة جديدة','chat.html?c='+id,{conversationId:id,messageId:mid});
+  return c.send({ok:true,message:{id:mid,senderId:me.id,body,createdAt:t,expiresAt:expiry}});
+}
+async function dmReact(c) {
+  const me=await authUser(c),b=await bodyOf(c),db=c.env.DB,cid=toInt(b.conversationId),mid=toInt(b.messageId),emoji=String(b.emoji||'');
+  if(!cid||!mid) throw new HttpError(400,'reaction');
+  await dmActiveConversation(c,me.id,cid);
+  const msg=await db.prepare("SELECT id FROM dm_messages WHERE id=? AND conversation_id=? AND deleted_at IS NULL AND expires_at>?").bind(mid,cid,Date.now()).first();
+  if(!msg) throw new HttpError(404,'message_not_found');
+  if(!emoji) await db.prepare("DELETE FROM dm_message_reactions WHERE message_id=? AND user_id=?").bind(mid,me.id).run();
+  else {
+    if(!DM_REACTIONS.has(emoji)) throw new HttpError(400,'emoji');
+    await db.prepare("INSERT INTO dm_message_reactions (message_id,user_id,emoji,created_at) VALUES (?,?,?,?) ON CONFLICT(message_id,user_id) DO UPDATE SET emoji=excluded.emoji,created_at=excluded.created_at").bind(mid,me.id,emoji,Date.now()).run();
+  }
+  return c.send({ok:true});
+}
+async function dmBlock(c) {
+  const me=await authUser(c),b=await bodyOf(c),db=c.env.DB,other=toInt(b.userId);
+  if(!other||other===me.id) throw new HttpError(400,'user');
+  if(!await db.prepare("SELECT id FROM users WHERE id=? AND banned=0").bind(other).first()) throw new HttpError(404,'user');
+  const low=Math.min(me.id,other),high=Math.max(me.id,other);
+  if(b.action==='unblock') {
+    await db.prepare("DELETE FROM user_blocks WHERE blocker_user_id=? AND blocked_user_id=?").bind(me.id,other).run();
+    return c.send({ok:true,blocked:false});
+  }
+  await db.prepare("INSERT OR IGNORE INTO user_blocks (blocker_user_id,blocked_user_id,created_at) VALUES (?,?,?)").bind(me.id,other,Date.now()).run();
+  await db.batch([
+    db.prepare("UPDATE dm_conversations SET status='blocked',updated_at=? WHERE status IN ('request','accepted') AND user_low_id=? AND user_high_id=?").bind(Date.now(),low,high),
+    db.prepare("UPDATE dm_members SET state='left' WHERE user_id IN (?,?) AND conversation_id IN (SELECT id FROM dm_conversations WHERE status='blocked' AND user_low_id=? AND user_high_id=?)").bind(me.id,other,low,high)
+  ]);
+  return c.send({ok:true,blocked:true});
+}
+async function dmReport(c) {
+  const me=await authUser(c),b=await bodyOf(c),db=c.env.DB,id=toInt(b.conversationId),mid=toInt(b.messageId)||null,reason=clean(b.reason||'');
+  if(!id||reason.length<8||reason.length>500) throw new HttpError(400,'report');
+  if(!await db.prepare("SELECT 1 FROM dm_members WHERE conversation_id=? AND user_id=?").bind(id,me.id).first()) throw new HttpError(404,'conversation_unavailable');
+  if(mid&&!await db.prepare("SELECT id FROM dm_messages WHERE id=? AND conversation_id=?").bind(mid,id).first()) throw new HttpError(404,'message_not_found');
+  const rows=await db.prepare("SELECT id,sender_id,substr(body,1,300) AS body,created_at FROM dm_messages WHERE conversation_id=? AND deleted_at IS NULL ORDER BY id DESC LIMIT 10").bind(id).all();
+  const snapshot=JSON.stringify({conversationId:id,reportedMessageId:mid,messages:(rows.results||[]).reverse().map(m=>({id:m.id,senderId:m.sender_id,body:m.body,createdAt:m.created_at}))});
+  const r=await db.prepare("INSERT INTO dm_reports (conversation_id,reporter_user_id,message_id,reason,snapshot_json,created_at) VALUES (?,?,?,?,?,?)").bind(id,me.id,mid,reason,snapshot,Date.now()).run();
+  return c.send({ok:true,reportId:r.meta.last_row_id});
+}
+async function dmAdminReports(c) {
+  await requireAdmin(c);
+  const b=await bodyOf(c),limit=Math.max(1,Math.min(toInt(b.limit)||30,100)),before=toInt(b.before);
+  const r=await c.env.DB.prepare("SELECT id,conversation_id,reporter_user_id,message_id,reason,status,created_at FROM dm_reports WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT ?").bind(before,before,limit).all();
+  return c.send({ok:true,reports:r.results||[]});
+}
+async function dmAdminReport(c) {
+  await requireAdmin(c);
+  const b=await bodyOf(c),id=toInt(b.reportId);
+  if(!id) throw new HttpError(400,'report');
+  const r=await c.env.DB.prepare("SELECT id,conversation_id,reporter_user_id,message_id,reason,snapshot_json,status,created_at,reviewed_at,reviewed_by FROM dm_reports WHERE id=?").bind(id).first();
+  if(!r) throw new HttpError(404,'report_not_found');
+  let snapshot={}; try{snapshot=JSON.parse(r.snapshot_json||'{}');}catch(_){}
+  return c.send({ok:true,report:{...r,snapshot}});
+}
+
 /* ===================== router ===================== */
 
 const ROUTES = {
@@ -1898,7 +2090,12 @@ const ROUTES = {
   'POST /api/auth/device-verify': authDeviceVerify, 'POST /api/auth/device-resend': authDeviceResend,
   'POST /api/auth/devices': authDevices, 'POST /api/auth/device-revoke': authDeviceRevoke,
   'POST /api/auth/logout': authLogout, 'POST /api/auth/logout-all': authLogoutAll, 'POST /api/auth/exchange': authExchange, 'POST /api/auth/complete': authComplete,
-  'POST /api/me': meGet, 'POST /api/me/update': meUpdate, 'POST /api/me/avatar': meAvatar, 'POST /api/me/avatar/remove': meAvatarRemove, 'POST /api/me/delete': meDelete,
+  'POST /api/me': meGet, 'GET /api/me/privacy': dmPrivacyGet, 'POST /api/me/privacy': dmPrivacySave,
+  'POST /api/dm/request': dmRequest, 'POST /api/dm/respond': dmRespond,
+  'POST /api/dm/conversations': dmConversations, 'POST /api/dm/messages': dmMessages,
+  'POST /api/dm/send': dmSend, 'POST /api/dm/react': dmReact, 'POST /api/dm/block': dmBlock,
+  'POST /api/dm/report': dmReport, 'POST /api/admin/dm/reports': dmAdminReports,
+  'POST /api/admin/dm/report': dmAdminReport, 'POST /api/me/update': meUpdate, 'POST /api/me/avatar': meAvatar, 'POST /api/me/avatar/remove': meAvatarRemove, 'POST /api/me/delete': meDelete,
   'POST /api/user': userCard, 'GET /api/user': userCard,
   'GET /api/feed': feed, 'POST /api/feed': feed, 'GET /api/replies': repliesList, 'POST /api/replies': repliesList,
   'GET /api/new': whatsNew, 'POST /api/new': whatsNew, 'POST /api/mine': mineList,
