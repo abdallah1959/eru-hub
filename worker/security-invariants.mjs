@@ -629,5 +629,38 @@ check('Appeal approval is single-use, audited and only clears account-ban identi
   assert.ok(review.includes("if(!results[1]||!results[1].meta||results[1].meta.changes!==1)"));
 });
 
+
+check('Security Sentinel stores only allowlisted bounded details and keyed network hashes', () => {
+  const safe = section(worker, 'function sentinelSafeDetails(input)', 'async function sentinelEvent(c, type');
+  assert.ok(safe.includes("['reason', 'method', 'route', 'provider', 'resource', 'count']"));
+  assert.ok(safe.includes("slice(0, 100)"));
+  assert.ok(!safe.includes("'email'"));
+  assert.ok(!safe.includes("'password'"));
+  assert.ok(!safe.includes("'token'"));
+  const event = section(worker, 'async function sentinelEvent(c, type', 'async function sentinelRequireOwner(c)');
+  assert.ok(event.includes("hmacHex(salt, 'sentinel-ip|' + ip)"));
+  assert.ok(event.includes("hmacHex(salt, 'sentinel-ua|' + ua)"));
+  assert.ok(event.includes('ip_hash,country,region,ua_hash,path,request_id,details_json'));
+  assert.ok(!event.includes('(ip,'));
+  assert.ok(!event.includes('(ua,'));
+  assert.ok(event.includes('catch (_)'));
+});
+check('Security Sentinel listing and review are Owner-only, bounded, filtered and audited', () => {
+  const owner = section(worker, 'async function sentinelRequireOwner(c)', 'async function sentinelList(c)');
+  assert.ok(owner.includes("u.role !== 'owner'"));
+  const list = section(worker, 'async function sentinelList(c)', 'async function sentinelReview(c)');
+  assert.ok(list.includes('await sentinelRequireOwner(c)'));
+  assert.ok(list.includes('Math.min(Number(b.limit) || 30, 100)'));
+  assert.ok(list.includes('SENTINEL_SEVERITY.has(b.severity)'));
+  assert.ok(list.includes('SENTINEL_TYPES.has(b.type)'));
+  assert.ok(!list.includes('ip_hash'));
+  assert.ok(!list.includes('ua_hash'));
+  const review = section(worker, 'async function sentinelReview(c)', 'async function audit(c');
+  assert.ok(review.includes('await sentinelRequireOwner(c)'));
+  assert.ok(review.includes('WHERE id=? AND reviewed_at IS NULL'));
+  assert.ok(review.includes("'security.event.review'"));
+  assert.ok(review.includes('WHERE changes()=1'));
+});
+
 console.log(`Security invariant checks passed: ${checks.length}`);
 for (const name of checks) console.log(`- ${name}`);
