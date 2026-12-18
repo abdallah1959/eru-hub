@@ -1,3 +1,12 @@
+-- Associate each push subscription with the trusted device that registered it.
+-- Revoking a device can then remove only that device's server-side push endpoint.
+CREATE TABLE IF NOT EXISTS push_device_links (
+  endpoint TEXT PRIMARY KEY REFERENCES push_subs(endpoint) ON DELETE CASCADE,
+  device_id INTEGER NOT NULL REFERENCES trusted_devices(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_push_device_links_device ON push_device_links(device_id);
+
 -- ERU Hub v3 additive platform foundation
 -- Apply once to the existing D1 database AFTER taking a backup.
 -- This migration intentionally does not alter or delete existing tables or rows.
