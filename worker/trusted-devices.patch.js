@@ -172,6 +172,21 @@ async function authDeviceVerify(c) {
   return result;
 }
 
+async function authDeviceResend(c) {
+  const b = await bodyOf(c);
+  const challengeId = typeof b.challengeId === 'string' ? b.challengeId : '';
+  if (challengeId.length < 20 || challengeId.length > 100) throw new HttpError(400, 'bad');
+  await rate(c, 'deviceresend:' + clientIp(c), 10, 3600e3, 'otp_slow');
+  const ch = await c.env.DB.prepare(`SELECT user_id FROM auth_challenges
+    WHERE challenge_hash=? AND purpose='new_device' AND consumed_at IS NULL AND expires_at>?`)
+    .bind(await sha256hex(challengeId), Date.now()).first();
+  if (!ch) throw new HttpError(400, 'challenge_expired');
+  const u = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(ch.user_id).first();
+  if (!u || u.banned || !u.email_verified) throw new HttpError(403, 'auth');
+  await sendOtp(c, u.email, 'new_device', u.name);
+  return c.send({ ok: true });
+}
+
 // Authenticated device inventory: never expose device tokens or raw IP/UA.
 async function authDevices(c) {
   const u = await authUser(c);
