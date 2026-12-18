@@ -7,7 +7,7 @@ This branch is a non-production integration candidate for review only.
 - Uses the isolated Staging Worker URL and dedicated Staging Turnstile site key in `voice-config.js`.
 - Includes `robots.txt` to discourage indexing of the staging candidate.
 - Keeps the logout redirect fix and public guest-browsing policy documentation.
-- Does not include the cosmetic public administration team page or its public API endpoint.
+- Does not add or modify the cosmetic public administration team page or its `/api/team` endpoint. The PR base (`feature/staging-frontend`) already contains that Staging-only work; because neither file is changed by this PR, the merge should preserve the base branch's existing files. This candidate does not carry those files in its own tree.
 
 ## Safety boundaries
 - This branch is not deployed or connected to Cloudflare Pages by this change.
