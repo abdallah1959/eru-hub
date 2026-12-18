@@ -633,6 +633,32 @@ check('Appeal approval is single-use, audited and only clears account-ban identi
 });
 
 
+check('Account bans, unbans and role changes require an audit insert in the same D1 batch', () => {
+  const act = section(worker, 'async function adminUserAct(c)', 'async function adminDeleteUser(c)');
+  for (const [action, auditAction, predicate] of [
+    ['ban', 'user.ban', 'banned=1'],
+    ['unban', 'user.unban', 'banned=0'],
+    ['promote', 'user.promote', "role='admin'"],
+    ['demote', 'user.demote', "role='user'"]
+  ]) {
+    const start = act.indexOf("case '" + action + "':");
+    const next = act.indexOf("case '", start + 6);
+    const block = act.slice(start, next < 0 ? act.length : next);
+    assert.ok(block.includes('DB.batch(['), action + ' must use a D1 batch');
+    assert.ok(block.includes("'" + auditAction + "'"), action + ' audit action missing');
+    assert.ok(block.includes('WHERE changes()=1'), action + ' audit must follow winning transition');
+    assert.ok(block.includes(predicate), action + ' audit must verify resulting state');
+    assert.ok(block.includes("throw new HttpError(500,'audit_failed')"), action + ' must fail if audit insert is missing');
+  }
+});
+check('Account deletion and audit insertion are part of the same guarded D1 batch', () => {
+  const del = section(worker, 'async function adminDeleteUser(c)', 'async function adminAdmins(c)');
+  assert.ok(del.includes("DELETE FROM users WHERE id=? AND role<>'owner'"));
+  assert.ok(del.includes("'user.delete'"));
+  assert.ok(del.includes('WHERE changes()=1'));
+  assert.ok(del.includes('auditResult=results[results.length-1]'));
+  assert.ok(del.includes("throw new HttpError(500,'audit_failed')"));
+});
 check('Audit records are bounded and never exposed through a generic audit-list API', () => {
   const auditFn = section(worker, 'async function audit(c, u, action, target, meta)', '/* ===================== accounts (email + password) ===================== */');
   assert.ok(auditFn.includes('JSON.stringify(meta).slice(0, 500)'));
