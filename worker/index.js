@@ -820,7 +820,7 @@ async function adminUniIdDisputes(c) {
   const rows=await c.env.DB.prepare("SELECT id,uni_id,reporter_email,reporter_name,reason,status,admin_note,created_at,updated_at,reviewed_by,reviewed_at FROM uni_id_disputes WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT ?")
     .bind(before,before,limit).all();
   const owner=me.role==='owner';
-  return c.send({ok:true,disputes:(rows.results||[]).map(r=>({...r,uniId:owner?r.uni_id:'••••'+r.uni_id.slice(-2),email:owner?r.reporter_email:maskEmail(r.reporter_email)}))});
+  return c.send({ok:true,disputes:(rows.results||[]).map(r=>{const {uni_id,reporter_email,...safe}=r;return {...safe,uniId:owner?uni_id:'••••'+uni_id.slice(-2),email:owner?reporter_email:maskEmail(reporter_email)};})});
 }
 async function adminUniIdDisputeReview(c) {
   const me=await requireAdmin(c),b=await bodyOf(c),id=toInt(b.disputeId),status=String(b.status||''),note=clean(b.adminNote||'');
