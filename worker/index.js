@@ -899,8 +899,19 @@ const OAUTH = {
   google: { auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', scope: 'openid email profile', id: 'GOOGLE_CLIENT_ID', secret: 'GOOGLE_CLIENT_SECRET' },
   github: { auth: 'https://github.com/login/oauth/authorize', token: 'https://github.com/login/oauth/access_token', scope: 'read:user user:email', id: 'GITHUB_CLIENT_ID', secret: 'GITHUB_CLIENT_SECRET' }
 };
-const safeNext = n => (typeof n === 'string' && /^[A-Za-z0-9_\-./?=&%]{0,200}$/.test(n) && !n.startsWith('//') && !n.includes('..')) ? n : '';
-const backToSite = (c, hash) => new Response(null, { status: 302, headers: { Location: siteUrl(c.env) + 'account.html#' + hash, 'Cache-Control': 'no-store' } });
+const safeNext = n => (typeof n === 'string' && /^[A-Za-z0-9_\\-./?=&%]{0,200}$/.test(n) && !n.startsWith('//') && !n.includes('..')) ? n : '';
+const oauthCookieName = provider => 'eru_oauth_state_' + provider;
+const oauthCookieValue = (c, provider) => {
+  const name = oauthCookieName(provider) + '=';
+  const part = (c.req.headers.get('Cookie') || '').split(';').map(x => x.trim()).find(x => x.startsWith(name));
+  return part ? part.slice(name.length) : '';
+};
+const oauthClearCookie = provider => oauthCookieName(provider) + '=; Path=/api/auth/' + provider + '/callback; Max-Age=0; HttpOnly; Secure; SameSite=Lax';
+const backToSite = (c, hash, clearProvider) => {
+  const headers = { Location: siteUrl(c.env) + 'account.html#' + hash, 'Cache-Control': 'no-store' };
+  if (clearProvider) headers['Set-Cookie'] = oauthClearCookie(clearProvider);
+  return new Response(null, { status: 302, headers });
+};
 
 async function oauthStart(c, provider) {
   const cfg = OAUTH[provider];
@@ -909,11 +920,14 @@ async function oauthStart(c, provider) {
   const state = randomToken(24), next = safeNext(c.url.searchParams.get('next'));
   await c.env.DB.prepare('INSERT INTO oauth_states (state,provider,next,created_at) VALUES (?,?,?,?)').bind(state, provider, next, Date.now()).run();
   await c.env.DB.prepare('DELETE FROM oauth_states WHERE created_at<?').bind(Date.now() - 3600e3).run();
-  const q = new URLSearchParams({ client_id: c.env[cfg.id], redirect_uri: `${c.url.origin}/api/auth/${provider}/callback`, response_type: 'code', scope: cfg.scope, state });
+  const q = new URLSearchParams({ client_id: c.env[cfg.id], redirect_uri: c.url.origin + '/api/auth/' + provider + '/callback', response_type: 'code', scope: cfg.scope, state });
   if (provider === 'google') { q.set('prompt', 'select_account'); q.set('access_type', 'online'); }
-  return new Response(null, { status: 302, headers: { Location: cfg.auth + '?' + q, 'Cache-Control': 'no-store' } });
+  return new Response(null, { status: 302, headers: {
+    Location: cfg.auth + '?' + q,
+    'Cache-Control': 'no-store',
+    'Set-Cookie': oauthCookieName(provider) + '=' + state + '; Path=/api/auth/' + provider + '/callback; Max-Age=600; HttpOnly; Secure; SameSite=Lax'
+  } });
 }
-
 async function importAvatar(c, userId, url) {
   try {
     if (!url || !/^https:\/\//.test(url)) return false;
@@ -974,35 +988,38 @@ async function oauthUser(c, provider, p) {
 
 async function oauthCallback(c, provider) {
   const cfg = OAUTH[provider], q = c.url.searchParams;
-  if (!cfg || !c.env[cfg.id]) return backToSite(c, 'error=oauth_off');
-  if (q.get('error')) return backToSite(c, 'error=denied');
+  const fail = reason => backToSite(c, 'error=' + reason, provider);
+  if (!cfg || !c.env[cfg.id]) return fail('oauth_off');
+  if (q.get('error')) return fail('denied');
   const state = q.get('state') || '', code = q.get('code') || '';
-  const st = state ? await c.env.DB.prepare('SELECT * FROM oauth_states WHERE state=? AND provider=?').bind(state, provider).first() : null;
-  if (!st || !code) return backToSite(c, 'error=state');
-  await c.env.DB.prepare('DELETE FROM oauth_states WHERE state=?').bind(state).run();
-  if (Date.now() - st.created_at > 10 * 60e3) return backToSite(c, 'error=state');
+  // Bind the authorization response to the browser that initiated this flow.
+  if (!state || !code || !safeEq(state, oauthCookieValue(c, provider))) return fail('state');
+  // Claim the state in one statement so parallel/replayed callbacks cannot both proceed.
+  const st = await c.env.DB.prepare(`DELETE FROM oauth_states
+    WHERE state=? AND provider=? AND created_at>? RETURNING next,created_at`)
+    .bind(state, provider, Date.now() - 10 * 60e3).first();
+  if (!st) return fail('state');
   try {
     const tr = await fetch(cfg.token, {
       method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-      body: new URLSearchParams({ client_id: c.env[cfg.id], client_secret: c.env[cfg.secret], code, redirect_uri: `${c.url.origin}/api/auth/${provider}/callback`, grant_type: 'authorization_code' })
+      body: new URLSearchParams({ client_id: c.env[cfg.id], client_secret: c.env[cfg.secret], code, redirect_uri: c.url.origin + '/api/auth/' + provider + '/callback', grant_type: 'authorization_code' })
     });
     const tj = await tr.json();
-    if (!tj.access_token) return backToSite(c, 'error=token');
+    if (!tr.ok || !tj.access_token) return fail('token');
     const p = await oauthProfile(provider, tj.access_token);
-    if (!p) return backToSite(c, 'error=noemail');
-    if (await identityBanned(c, 'email', p.email)) return backToSite(c, 'error=banned');
+    if (!p) return fail('noemail');
+    if (await identityBanned(c, 'email', p.email)) return fail('banned');
     const u = await oauthUser(c, provider, p);
-    if (u.banned || await identityBanned(c, 'university_id', u.uni_id)) return backToSite(c, 'error=banned');
+    if (u.banned || await identityBanned(c, 'university_id', u.uni_id)) return fail('banned');
     await applyRole(c, u);
     const loginCode = randomToken(32);
     await c.env.DB.prepare('INSERT INTO login_codes (code_hash,user_id,expires_at) VALUES (?,?,?)').bind(await sha256hex(loginCode), u.id, Date.now() + 120000).run();
-    return backToSite(c, `code=${loginCode}&next=${encodeURIComponent(st.next || '')}`);
+    return backToSite(c, 'code=' + loginCode + '&next=' + encodeURIComponent(st.next || ''), provider);
   } catch (e) {
     console.error('oauth failed', String(e && e.message || e));
-    return backToSite(c, 'error=oauth');
+    return fail('oauth');
   }
 }
-
 /* ===================== profile, avatars, public cards ===================== */
 
 async function meGet(c) {
