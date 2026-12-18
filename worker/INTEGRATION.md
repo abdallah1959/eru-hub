@@ -7,16 +7,16 @@
 The standalone `*.patch.js` files are retained as review artifacts. They are not the source of truth for the integrated Worker.
 
 
-## Current verified staging snapshot — 2026-12-18 18:46 UTC
+## Current verified staging snapshot — 2026-12-19
 
-This section supersedes older dated notes below wherever they describe an earlier staging state.
-
-- The latest staging Worker deployment is version `483dd9a3-4144-40f9-b777-afad72d2ab36` at 100% traffic on `eru-student-hub-api-staging-qa`. It includes the DM acceptance-response correction (no misleading expiry timestamp); the previous version was `fe52bcbb-097c-41d8-92c4-200cf13615af`. Its D1 binding points to `eru-voice-staging-qa` only.
-- Current staging Worker bindings are `DB`, `HASH_SALT`, `OTP_SECRET`, `PASSWORD_PEPPER`, `ALLOWED_ORIGINS`, and `SITE_URL`. No mail provider, Turnstile secret, Facebook app credentials, or disposable owner/admin test account is configured. Do not treat registration, OTP delivery, Facebook OAuth, CAPTCHA success/failure, or authenticated admin/owner E2E as tested.
-- Read-only D1 inspection confirms the required core tables and these indexes are present: six-digit unique indexes for users and pending registrations, the open university-ID dispute uniqueness index, and the Facebook OAuth pending-expiry index.
-- Read-only counts are zero for `users`, `sessions`, `oauth_pending`, and `uni_id_disputes`; `PRAGMA foreign_key_check` returns no rows. The checks made no database writes.
-- Disposable staging SQL regression tests previously verified the unique-ID constraints, dispute uniqueness/state lifecycle, per-message read-relative DM expiry, pending-request no-read behavior, atomic rate quota, OTP resend cooldown, and one-time Facebook pending-row consumption. These are D1-level tests, not Worker endpoint tests.
-- The current branch CI passes the Worker ES-module parse and all 17 structural security invariants (run `50363914040`). The latest PR remains open and draft. Production Worker, production D1, production secrets, and production schedules remain untouched.
+- The isolated staging Worker is `eru-student-hub-api-staging-qa`; its D1 binding points to `eru-voice-staging-qa` only. Its configured origin and site URL point to the staging Pages hostname.
+- Current staging Worker bindings include the staging D1 database, `MAIL_PROVIDER=gas`, a staging mail URL, and the staging mail/OTP/password/hash/Turnstile secrets. Secret values are not recorded here. The staging Worker has no Google, GitHub, or Facebook OAuth client bindings, so OAuth provider flows are not currently configured for staging.
+- Read-only D1 inspection on 19 Dec confirms all 21 tables introduced by `schema-upgrade.sql` are present (44 user tables total), and `PRAGMA foreign_key_check` returns no rows.
+- Read-only role counts show one Staging Owner and one Staging Admin. These are test identities only; neither is the Production Owner.
+- The Staging DM reports table currently contains zero reports and zero retained report snapshots. The automated Owner/Admin authorization harness therefore still lacks its required disposable report fixture and has not been run.
+- The staging mail relay is configured. A previous OTP delivery test succeeded but the message was routed to Spam; no fresh direct Apps Script health check has been performed in this review.
+- GitHub Actions passed on hardening commit `7fbb140919e851910f183d7f995b70ad35253760` (run `50382152846`): Worker syntax, shared browser JavaScript syntax, E2E harness syntax, four session-isolation behaviors, and security regression invariants.
+- Production remains separate: the Production D1 database has the 23-table baseline and none of the 21 migration tables. No production migration or deployment was performed.
 
 ## Required D1 migration
 
