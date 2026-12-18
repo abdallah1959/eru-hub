@@ -313,7 +313,7 @@
     if (h.get('next')) S.next = E.nextParam() || (/^[A-Za-z0-9_\-./?=&%]{0,200}$/.test(h.get('next')) && !h.get('next').startsWith('//') ? h.get('next') : '');
     if (h.get('code')) {
       setHead(d('t_login'), d('going')); view.innerHTML = `<div class="e-loader" style="min-height:160px">${E.starSvg('l')}</div>`;
-      try { const r = await E.api('/api/auth/exchange', { code: h.get('code') }); return finish(r); } catch (e) { go('login'); return err(d('e_exchange')); }
+      try { const r = await E.api('/api/auth/exchange', { code: h.get('code'), deviceToken: getTrustedDevice() }); if (r.step === 'device_verification') return go('device', { emailHint: r.emailHint || '', challengeId: r.challengeId, deviceTicket: r.deviceTicket }); return finish(r); } catch (e) { go('login'); return err(d('e_exchange')); }
     }
     const mode = new URLSearchParams(location.search).get('mode');
     if (E.token() && !h.get('error')) { const u = await E.refreshMe(); if (u) { S.user = u; return u.profileDone ? go('already') : go('complete'); } }
