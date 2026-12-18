@@ -30,7 +30,7 @@ check('Failed password attempts are recorded without storing the submitted ident
   assert.ok(!login.includes("details: { id") && !login.includes("identifier: id"));
   const sentinel = section(worker, 'async function sentinelList(c)', 'async function sentinelReview(c)');
   assert.ok(sentinel.includes('await sentinelRequireOwner(c)'));
-  const review = section(worker, 'async function sentinelReview(c)', 'async function audit(c'));
+  const review = section(worker, 'async function sentinelReview(c)', 'async function audit(c)');
   assert.ok(review.includes('await sentinelRequireOwner(c)'));
   assert.ok(review.includes('WHERE id=? AND reviewed_at IS NULL'));
 });
