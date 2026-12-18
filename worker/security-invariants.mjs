@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
-const [worker, schema, chat, account, admin, disputePage, core] = await Promise.all([
+const [worker, schema, chat, account, admin, disputePage, core, stagingE2e, stagingWorkflow] = await Promise.all([
   readFile('worker/index.js', 'utf8'),
   readFile('schema-upgrade.sql', 'utf8'),
   readFile('chat.html', 'utf8'),
