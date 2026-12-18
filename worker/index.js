@@ -1719,6 +1719,22 @@ async function encryptPayload(p256dh, authSecret, plaintext, eph, salt) {
   return out;
 }
 
+function validPushEndpoint(value) {
+  try {
+    const url = new URL(String(value || ''));
+    if (url.protocol !== 'https:' || url.username || url.password || url.port || url.href.length > 600) return false;
+    const host = url.hostname.toLowerCase();
+    const exact = [
+      'fcm.googleapis.com',
+      'fcmregistrations.googleapis.com',
+      'updates.push.services.mozilla.com',
+      'push.services.mozilla.com',
+      'web.push.apple.com'
+    ];
+    return exact.includes(host) || host.endsWith('.notify.windows.com');
+  } catch (_) { return false; }
+}
+
 /* returns 'ok' | 'gone' (subscription is dead) | 'retry' */
 async function sendOnePush(env, sub, body, eph, opts = {}) {
   try {
@@ -1827,7 +1843,7 @@ async function pushSubscribe(c) {
   const b = await bodyOf(c), me = await authUser(c, false);
   const s = b.sub || {};
   if (!pushReady(c.env)) throw new HttpError(503, 'push_off');
-  if (typeof s.endpoint !== 'string' || !/^https:\/\//.test(s.endpoint) || s.endpoint.length > 600 || !s.keys || typeof s.keys.p256dh !== 'string' || typeof s.keys.auth !== 'string') throw new HttpError(400, 'bad');
+  if (!validPushEndpoint(s.endpoint) || !s.keys || typeof s.keys.p256dh !== 'string' || typeof s.keys.auth !== 'string') throw new HttpError(400, 'bad');
   if (unb64u(s.keys.p256dh).length !== 65 || unb64u(s.keys.auth).length !== 16) throw new HttpError(400, 'bad');
   await rate(c, 'sub:' + clientIp(c), 20, 3600e3);
   const topics = Array.isArray(b.topics) ? b.topics.filter(t => TOPICS.includes(t)).join(',') : 'news,drive,replies,dm';
