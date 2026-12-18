@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+
+const base = String(process.env.ERU_E2E_BASE_URL || '').replace(/\\/$/, '');
+const adminToken = process.env.ERU_E2E_ADMIN_TOKEN || '';
+const ownerToken = process.env.ERU_E2E_OWNER_TOKEN || '';
+const reportId = Number(process.env.ERU_E2E_DM_REPORT_ID);
+
+assert.ok(base, 'ERU_E2E_BASE_URL is required');
+const parsedBase = new URL(base);
+assert.equal(parsedBase.protocol, 'https:', 'E2E must use HTTPS');
+assert.match(parsedBase.hostname, /^eru-student-hub-api-staging-qa\\./, 'Refusing to run against anything except the isolated staging Worker');
+assert.ok(adminToken && ownerToken, 'Both staging Admin and Owner tokens are required');
+assert.notEqual(adminToken, ownerToken, 'Admin and Owner must be separate test accounts');
+assert.ok(Number.isSafeInteger(reportId) && reportId > 0, 'A disposable staging DM report ID is required');
+
+async function post(path, token, payload = {}) {
+  const response = await fetch(base + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+    body: JSON.stringify({ ...payload, ...(token ? { t: token } : {}) })
+  });
+  let data = {};
+  try { data = await response.json(); } catch {}
+  return { status: response.status, data };
+}
+const results = [];
+async function test(name, fn) {
+  await fn();
+  results.push(name);
+  process.stdout.write('PASS ' + name + '\\n');
+}
+
+await test('unauthenticated request cannot list DM reports', async () => {
+  const r = await post('/api/admin/dm/reports', null, { limit: 1 });
+  assert.equal(r.status, 401);
+});
+await test('Admin can list minimized DM report metadata', async () => {
+  const r = await post('/api/admin/dm/reports', adminToken, { limit: 10 });
+  assert.equal(r.status, 200);
+  assert.ok(Array.isArray(r.data.reports));
+  for (const row of r.data.reports) {
+    assert.deepEqual(Object.keys(row).sort(), ['created_at', 'has_message', 'id', 'reason', 'status'].sort());
+  }
+});
+await test('regular Admin cannot read DM report snapshot content', async () => {
+  const r = await post('/api/admin/dm/report', adminToken, { reportId });
+  assert.equal(r.status, 403);
+});
+await test('Owner can read the selected staging DM report and its snapshot', async () => {
+  const r = await post('/api/admin/dm/report', ownerToken, { reportId });
+  assert.equal(r.status, 200);
+  assert.ok(r.data.report && typeof r.data.report.snapshot === 'object');
+});
+await test('regular Admin cannot list security Sentinel events', async () => {
+  const r = await post('/api/admin/security/events', adminToken, { limit: 1 });
+  assert.equal(r.status, 403);
+});
+await test('Owner can list security Sentinel events', async () => {
+  const r = await post('/api/admin/security/events', ownerToken, { limit: 1 });
+  assert.equal(r.status, 200);
+  assert.ok(Array.isArray(r.data.events));
+});
+await test('Admin sees masked university-dispute identifiers and email', async () => {
+  const r = await post('/api/admin/uni-id/disputes', adminToken, { limit: 100 });
+  assert.equal(r.status, 200);
+  assert.ok(Array.isArray(r.data.disputes));
+  for (const row of r.data.disputes) {
+    if (row.email) assert.match(row.email, /\\*\\*\\*@/);
+    if (row.uniId) assert.match(row.uniId, /^••••\\d{2}$/);
+    assert.ok(!Object.hasOwn(row, 'reporter_email'));
+    assert.ok(!Object.hasOwn(row, 'uni_id'));
+  }
+});
+await test('Admin sees masked ban-appeal email', async () => {
+  const r = await post('/api/admin/appeals', adminToken, { limit: 100 });
+  assert.equal(r.status, 200);
+  assert.ok(Array.isArray(r.data.appeals));
+  for (const row of r.data.appeals) {
+    if (row.email) assert.match(row.email, /\\*\\*\\*@/);
+  }
+});
+await test('Owner can list ban appeals with owner-level email visibility', async () => {
+  const r = await post('/api/admin/appeals', ownerToken, { limit: 100 });
+  assert.equal(r.status, 200);
+  assert.ok(Array.isArray(r.data.appeals));
+});
+
+process.stdout.write('\\n' + results.length + ' staging authorization checks passed. No moderation state was changed.\\n');
