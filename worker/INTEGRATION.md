@@ -645,3 +645,13 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Added a structural regression invariant that pins these FK semantics and confirms both account-deletion handlers delete the user rather than silently introducing a report archive.
 - No retention duration or evidence-preservation policy is inferred by this technical check. If the product later chooses to preserve reports after account deletion, that requires an explicit privacy/product decision, a minimal evidence schema, bounded retention/deletion, and Owner-only audited access—not merely changing a foreign-key action.
 - This change is documentation and regression coverage only; no schema migration, D1 write, Worker deployment, frontend publish, or production change was performed.
+
+## DM expiry cleanup and retained report evidence — 2026-12-18
+
+- Read-relative message expiry is enforced by the scheduled dmCleanupTick; it deletes dm_messages rows whose expires_at has passed. The dm_message_reactions.message_id foreign key cascades, so reactions are removed with the message.
+- A disposable staging D1 probe created synthetic users, a conversation, an already-expired message, a reaction, a report snapshot, and a generic DM notification. After running the expiry DELETE, the message and reaction counts were zero, while the report remained and its explicitly submitted bounded snapshot remained readable. The notification body was generic and its payload contained only conversation/message IDs. All probe users, conversations, reports, and notifications were subsequently deleted; cleanup counts were zero.
+- Tightened cleanup so dm_message notification rows whose payload messageId belongs to an expired message are deleted in the same D1 batch as the expired message. This avoids leaving stale notification metadata pointing to a message that no longer exists. Other notification kinds are unaffected.
+- The report snapshot intentionally remains after message expiry because it is the explicit evidence submitted for moderation; message_id becomes NULL through ON DELETE SET NULL. This snapshot currently has no time-based retention rule. Its retention duration remains a product/privacy decision and is not silently changed here.
+- No DM attachment path currently uses dm_messages.asset_id; DM attachments remain disabled. No attachment object cleanup behavior is claimed.
+- Added a structural invariant covering atomic notification/message cleanup, reaction cascade, and the report snapshot relationship. CI and staging Worker deployment are pending for this update.
+- No production Worker, production D1, static frontend, or PR merge was changed.
