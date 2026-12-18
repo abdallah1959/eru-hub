@@ -591,7 +591,7 @@ check('Trusted-device inventory exposes no raw device token, IP address or user-
   assert.ok(inventory.includes('SELECT id,label,first_seen,last_seen,expires_at,revoked_at'));
   assert.ok(!inventory.includes('token_hash'));
   assert.ok(!inventory.includes('first_ip_hash'));
-  assert.ok(!inventory.includes('last_ip_hash'));
+  assert.match(inventory, /CASE WHEN last_ip_hash IS NULL THEN 0 ELSE 1 END AS has_recent_network/);
   assert.ok(!inventory.includes('ua_hash'));
 });
 
