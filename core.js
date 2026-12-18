@@ -52,14 +52,14 @@
     if (!API) { const e = new Error('noapi'); e.code = 'noapi'; throw e; }
     const requestToken = token(), requestRevision = authRevision;
     let res;
-    try { res = await fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ t: requestToken || undefined, ...(body || {}) }) }); }
+    try { res = await fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ ...(body || {}), t: requestToken || undefined }) }); }
     catch (_) { const e = new Error('net'); e.code = 'net'; throw e; }
     let j = null; try { j = await res.json(); } catch (_) {}
     // Never let an old account's response update current UI/cache or clear a newer session.
     if (requestRevision !== authRevision || requestToken !== token()) throw staleAuthError();
     if (!res.ok) {
       const e = new Error((j && j.error) || 'server'); e.code = e.message; e.data = j || {}; e.status = res.status;
-      if (res.status === 401 && requestToken && path !== '/api/auth/login' && token() === requestToken && requestRevision === authRevision) clearSession();
+      if (res.status === 401 && requestToken && path !== '/api/auth/login' && token() === requestToken && requestRevision === authRevision) { clearSession(); location.reload(); }
       throw e;
     }
     return j;
