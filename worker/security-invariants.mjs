@@ -390,5 +390,24 @@ check('DM lifecycle removes obsolete alerts when requests end, users block, or a
   assert.ok(ownerDelete.includes("json_extract(payload_json,'$.conversationId')"));
 });
 
+
+check('Sensitive admin review decisions and their audit rows are atomic', () => {
+  const appeal = section(worker, 'async function adminAppealReview(c)', 'async function notificationsList(c)');
+  assert.ok(appeal.includes('await c.env.DB.batch(['));
+  assert.ok(appeal.includes("INSERT INTO audit"));
+  assert.ok(appeal.includes("WHERE changes()=1"));
+  assert.ok(appeal.includes("throw new HttpError(500,'audit_failed')"));
+  const dispute = section(worker, 'async function adminUniIdDisputeReview(c)', 'async function authForgotByUni(c)');
+  assert.ok(dispute.includes('await c.env.DB.batch(['));
+  assert.ok(dispute.includes("INSERT INTO audit"));
+  assert.ok(dispute.includes("WHERE changes()=1"));
+  assert.ok(dispute.includes("throw new HttpError(500,'audit_failed')"));
+  const security = section(worker, 'async function sentinelReview(c)', 'async function audit(c, u, action, target, meta)');
+  assert.ok(security.includes('await c.env.DB.batch(['));
+  assert.ok(security.includes("INSERT INTO audit"));
+  assert.ok(security.includes("WHERE changes()=1"));
+  assert.ok(security.includes("throw new HttpError(500,'audit_failed')"));
+});
+
 console.log(`Security invariant checks passed: ${checks.length}`);
 for (const name of checks) console.log(`- ${name}`);
