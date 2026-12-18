@@ -551,3 +551,16 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Verified the staging Worker still binds only to the expected staging D1 database `eru-voice-staging-qa` and retains the six expected binding names. Staging D1 read-only inspection shows zero users, sessions, trusted devices, and push-device links after disposable tests; foreign-key check returned no violations.
 - Staging SQL tests exercised the actual endpoint-link insert statement and device-scoped revocation SQL. An authenticated Worker request and real browser push delivery test remain outstanding.
 - No production Worker, production D1, static frontend publication, or PR merge occurred.
+
+
+## Single-device logout, account switching and session expiry — 2026-12-18
+
+- The account-page "Sign out" action now disables/unsubscribes the current browser's push subscription before clearing its local session, matching the shared site-header logout flow.
+- The Worker logout endpoint independently removes push endpoints linked to the exact session's trusted device before deleting that session. It accepts an optional validated endpoint for sessions created immediately after password reset, which are intentionally not yet linked to a trusted device.
+- The Worker preserves device push delivery if another unexpired session for the same trusted device still exists; logging out one session does not revoke a different active session on that device.
+- Expired sessions are cleaned lazily when presented: the session is deleted and its device's push endpoint is removed only when no other unexpired session remains on that device.
+- Push subscriptions are now assigned to an account only when the current authenticated session is linked to a live trusted device. Subscriptions created during an untrusted post-reset session remain unowned until a trusted session claims them.
+- Disposable staging D1 SQL regression test: logging out device/session A removed A's endpoint and session while preserving B's; expiring B then removed its endpoint and session. Test data was deleted afterward. Staging counts returned zero for users, sessions, trusted devices, push subscriptions and device links; foreign-key check had no violations.
+- CI run `50371500181` passed Worker ES-module parsing, shared browser JS parsing, and all 27 security invariants.
+- Worker deployed to isolated staging: deployment `db5ecb88-e187-49e6-be6d-4c5c51807679`, version `f735700e-ef46-4d94-b9ab-dfefe0b7d345`, 100% traffic. Verified the staging D1 binding and all six expected bindings.
+- This remains source/CI/staging SQL verification. Authenticated browser tests across two real accounts and actual push-provider delivery are still outstanding. No production resources, static frontend publication, or PR merge were changed.
