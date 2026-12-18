@@ -124,3 +124,17 @@ A separate D1 database named `eru-voice-staging-qa` was created. Its base schema
 ## Isolated staging Worker smoke-test endpoint
 
 A separate Worker `eru-student-hub-api-staging-qa` is deployed and bound only to the disposable `eru-voice-staging-qa` D1 database. It has no production bindings and no secrets. Read-only endpoints: `/health` and `/schema-check`; the latter returns aggregate counts only (no table names or user data). Cloudflare API metadata confirms the D1 binding. An external HTTP invocation has not yet been verified, so this is not counted as a completed runtime smoke test.
+
+
+## Production configuration gate — security secrets and delivery
+
+Source review found development fallback strings in the Worker for `HASH_SALT`, `OTP_SECRET`, `PASSWORD_PEPPER`, and device-signal hashing`. These are not acceptable production credentials. Before any production rollout:
+
+- Configure independent, high-entropy Cloudflare Worker secrets for `HASH_SALT`, `OTP_SECRET`, and `PASSWORD_PEPPER`; do not paste their values into GitHub, this document, or chat. Keep them stable and backed up in the organization's approved secret manager.
+- The current password hash format does not record a pepper version. Changing `PASSWORD_PEPPER` (or the fallback value used by older hashes) without a compatibility/rehash plan can lock out existing password users. Preserve the currently effective pepper until a separately tested migration supports versioned verification and rehash-on-login.
+- Configure a real email provider (`MAIL_PROVIDER` plus its required credentials/from address) before enabling registration, password reset, device verification, or appeals. The staging harness intentionally has no mail credentials and cannot validate OTP delivery.
+- CAPTCHA is fail-open when `TURNSTILE_SECRET` is absent: `captcha()` returns without verification. If CAPTCHA is a production requirement, configure the server secret and matching public site key and verify both success and failure paths in staging.
+- Set `ALLOWED_ORIGINS` to the exact deployed frontend origin(s); do not use `*` with authenticated APIs. Confirm OAuth client IDs/secrets and callback URLs separately. Facebook OAuth is not implemented by the current Worker routes.
+- Verify the owner identity configuration (`OWNER_EMAIL`) and all required bindings before deployment. Never infer that an unset secret is safe merely because the Worker can start.
+
+These are configuration and compatibility gates identified by source inspection, not proof of the current production secret state. No secret values were read or changed. Password-pepper rotation remains blocked until a versioned migration is designed and tested.
