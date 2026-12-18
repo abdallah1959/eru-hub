@@ -1,0 +1,46 @@
+/* ERU Hub — Final Exams Countdown */
+.exam-countdown{position:relative;margin:26px 0 30px;padding:clamp(18px,3vw,28px);overflow:hidden;border:1px solid rgba(255,255,255,.2);border-radius:26px;background:linear-gradient(135deg,rgba(18,34,82,.88),rgba(8,17,48,.78));box-shadow:0 20px 55px rgba(0,0,0,.28);backdrop-filter:blur(16px);isolation:isolate}
+.exam-countdown::before,.exam-countdown::after{content:"";position:absolute;z-index:-1;border-radius:50%;pointer-events:none}
+.exam-countdown::before{width:260px;height:260px;inset-inline-end:-110px;top:-150px;background:radial-gradient(circle,rgba(226,52,65,.25),transparent 68%)}
+.exam-countdown::after{width:240px;height:240px;inset-inline-start:-130px;bottom:-160px;background:radial-gradient(circle,rgba(90,130,255,.2),transparent 68%)}
+.exam-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:20px}
+.exam-kicker{display:inline-flex;align-items:center;gap:7px;color:#ffb6bd;font-size:.78rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+.exam-kicker i{width:7px;height:7px;border-radius:50%;background:#ff6472;box-shadow:0 0 12px #ff6472}
+.exam-title{margin:5px 0 4px;font-size:clamp(1.35rem,3vw,1.9rem);font-weight:900;line-height:1.25}
+.exam-subtitle{margin:0;color:#b9c7ec;font-size:.9rem}
+.exam-progress{flex:none;min-width:92px;text-align:center;padding:10px 14px;border:1px solid rgba(255,255,255,.16);border-radius:17px;background:rgba(255,255,255,.07)}
+.exam-progress strong{display:block;font-size:1.35rem;line-height:1.2}
+.exam-progress span{color:#b9c7ec;font-size:.72rem}
+.exam-next{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:18px;margin:0 0 18px;padding:17px 19px;border:1px solid rgba(255,255,255,.17);border-radius:20px;background:linear-gradient(110deg,rgba(196,18,31,.22),rgba(255,255,255,.055))}
+.exam-next-label{color:#ffb8bf;font-size:.75rem;font-weight:800}
+.exam-next-name{margin:3px 0 0;font-size:1.12rem;font-weight:900}
+.exam-next-code{color:#c4d0ef;font-size:.8rem;direction:ltr;unicode-bidi:isolate}
+.exam-clock{display:flex;gap:7px;direction:ltr}
+.exam-time{min-width:48px;padding:7px 8px;text-align:center;border-radius:12px;background:rgba(4,10,31,.48);border:1px solid rgba(255,255,255,.1)}
+.exam-time strong{display:block;font-size:1.18rem;font-variant-numeric:tabular-nums;line-height:1.25}
+.exam-time span{display:block;color:#aebde4;font-size:.62rem}
+.exam-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+.exam-card{min-width:0;padding:15px;border:1px solid rgba(255,255,255,.15);border-radius:18px;background:rgba(255,255,255,.065);transition:transform .22s ease,border-color .22s ease,background .22s ease}
+.exam-card:hover{transform:translateY(-3px);border-color:rgba(255,255,255,.3);background:rgba(255,255,255,.09)}
+.exam-card.is-done{opacity:.72;background:rgba(61,220,132,.075);border-color:rgba(61,220,132,.35)}
+.exam-card-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.exam-code{font-size:.72rem;font-weight:800;letter-spacing:.06em;color:#aebde4;direction:ltr;unicode-bidi:isolate}
+.exam-status{padding:3px 9px;border-radius:99px;font-size:.68rem;font-weight:800;background:rgba(255,255,255,.1);color:#d9e2fa;white-space:nowrap}
+.exam-status.done{background:rgba(61,220,132,.16);color:#83efb2}
+.exam-status.today{background:rgba(255,211,90,.16);color:#ffe08a}
+.exam-name{margin:9px 0 3px;font-size:1rem;font-weight:900;line-height:1.35}
+.exam-date{color:#b8c6e9;font-size:.82rem}
+.exam-card-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}
+.exam-action{min-height:34px;padding:5px 11px;border:1px solid rgba(255,255,255,.18);border-radius:10px;background:rgba(255,255,255,.08);color:#fff;font:inherit;font-size:.75rem;font-weight:800;cursor:pointer;transition:background .2s,border-color .2s}
+.exam-action:hover{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.35)}
+.exam-action.primary{background:linear-gradient(135deg,#c4121f,#e23441);border-color:transparent}
+.exam-action:focus-visible,.exam-editor input:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.exam-editor{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end;margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.12)}
+.exam-editor[hidden]{display:none}
+.exam-editor label{display:grid;gap:4px;color:#b9c7ec;font-size:.7rem;font-weight:700}
+.exam-editor input{width:100%;min-width:0;padding:8px 9px;border:1px solid rgba(255,255,255,.2);border-radius:9px;background:rgba(4,10,31,.65);color:#fff;font:inherit;color-scheme:dark}
+.exam-note{margin:14px 2px 0;color:#9eafd9;font-size:.74rem}
+.exam-empty{grid-column:1/-1;padding:20px;text-align:center;color:#b9c7ec}
+@media(max-width:620px){.exam-head{align-items:center}.exam-next{grid-template-columns:1fr;gap:12px}.exam-clock{justify-content:flex-start}.exam-grid{grid-template-columns:1fr}.exam-editor{grid-template-columns:1fr 1fr}.exam-editor .exam-action{grid-column:1/-1}}
+@media(max-width:360px){.exam-head{align-items:flex-start}.exam-progress{min-width:72px;padding:8px}.exam-time{min-width:43px}.exam-time strong{font-size:1.05rem}}
+@media(prefers-reduced-motion:reduce){.exam-card,.exam-action{transition:none}.exam-card:hover{transform:none}}
