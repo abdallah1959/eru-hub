@@ -422,14 +422,26 @@ async function sendOtp(c, email, purpose, name) {
   const ip = clientIp(c);
   await rate(c, `otp:${purpose}:${email}`, 5, 3600e3, 'otp_slow');
   await rate(c, `otpip:${ip}`, 25, 3600e3, 'otp_slow');
-  const prev = await c.env.DB.prepare('SELECT created_at FROM otps WHERE email=? AND purpose=?').bind(email, purpose).first();
-  if (prev && Date.now() - prev.created_at < 45000) throw new HttpError(429, 'otp_wait', { wait: Math.ceil((45000 - (Date.now() - prev.created_at)) / 1000) });
   const code = randomCode();
   const key = c.env.OTP_SECRET || c.env.HASH_SALT || 'eru-otp';
   const hash = await hmacHex(key, `${email}|${purpose}|${code}`);
-  const expiresAt = Date.now() + LIM.otpTtl;
-  await c.env.DB.prepare('INSERT OR REPLACE INTO otps (email,purpose,code_hash,expires_at,attempts,created_at) VALUES (?,?,?,?,0,?)')
-    .bind(email, purpose, hash, expiresAt, Date.now()).run();
+  const sentAt = Date.now();
+  const expiresAt = sentAt + LIM.otpTtl;
+  // Atomic cooldown enforcement: concurrent resend requests cannot both replace the OTP.
+  const stored = await c.env.DB.prepare(`INSERT INTO otps
+    (email,purpose,code_hash,expires_at,attempts,created_at)
+    VALUES (?,?,?,?,0,?)
+    ON CONFLICT(email,purpose) DO UPDATE SET
+      code_hash=excluded.code_hash, expires_at=excluded.expires_at,
+      attempts=0, created_at=excluded.created_at
+    WHERE otps.created_at <= ?
+    RETURNING created_at`)
+    .bind(email, purpose, hash, expiresAt, sentAt, sentAt - 45000).first();
+  if (!stored) {
+    const prev = await c.env.DB.prepare('SELECT created_at FROM otps WHERE email=? AND purpose=?').bind(email, purpose).first();
+    const wait = prev ? Math.max(1, Math.ceil((45000 - (Date.now() - prev.created_at)) / 1000)) : 45;
+    throw new HttpError(429, 'otp_wait', { wait });
+  }
   const copy = purpose === 'verify'
     ? { subject: 'تأكيد البريد الإلكتروني — ERU Hub', title: 'أكّد بريدك الإلكتروني', body: `أهلاً ${name || ''}، اكتب الرمز ده في الموقع عشان نأكد إن البريد بتاعك.` }
     : purpose === 'new_device'
