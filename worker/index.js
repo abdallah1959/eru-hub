@@ -1981,7 +1981,13 @@ async function appealSubmit(c) {
   if(pending) {
     await c.env.DB.prepare("UPDATE ban_appeals SET reason=?,email=?,updated_at=? WHERE id=? AND status='pending'").bind(reason,email,t,pending.id).run();
   } else {
-    await c.env.DB.prepare("INSERT INTO ban_appeals (user_id,email,reason,status,created_at,updated_at) VALUES (?,?,?,'pending',?,?)").bind(u.id,email,reason,t,t).run();
+    try {
+      await c.env.DB.prepare("INSERT INTO ban_appeals (user_id,email,reason,status,created_at,updated_at) VALUES (?,?,?,'pending',?,?)").bind(u.id,email,reason,t,t).run();
+    } catch(e) {
+      const raced=await c.env.DB.prepare("SELECT id FROM ban_appeals WHERE user_id=? AND status='pending' ORDER BY id DESC LIMIT 1").bind(u.id).first();
+      if(!raced) throw e;
+      await c.env.DB.prepare("UPDATE ban_appeals SET reason=?,email=?,updated_at=? WHERE id=? AND status='pending'").bind(reason,email,t,raced.id).run();
+    }
   }
   return c.send({ok:true});
 }
