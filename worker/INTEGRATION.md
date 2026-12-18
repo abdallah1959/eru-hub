@@ -489,3 +489,12 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Regression coverage was added to worker/security-invariants.mjs; the latest GitHub Actions run passed Worker module parsing and all 18 structural invariants.
 - A disposable staging-D1 check exercised the per-identity quota statement: five reservations succeeded, the sixth was rejected, and the temporary test rows were removed. This verifies the SQL quota behavior, not the authenticated HTTP reset flow or email delivery.
 - The updated Worker was deployed to the isolated staging Worker only. Cloudflare's deployed architecture view confirms the DB binding still points to eru-voice-staging-qa and the existing two-minute scheduled trigger remains configured. Production Worker and D1 were not changed.
+
+
+## Owner authority race hardening — 2026-12-18
+
+- Owner-only promote/demote operations now recheck the actor's current owner role and unbanned state inside the same conditional database write that changes the target role.
+- Adding an existing administrator, creating an admin invitation, and removing an invitation likewise recheck live Owner authority in their SQL write. This prevents a request that began with an Owner session from completing a privileged mutation after that account loses authority or is banned.
+- Regression coverage increased to 19 structural checks. GitHub Actions run 50365868351 passed Worker module parsing and all 19 invariants.
+- Updated Worker deployed to isolated staging only: deployment d359e82c-f6df-4417-a883-6fb623c8b99a, version d359e82c-f6df-4417-a883-6fb623c8b99a, 100% traffic. Cloudflare's architecture view confirms the staging DB binding and existing schedule remain configured.
+- No production Worker, production D1, or static frontend was changed. These are source/CI checks and a staging deployment; no authenticated browser end-to-end Owner/Admin role workflow has been run.
