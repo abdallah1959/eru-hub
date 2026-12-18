@@ -684,6 +684,7 @@ check('Push announcement creation and its audit entry are atomic before queueing
   const send = section(worker, 'async function adminPushSend(c)', 'async function adminPushJobs(c)');
   assert.ok(send.includes('DB.batch(['));
   assert.ok(send.includes("'push.send'"));
+  assert.ok(send.includes('CAST(id AS TEXT),?,? FROM announcements'));
   assert.ok(send.includes('WHERE changes()=1'));
   assert.match(send, /throw new HttpError\(500,\s*'audit_failed'\)/);
   assert.ok(send.indexOf('DB.batch([') < send.indexOf('enqueuePush('));
