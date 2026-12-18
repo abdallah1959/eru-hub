@@ -182,7 +182,7 @@
     setHead(title, sub);
     view.innerHTML = `<div class="center"><span class="mail">${esc(S.emailHint || '')}</span></div>${otpHTML()}<div class="e-err" id="err" role="alert"></div>
       <button class="e-btn block" id="go" style="margin-top:6px">${ar ? 'تأكيد الجهاز والدخول' : 'Verify device and sign in'}</button>
-      <div class="center" style="margin-top:12px"><button type="button" class="e-link" id="bk">${ar ? 'رجوع لتسجيل الدخول' : 'Back to sign in'}</button></div>
+      <div class="center" style="margin-top:12px"><button type="button" class="e-link" id="rs"></button> · <button type="button" class="e-link" id="bk">${ar ? 'رجوع لتسجيل الدخول' : 'Back to sign in'}</button></div>
       <div class="e-hint" style="margin-top:12px;text-align:center">${ar ? 'ما تشاركش الرمز مع أي حد. إدارة ERU Hub مش هتطلبه منك.' : 'Never share this code. ERU Hub staff will never ask you for it.'}</div>`;
     const ob = otpBoxes(submit); ob.ins[0].focus();
     async function submit(code) {
@@ -194,7 +194,9 @@
       } catch (e) { busy(b, false); $('otp').classList.add('bad'); setTimeout(() => $('otp') && $('otp').classList.remove('bad'), 500); ob.clear(); err(e); }
     }
     $('go').onclick = () => ob.val().length === 6 ? submit(ob.val()) : err(ar ? 'اكتب رمز التحقق المكوّن من 6 أرقام.' : 'Enter the 6-digit verification code.');
+    $('rs').onclick = async () => { err(''); try { await E.api('/api/auth/device-resend', { challengeId: S.challengeId }); startCountdown(45); ob.clear(); } catch (e) { err(e); if (e.code === 'otp_wait' && e.data.wait) startCountdown(e.data.wait); } };
     $('bk').onclick = () => go('login');
+    startCountdown(45);
   }
   function vRegister() {
     setHead(d('t_register'), d('s_register'));
