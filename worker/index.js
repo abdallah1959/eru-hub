@@ -2130,7 +2130,9 @@ async function dmRespond(c) {
   } else {
     await db.batch([
       db.prepare("UPDATE dm_conversations SET status='rejected',rejected_at=?,updated_at=? WHERE id=? AND status='request'").bind(t,t,id),
-      db.prepare("UPDATE dm_members SET state='rejected' WHERE conversation_id=? AND EXISTS (SELECT 1 FROM dm_conversations WHERE id=? AND status='rejected')").bind(id,id)
+      db.prepare("UPDATE dm_members SET state='rejected' WHERE conversation_id=? AND EXISTS (SELECT 1 FROM dm_conversations WHERE id=? AND status='rejected')").bind(id,id),
+      // A request that is never accepted has no 24-hour expiry; remove its opening message on rejection.
+      db.prepare("DELETE FROM dm_messages WHERE conversation_id=? AND expires_at IS NULL AND EXISTS (SELECT 1 FROM dm_conversations WHERE id=? AND status='rejected')").bind(id,id)
     ]);
   }
   const after=await db.prepare("SELECT status FROM dm_conversations WHERE id=?").bind(id).first();
@@ -2201,7 +2203,9 @@ async function dmBlock(c) {
   await db.prepare("INSERT OR IGNORE INTO user_blocks (blocker_user_id,blocked_user_id,created_at) VALUES (?,?,?)").bind(me.id,other,Date.now()).run();
   await db.batch([
     db.prepare("UPDATE dm_conversations SET status='blocked',updated_at=? WHERE status IN ('request','accepted') AND user_low_id=? AND user_high_id=?").bind(Date.now(),low,high),
-    db.prepare("UPDATE dm_members SET state='left' WHERE user_id IN (?,?) AND conversation_id IN (SELECT id FROM dm_conversations WHERE status='blocked' AND user_low_id=? AND user_high_id=?)").bind(me.id,other,low,high)
+    db.prepare("UPDATE dm_members SET state='left' WHERE user_id IN (?,?) AND conversation_id IN (SELECT id FROM dm_conversations WHERE status='blocked' AND user_low_id=? AND user_high_id=?)").bind(me.id,other,low,high),
+    // Pending request messages have no expiry until acceptance, so purge them when the pair is blocked.
+    db.prepare("DELETE FROM dm_messages WHERE expires_at IS NULL AND conversation_id IN (SELECT id FROM dm_conversations WHERE status='blocked' AND user_low_id=? AND user_high_id=?)").bind(low,high)
   ]);
   return c.send({ok:true,blocked:true});
 }
