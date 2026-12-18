@@ -116,7 +116,7 @@ check('Registration race reports a taken university ID and cleans its OTP', () =
   const register = section(worker, 'async function authRegister(', 'async function authVerify(');
   const cleanup = register.indexOf("DELETE FROM otps WHERE email=? AND purpose=? AND code_hash=?");
   const duplicate = register.indexOf("SELECT 1 FROM users WHERE uni_id=? AND email<>?");
-  const error = register.indexOf("throw new HttpError(409, 'uni_id_taken')");
+  const error = register.indexOf("throw new HttpError(409, 'uni_id_taken')", duplicate);
   assert.ok(cleanup !== -1 && duplicate > cleanup && error > duplicate);
 });
 check('Open dispute reports are unique per university-ID hash', () => {
