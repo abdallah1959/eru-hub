@@ -199,7 +199,7 @@ check('Duplicate in-app DM notifications do not send duplicate web pushes', () =
   assert.ok(request.includes("accepted?'رسالة جديدة':'طلب مراسلة جديد'"));
   assert.ok(request.includes('messageId:openingMessageId'));
   assert.ok(request.includes("accepted?'accepted':'pending'"));
-  assert.ok(request.includes('const openingMessageId=Number(created[1]?.meta?.last_row_id)||0'));
+  assert.ok(request.includes('const openingMessageId=Number(created[2]?.meta?.last_row_id)||0'));
   const notificationTable = section(schema, 'CREATE TABLE IF NOT EXISTS notifications', 'CREATE INDEX IF NOT EXISTS idx_notifications_user_unread');
   assert.match(notificationTable, /UNIQUE\(user_id,\s*kind,\s*payload_json\)/);
 });
