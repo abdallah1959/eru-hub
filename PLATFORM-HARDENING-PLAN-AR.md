@@ -61,3 +61,21 @@ This branch is an additive foundation for the requested platform upgrade. It is 
 ## Important deployment note
 
 This branch contains only the additive D1 schema and the audit/implementation plan. It does not deploy schema changes, change live user records, or claim feature completion. The migration is intentionally additive and should be applied only after a D1 backup and code paths are ready.
+
+## تحديث التنفيذ — 18 ديسمبر 2026
+
+### المرحلة الأولى: التسجيل والتحقق من البريد
+- أُعدّ Patch لمعالجة التسجيل باستخدام `pending_registrations` بدل إنشاء صف في `users` قبل التحقق.
+- إرسال OTP أصبح شرطًا سابقًا لحفظ طلب التسجيل المعلّق؛ وفي حالة فشل البريد يُحذف OTP الذي لم يتم تسليمه.
+- إنشاء الحساب النهائي وربطه بالـ OTP يتم داخل D1 batch، مع claim أحادي الاستخدام لمنع اعتماد نفس الكود بالتزامن مرتين.
+- إعادة إرسال الكود تدعم طلبات التسجيل المعلّقة، مع الحفاظ على مسار التحقق للحسابات القديمة غير المتحققة.
+- أُضيف اختبار SQL محلي أساسي واختبار JavaScript syntax لنسخة Worker المحلية؛ هذه اختبارات دخانية وليست اختبار تكامل على D1.
+
+**الحالة:** التعديل محفوظ كـ patch في `worker/registration-hardening.patch.js` ولم يُدمج بعد في Worker الإنتاج. يعتمد على تطبيق `schema-upgrade.sql` أولًا على قاعدة اختبار. لم يتم تعديل قاعدة الإنتاج أو نشر Worker في هذه المرحلة.
+
+### ما يلزم قبل النشر
+1. إنشاء نسخة اختبار من D1 وتطبيق migration عليها.
+2. اختبار التسجيل، فشل البريد، إعادة الإرسال، OTP منتهي الصلاحية، الكود الخاطئ، والتحقق المتزامن.
+3. اختبار تسجيل الدخول والحسابات القديمة وOAuth قبل أي نشر.
+4. أخذ نسخة احتياطية من قاعدة الإنتاج ثم اعتماد migration ونشر Worker بموافقة صريحة.
+
