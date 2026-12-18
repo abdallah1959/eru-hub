@@ -1848,27 +1848,37 @@ async function pushSubscribe(c) {
   if (unb64u(s.keys.p256dh).length !== 65 || unb64u(s.keys.auth).length !== 16) throw new HttpError(400, 'bad');
   await rate(c, 'sub:' + clientIp(c), 20, 3600e3);
   const topics = Array.isArray(b.topics) ? b.topics.filter(t => TOPICS.includes(t)).join(',') : 'news,drive,replies,dm';
-  await c.env.DB.prepare(
+  const saved = await c.env.DB.prepare(
     `INSERT INTO push_subs (endpoint,p256dh,auth,user_id,topics,created_at,ua) VALUES (?,?,?,?,?,?,?)
-     ON CONFLICT(endpoint) DO UPDATE SET p256dh=excluded.p256dh, auth=excluded.auth, user_id=COALESCE(excluded.user_id, user_id), fails=0`
+     ON CONFLICT(endpoint) DO UPDATE SET
+       p256dh=excluded.p256dh, auth=excluded.auth,
+       user_id=COALESCE(excluded.user_id,push_subs.user_id), topics=excluded.topics,
+       fails=0
+     WHERE push_subs.user_id IS NULL OR push_subs.user_id=excluded.user_id`
   ).bind(s.endpoint, s.keys.p256dh, s.keys.auth, me ? me.id : null, topics, Date.now(), (c.req.headers.get('User-Agent') || '').slice(0, 100)).run();
+  if (!saved.meta || saved.meta.changes !== 1) throw new HttpError(409, 'push_owner');
   return c.send({ ok: true });
 }
 async function pushUnsubscribe(c) {
+  const me = await authUser(c);
   const b = await bodyOf(c);
-  if (typeof b.endpoint === 'string') await c.env.DB.prepare('DELETE FROM push_subs WHERE endpoint=?').bind(b.endpoint).run();
+  if (typeof b.endpoint !== 'string' || !validPushEndpoint(b.endpoint)) throw new HttpError(400, 'bad');
+  await c.env.DB.prepare('DELETE FROM push_subs WHERE endpoint=? AND user_id=?').bind(b.endpoint, me.id).run();
   return c.send({ ok: true });
 }
 async function pushTopics(c) {
+  const me = await authUser(c);
   const b = await bodyOf(c);
-  if (typeof b.endpoint !== 'string') throw new HttpError(400, 'bad');
+  if (typeof b.endpoint !== 'string' || !validPushEndpoint(b.endpoint)) throw new HttpError(400, 'bad');
   if (Array.isArray(b.topics)) {
-    const topics = b.topics.filter(t => TOPICS.includes(t)).join(',');
-    await c.env.DB.prepare('UPDATE push_subs SET topics=? WHERE endpoint=?').bind(topics, b.endpoint).run();
+    const topics = [...new Set(b.topics.filter(t => TOPICS.includes(t)))].join(',');
+    const changed = await c.env.DB.prepare('UPDATE push_subs SET topics=? WHERE endpoint=? AND user_id=?').bind(topics, b.endpoint, me.id).run();
+    if (!changed.meta || changed.meta.changes !== 1) throw new HttpError(404, 'push_notfound');
     return c.send({ ok: true, topics: topics ? topics.split(',') : [] });
   }
-  const r = await c.env.DB.prepare('SELECT topics FROM push_subs WHERE endpoint=?').bind(b.endpoint).first();
-  return c.send({ ok: true, subscribed: !!r, topics: r ? (r.topics ? r.topics.split(',') : []) : [] });
+  const r = await c.env.DB.prepare('SELECT topics FROM push_subs WHERE endpoint=? AND user_id=?').bind(b.endpoint, me.id).first();
+  if (!r) throw new HttpError(404, 'push_notfound');
+  return c.send({ ok: true, subscribed: true, topics: r.topics ? r.topics.split(',') : [] });
 }
 async function pushTest(c) {
   const me = await authUser(c);
