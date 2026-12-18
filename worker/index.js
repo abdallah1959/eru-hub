@@ -1648,8 +1648,10 @@ async function react(c) {
   const b = await bodyOf(c);
   const id = toInt(b.id), want = b.emoji == null ? null : String(b.emoji), dh = 'u' + me.id;
   if (want !== null && !EMOJIS.includes(want)) throw new HttpError(400, 'bad');
-  const m = id && await c.env.DB.prepare('SELECT id,parent_id,status,visibility,user_id FROM messages WHERE id=?').bind(id).first();
-  if (!m || m.status !== 'approved' || m.visibility !== 'public') throw new HttpError(404, 'notfound');
+  const m = id && await c.env.DB.prepare(`SELECT m.id,m.parent_id,m.status,m.visibility,m.user_id,p.status AS parent_status,p.visibility AS parent_visibility
+    FROM messages m LEFT JOIN messages p ON p.id=m.parent_id WHERE m.id=?`).bind(id).first();
+  if (!m || m.status !== 'approved' || m.visibility !== 'public' ||
+      (m.parent_id && (m.parent_status !== 'approved' || m.parent_visibility !== 'public'))) throw new HttpError(404, 'notfound');
   const cur = await c.env.DB.prepare('SELECT emoji FROM reactions WHERE message_id=? AND device_hash=?').bind(id, dh).first();
   const old = cur ? cur.emoji : null;
   if (old !== want) {
@@ -1672,10 +1674,12 @@ async function report(c) {
   const b = await bodyOf(c);
   const id = toInt(b.id), dh = 'u' + me.id;
   const reason = REASONS.includes(b.reason) ? b.reason : 'other';
-  const m = id && await c.env.DB.prepare(`SELECT m.*, u.role AS ur FROM messages m LEFT JOIN users u ON u.id=m.user_id WHERE m.id=?`).bind(id).first();
-  if (!m || m.status !== 'approved' || m.visibility !== 'public' || m.is_admin || isAdminRole(m.ur)) throw new HttpError(404, 'notfound');
-  const n = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM reports WHERE device_hash=? AND created_at>?').bind(dh, Date.now() - 864e5).first();
-  if (n.n >= LIM.reportsPerDay) throw new HttpError(429, 'daily');
+  const m = id && await c.env.DB.prepare(`SELECT m.*, u.role AS ur,p.status AS parent_status,p.visibility AS parent_visibility
+    FROM messages m LEFT JOIN users u ON u.id=m.user_id LEFT JOIN messages p ON p.id=m.parent_id WHERE m.id=?`).bind(id).first();
+  if (!m || m.status !== 'approved' || m.visibility !== 'public' || m.is_admin || isAdminRole(m.ur) ||
+      (m.parent_id && (m.parent_status !== 'approved' || m.parent_visibility !== 'public'))) throw new HttpError(404, 'notfound');
+  // Use the shared atomic D1 limiter; count-then-insert allowed concurrent requests to exceed the daily quota.
+  await rate(c, 'report:' + me.id, LIM.reportsPerDay, 864e5, 'daily');
   const ins = await c.env.DB.prepare('INSERT OR IGNORE INTO reports (message_id,device_hash,reason,created_at) VALUES (?,?,?,?)').bind(id, dh, reason, Date.now()).run();
   if (!ins.meta.changes) return c.send({ ok: true, dup: true });
   await c.env.DB.prepare('UPDATE messages SET report_count=report_count+1 WHERE id=?').bind(id).run();
