@@ -616,3 +616,12 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - Staging D1 inspection confirmed the actual table CHECK/default contract; there were no existing staging DM report rows to migrate. No schema migration is required.
 - The account-deletion policy currently cascades private conversations, their messages/reactions, and reports tied to the conversation or deleted reporter. This is destructive by design in the current schema; report-evidence retention after account deletion would require an explicit product/privacy policy and schema redesign, not an incidental FK change.
 - No per-message DM delete action exists in the current UI/API. Messages are removed by expiry, rejection/block cleanup for unaccepted requests, or account/conversation cascade. Do not imply users currently have an individual delete-for-everyone control.
+
+
+## DM report review audit atomicity — 2026-12-18
+
+- Review-state transitions now update the report and insert the corresponding dm.report.review audit row in the same D1 batch. The audit insert is conditional on the exact report ID, resulting status, reviewer, and review timestamp written by that transition.
+- If the audit insert fails, the D1 batch is expected to roll back rather than leave a report status change without its audit record. The handler also checks both statement change counts before returning success.
+- Source regression coverage requires the transactional batch and rejects the previous best-effort audit path. Authenticated HTTP and forced audit-insert failure tests remain required on staging.
+- DM report content remains Owner-only and access still uses auditRequired; regular Admins can list metadata and perform permitted status transitions but cannot retrieve snapshot content.
+- Account deletion currently cascades the conversation and reporter references, so associated report evidence is deleted as well. Retention after account deletion remains an explicit privacy/product policy decision; no schema change was made in this update.
