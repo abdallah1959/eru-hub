@@ -2847,14 +2847,21 @@ async function dmAdminReviewReport(c) {
   // dm_reports uses 'open' as its schema default; reports may move open -> reviewing/resolved/dismissed
   // or reviewing -> resolved/dismissed. Terminal decisions cannot be reopened or overwritten.
   const allowedFrom=status==='reviewing' ? "status='open'" : "status IN ('open','reviewing')";
-  const r=await c.env.DB.prepare("UPDATE dm_reports SET status=?,reviewed_at=?,reviewed_by=? WHERE id=? AND "+allowedFrom)
-    .bind(status,Date.now(),me.id,id).run();
-  if(!r.meta||!r.meta.changes) {
+  const reviewedAt=Date.now(),meta=JSON.stringify({status});
+  // Persist the state transition and its audit record in one D1 batch. If audit
+  // insertion fails, the transaction must not leave an unaudited review change.
+  const results=await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE dm_reports SET status=?,reviewed_at=?,reviewed_by=? WHERE id=? AND "+allowedFrom)
+      .bind(status,reviewedAt,me.id,id),
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM dm_reports WHERE id=? AND status=? AND reviewed_by=? AND reviewed_at=?)")
+      .bind(me.id,'dm.report.review',String(id),meta,reviewedAt,id,status,me.id,reviewedAt)
+  ]);
+  if(!results[0]?.meta?.changes) {
     const exists=await c.env.DB.prepare("SELECT status FROM dm_reports WHERE id=?").bind(id).first();
     if(!exists) throw new HttpError(404,'report_not_found');
     throw new HttpError(409,'report_already_closed');
   }
-  await audit(c,me,'dm.report.review',String(id),{status});
+  if(!results[1]?.meta?.changes) throw new HttpError(500,'audit_failed');
   return c.send({ok:true,status});
 }
 async function dmAdminReport(c) {
