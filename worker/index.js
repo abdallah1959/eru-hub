@@ -3083,10 +3083,26 @@ async function dmReact(c) {
   await dmActiveConversation(c,me.id,cid);
   const msg=await db.prepare("SELECT id FROM dm_messages WHERE id=? AND conversation_id=? AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at>?)").bind(mid,cid,Date.now()).first();
   if(!msg) throw new HttpError(404,'message_not_found');
-  if(!emoji) await db.prepare("DELETE FROM dm_message_reactions WHERE message_id=? AND user_id=?").bind(mid,me.id).run();
+  if(!emoji) await db.prepare(`DELETE FROM dm_message_reactions WHERE message_id=? AND user_id=?
+    AND EXISTS (SELECT 1 FROM dm_messages m
+      JOIN dm_conversations dc ON dc.id=m.conversation_id AND dc.status='accepted'
+      JOIN dm_members mine ON mine.conversation_id=dc.id AND mine.user_id=? AND mine.state='accepted'
+      JOIN dm_members other ON other.conversation_id=dc.id AND other.user_id<>mine.user_id AND other.state='accepted'
+      WHERE m.id=? AND m.conversation_id=? AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>?)
+        AND NOT EXISTS (SELECT 1 FROM user_blocks ub WHERE (ub.blocker_user_id=mine.user_id AND ub.blocked_user_id=other.user_id) OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=mine.user_id)))`)
+      .bind(mid,me.id,me.id,mid,cid,Date.now()).run();
   else {
     if(!DM_REACTIONS.has(emoji)) throw new HttpError(400,'emoji');
-    await db.prepare("INSERT INTO dm_message_reactions (message_id,user_id,emoji,created_at) VALUES (?,?,?,?) ON CONFLICT(message_id,user_id) DO UPDATE SET emoji=excluded.emoji,created_at=excluded.created_at").bind(mid,me.id,emoji,Date.now()).run();
+    const changed=await db.prepare(`INSERT INTO dm_message_reactions (message_id,user_id,emoji,created_at)
+      SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM dm_messages m
+        JOIN dm_conversations dc ON dc.id=m.conversation_id AND dc.status='accepted'
+        JOIN dm_members mine ON mine.conversation_id=dc.id AND mine.user_id=? AND mine.state='accepted'
+        JOIN dm_members other ON other.conversation_id=dc.id AND other.user_id<>mine.user_id AND other.state='accepted'
+        WHERE m.id=? AND m.conversation_id=? AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>?)
+          AND NOT EXISTS (SELECT 1 FROM user_blocks ub WHERE (ub.blocker_user_id=mine.user_id AND ub.blocked_user_id=other.user_id) OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=mine.user_id)))
+      ON CONFLICT(message_id,user_id) DO UPDATE SET emoji=excluded.emoji,created_at=excluded.created_at`)
+      .bind(mid,me.id,emoji,Date.now(),me.id,mid,cid,Date.now()).run();
+    if(Number(changed.meta&&changed.meta.changes)!==1) throw new HttpError(403,'dm_unavailable');
   }
   return c.send({ok:true});
 }
