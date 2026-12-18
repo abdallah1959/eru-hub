@@ -14,6 +14,18 @@ const [worker, schema, chat, account, admin, disputePage, core, stagingE2e, stag
   readFile('.github/workflows/staging-authz-e2e.yml', 'utf8')
 ]);
 
+check('Every administrative API route enforces an admin or owner guard', () => {
+  const routes = section(worker, 'const ROUTES = {', '\\n};');
+  const handlers = [...routes.matchAll(/'POST \/api\/admin\/[^']+':\\s*([A-Za-z0-9_$]+)/g)].map(match => match[1]);
+  assert.ok(handlers.length >= 25, 'expected the full administrative route set');
+  for (const handler of handlers) {
+    const start = worker.indexOf('async function ' + handler + '(');
+    assert.notEqual(start, -1, handler + ' handler missing');
+    const header = worker.slice(start, start + 650);
+    assert.match(header, /await (?:requireAdmin|sentinelRequireOwner)\\(/, handler + ' must enforce role authorization');
+  }
+});
+
 function section(source, start, end) {
   const a = source.indexOf(start);
   assert.notEqual(a, -1, `missing section: ${start}`);
