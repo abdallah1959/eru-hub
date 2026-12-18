@@ -35,5 +35,7 @@ jobs:
         run: node --input-type=module --check < worker/index.js
       - name: Parse shared browser JavaScript
         run: node --check core.js
+      - name: Parse staging authorization E2E harness
+        run: node --check worker/staging-authz-e2e.mjs
       - name: Run security regression invariants
         run: node worker/security-invariants.mjs
