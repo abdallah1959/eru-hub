@@ -680,6 +680,23 @@ check('Account deletion and audit insertion are part of the same guarded D1 batc
   assert.ok(del.includes('auditResult=results[results.length-1]'));
   assert.ok(del.includes("throw new HttpError(500,'audit_failed')"));
 });
+check('Content moderation transitions and their audit records are committed together', () => {
+  const act = section(worker, 'async function adminAct(c)', 'async function adminReply(c)');
+  assert.ok(act.includes("setStatus(c, m, 'approved', auditInfo('approve'))"));
+  assert.ok(act.includes("setStatus(c, m, 'hidden', auditInfo('hide'))"));
+  assert.ok(act.includes("adminAuditInsertStatement(DB,me,'msg.dismiss'"));
+  assert.ok(act.includes("adminAuditInsertStatement(DB,me,'msg.publish'"));
+  assert.ok(act.includes("adminAuditInsertStatement(DB,me,'msg.'+b.action"));
+  assert.ok(act.includes("deleteMessage(c, m, auditInfo('delete'))"));
+  assert.ok(act.includes("'user.ban'") && act.includes("'msg.ban'"));
+  assert.ok(!act.includes("await audit(c, me, 'msg.'"));
+  const status = section(worker, 'async function setStatus(c, m, ns, auditInfo=null)', 'async function deleteMessage(c, m, auditInfo=null)');
+  assert.ok(status.includes('adminAuditInsertStatement(DB,auditInfo.actor,auditInfo.action,m.id,auditInfo.meta)'));
+  assert.ok(status.includes('AND changes()=1'));
+  const del = section(worker, 'async function deleteMessage(c, m, auditInfo=null)', '/* ===================== notifications'));
+  assert.ok(del.includes('WHERE changes()>0'));
+  assert.ok(del.includes('AND changes()=1'));
+});
 check('Push announcement creation and its audit entry are atomic before queueing delivery', () => {
   const send = section(worker, 'async function adminPushSend(c)', 'async function adminPushJobs(c)');
   assert.ok(send.includes('DB.batch(['));
