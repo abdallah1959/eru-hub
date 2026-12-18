@@ -300,7 +300,7 @@ function vFacebookVerify() {
   }
   function vReset() {
     setHead(d('t_reset'), d('s_reset'));
-    view.innerHTML = `<div class="center"><span class="mail">${esc(S.uniId ? (S.emailHint || d('recoverSent')) : S.email)}</span></div>${otpHTML()}
+    view.innerHTML = `<div class="center"><span class="mail">${esc(S.uniId ? (S.emailHint || d('recoverSent')) : S.email)}</span></div>${otpHTML()}${mailHintHTML()}
       <label class="e-field"><span>${d('newpw')}</span><div class="e-in"><input id="pw" type="password" class="hasEye" autocomplete="new-password" dir="ltr">${eye()}</div><div class="meter"><i></i><i></i><i></i><i></i></div><div class="mlab">${d('pwHint')}</div></label>
       <div class="e-err" id="err" role="alert"></div><button class="e-btn block" id="go">${d('save')}</button>
       <div class="center" style="margin-top:12px"><button type="button" class="e-link" id="rs"></button> · <button type="button" class="e-link" id="bk">${d('back')}</button></div>`;
