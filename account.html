@@ -181,7 +181,7 @@
     const title = ar ? 'تأكيد تسجيل الدخول' : 'Verify this sign-in';
     const sub = ar ? 'دي أول مرة تدخل من المتصفح ده. بعتنا رمز أمان إلى ' + (S.emailHint || 'بريدك المسجل') : 'This browser is not trusted yet. We sent a security code to ' + (S.emailHint || 'your registered email');
     setHead(title, sub);
-    view.innerHTML = `<div class="center"><span class="mail">${esc(S.emailHint || '')}</span></div>${otpHTML()}${mailHintHTML()}<div class="e-err" id="err" role="alert"></div>
+    view.innerHTML = `<div class="center"><span class="mail">${esc(S.emailHint || '')}</span></div>${otpHTML()}${otpMailHintHTML()}<div class="e-err" id="err" role="alert"></div>
       <button class="e-btn block" id="go" style="margin-top:6px">${ar ? 'تأكيد الجهاز والدخول' : 'Verify device and sign in'}</button>
       <div class="center" style="margin-top:12px"><button type="button" class="e-link" id="rs"></button> · <button type="button" class="e-link" id="bk">${ar ? 'رجوع لتسجيل الدخول' : 'Back to sign in'}</button></div>
       <div class="e-hint" style="margin-top:12px;text-align:center">${ar ? 'ما تشاركش الرمز مع أي حد. إدارة ERU Hub مش هتطلبه منك.' : 'Never share this code. ERU Hub staff will never ask you for it.'}</div>`;
@@ -232,11 +232,11 @@
     });
     return { ins, clear() { ins.forEach(i => { i.value = ''; i.classList.remove('f'); }); ins[0].focus(); }, val };
   }
-  const mailHintHTML = () => `<div class="e-hint" style="margin:10px 0 14px;text-align:center;line-height:1.7">📩 ${d('mailHint')}</div>`;
+  const otpMailHintHTML = () => `<div class="e-hint" style="margin:10px 0 14px;text-align:center;line-height:1.7">📩 ${d('mailHint')}</div>`;
   const otpHTML = () => `<div class="otp" id="otp">${[0, 1, 2, 3, 4, 5].map(i => `<input inputmode="numeric" maxlength="1" ${i === 0 ? 'autocomplete="one-time-code"' : ''} aria-label="${d('code')} ${i + 1}">`).join('')}</div>`;
   function vVerify() {
     setHead(d('t_verify'), d('s_verify'));
-    view.innerHTML = `<div class="center"><span class="mail">${esc(S.email)}</span></div>${otpHTML()}${mailHintHTML()}<div class="e-err" id="err" role="alert"></div>
+    view.innerHTML = `<div class="center"><span class="mail">${esc(S.email)}</span></div>${otpHTML()}${otpMailHintHTML()}<div class="e-err" id="err" role="alert"></div>
       <button class="e-btn block" id="go" style="margin-top:6px">${d('verify')}</button>
       <div class="center" style="margin-top:12px"><button type="button" class="e-link" id="rs"></button> · <button type="button" class="e-link" id="chg">${d('change')}</button></div>`;
     const ob = otpBoxes(submit); ob.ins[0].focus();
@@ -252,7 +252,7 @@
   }
 function vFacebookVerify() {
     setHead(d('t_fb_verify'), d('s_fb_verify'));
-    view.innerHTML = `<div class="center"><span class="mail">${esc(S.emailHint)}</span></div>${otpHTML()}${mailHintHTML()}<div class="e-err" id="err" role="alert"></div>
+    view.innerHTML = `<div class="center"><span class="mail">${esc(S.emailHint)}</span></div>${otpHTML()}${otpMailHintHTML()}<div class="e-err" id="err" role="alert"></div>
       <button class="e-btn block" id="go" style="margin-top:6px">${d('verify')}</button>
       <div class="center" style="margin-top:12px"><button type="button" class="e-link" id="rs"></button> · <button type="button" class="e-link" id="bk">${d('back')}</button></div>`;
     const ob = otpBoxes(submit); ob.ins[0].focus();
@@ -300,7 +300,7 @@ function vFacebookVerify() {
   }
   function vReset() {
     setHead(d('t_reset'), d('s_reset'));
-    view.innerHTML = `<div class="center"><span class="mail">${esc(S.uniId ? (S.emailHint || d('recoverSent')) : S.email)}</span></div>${otpHTML()}${mailHintHTML()}
+    view.innerHTML = `<div class="center"><span class="mail">${esc(S.uniId ? (S.emailHint || d('recoverSent')) : S.email)}</span></div>${otpHTML()}${otpMailHintHTML()}
       <label class="e-field"><span>${d('newpw')}</span><div class="e-in"><input id="pw" type="password" class="hasEye" autocomplete="new-password" dir="ltr">${eye()}</div><div class="meter"><i></i><i></i><i></i><i></i></div><div class="mlab">${d('pwHint')}</div></label>
       <div class="e-err" id="err" role="alert"></div><button class="e-btn block" id="go">${d('save')}</button>
       <div class="center" style="margin-top:12px"><button type="button" class="e-link" id="rs"></button> · <button type="button" class="e-link" id="bk">${d('back')}</button></div>`;
