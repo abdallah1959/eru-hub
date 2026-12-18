@@ -1944,6 +1944,8 @@ async function adminUserAct(c) {
       break;
     }
     case 'unban': {
+      // A regular admin must not reverse an owner's ban of another administrator.
+      if (isAdminRole(u.role) && !ownerOnly) throw new HttpError(403, 'forbidden');
       const identityStatements=await identityBanClearStatements(c,u);
       await DB.batch([DB.prepare('UPDATE users SET banned=0 WHERE id=?').bind(u.id),...identityStatements]);
       break;
