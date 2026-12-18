@@ -2335,7 +2335,7 @@ async function dmRequest(c) {
       db.prepare("INSERT INTO dm_members (conversation_id,user_id,state,joined_at) VALUES (?,?,?,?),(?,?,?,?)")
         .bind(cid,me.id,'accepted',t,cid,recipient.id,accepted?'accepted':'pending',t),
       db.prepare("INSERT INTO dm_messages (conversation_id,sender_id,body,created_at,expires_at) VALUES (?,?,?,?,?)")
-        .bind(cid,me.id,body,t,accepted?t+DM_TTL:null)
+        .bind(cid,me.id,body,t,null)
     ]);
   } catch(e) {
     await db.prepare("DELETE FROM dm_conversations WHERE id=?").bind(cid).run();
@@ -2356,7 +2356,6 @@ async function dmRespond(c) {
     await db.batch([
       db.prepare("UPDATE dm_conversations SET status='accepted',accepted_at=?,updated_at=? WHERE id=? AND status='request' AND EXISTS (SELECT 1 FROM dm_members WHERE conversation_id=? AND user_id=? AND state='pending')").bind(t,t,id,id,me.id),
       db.prepare("UPDATE dm_members SET state='accepted' WHERE conversation_id=? AND EXISTS (SELECT 1 FROM dm_conversations WHERE id=? AND status='accepted')").bind(id,id),
-      db.prepare("UPDATE dm_messages SET expires_at=? WHERE conversation_id=? AND expires_at IS NULL AND EXISTS (SELECT 1 FROM dm_conversations WHERE id=? AND status='accepted')").bind(t+DM_TTL,id,id)
     ]);
   } else {
     await db.batch([
@@ -2374,13 +2373,13 @@ async function dmRespond(c) {
 }
 async function dmConversations(c) {
   const me=await authUser(c),t=Date.now();
-  const rows=await c.env.DB.prepare("SELECT dc.id,dc.status,dc.created_at,dc.accepted_at,dc.last_message_at,mine.state AS my_state,other.id AS other_id,other.username AS other_username,other.name AS other_name,other.avatar_ver AS av,other.avatar_ext AS ae,(SELECT COUNT(*) FROM dm_messages m WHERE m.conversation_id=dc.id AND m.sender_id<>? AND m.deleted_at IS NULL AND m.expires_at>?) AS unread FROM dm_conversations dc JOIN dm_members mine ON mine.conversation_id=dc.id AND mine.user_id=? JOIN dm_members om ON om.conversation_id=dc.id AND om.user_id<>mine.user_id JOIN users other ON other.id=om.user_id WHERE (dc.status='request' OR (dc.status='accepted' AND dc.accepted_at+86400000>?)) AND mine.state IN ('accepted','pending') ORDER BY COALESCE(dc.last_message_at,dc.created_at) DESC LIMIT 100")
-    .bind(me.id,t,t,me.id).all();
+  const rows=await c.env.DB.prepare("SELECT dc.id,dc.status,dc.created_at,dc.accepted_at,dc.last_message_at,mine.state AS my_state,other.id AS other_id,other.username AS other_username,other.name AS other_name,other.avatar_ver AS av,other.avatar_ext AS ae,(SELECT COUNT(*) FROM dm_messages m WHERE m.conversation_id=dc.id AND m.sender_id<>? AND m.read_at IS NULL AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>?)) AS unread FROM dm_conversations dc JOIN dm_members mine ON mine.conversation_id=dc.id AND mine.user_id=? JOIN dm_members om ON om.conversation_id=dc.id AND om.user_id<>mine.user_id JOIN users other ON other.id=om.user_id WHERE dc.status IN ('request','accepted') AND mine.state IN ('accepted','pending') ORDER BY COALESCE(dc.last_message_at,dc.created_at) DESC LIMIT 100")
+    .bind(me.id,t,me.id).all();
   return c.send({ok:true,conversations:(rows.results||[]).map(r=>({id:r.id,status:r.status,myState:r.my_state,createdAt:r.created_at,acceptedAt:r.accepted_at,lastMessageAt:r.last_message_at,unread:r.unread,other:{id:r.other_id,username:r.other_username,name:r.other_name,avatar:r.av>0?'/api/avatar?u='+r.other_id+'&v='+r.av:r.ae||null}}))});
 }
 async function dmActiveConversation(c,uid,cid) {
-  const row=await c.env.DB.prepare("SELECT dc.* FROM dm_conversations dc JOIN dm_members dm ON dm.conversation_id=dc.id AND dm.user_id=? AND dm.state='accepted' WHERE dc.id=? AND dc.status='accepted' AND dc.accepted_at IS NOT NULL AND dc.accepted_at+?>?")
-    .bind(uid,cid,DM_TTL,Date.now()).first();
+  const row=await c.env.DB.prepare("SELECT dc.* FROM dm_conversations dc JOIN dm_members dm ON dm.conversation_id=dc.id AND dm.user_id=? AND dm.state='accepted' WHERE dc.id=? AND dc.status='accepted' AND dc.accepted_at IS NOT NULL")
+    .bind(uid,cid).first();
   if(!row) throw new HttpError(404,'conversation_unavailable');
   if(await dmBlocked(c.env.DB,uid,await dmOtherUser(c.env.DB,cid,uid))) throw new HttpError(403,'dm_unavailable');
   return row;
@@ -2391,23 +2390,23 @@ async function dmMessages(c) {
   const conv=await dmActiveConversation(c,me.id,id),t=Date.now();
   await db.batch([
     db.prepare("UPDATE dm_members SET last_read_at=? WHERE conversation_id=? AND user_id=?").bind(t,id,me.id),
-    db.prepare("UPDATE dm_messages SET read_at=? WHERE conversation_id=? AND sender_id<>? AND read_at IS NULL AND deleted_at IS NULL AND expires_at>?").bind(t,id,me.id,t)
+    db.prepare("UPDATE dm_messages SET read_at=?,expires_at=? WHERE conversation_id=? AND sender_id<>? AND read_at IS NULL AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at>?)").bind(t,t+DM_TTL,id,me.id,t)
   ]);
-  const rows=await db.prepare("SELECT m.id,m.sender_id,m.body,m.created_at,m.delivered_at,m.read_at,(SELECT COUNT(*) FROM dm_message_reactions r WHERE r.message_id=m.id) AS reaction_count,(SELECT r.emoji FROM dm_message_reactions r WHERE r.message_id=m.id AND r.user_id=?) AS my_reaction FROM dm_messages m WHERE m.conversation_id=? AND m.deleted_at IS NULL AND m.expires_at>? AND (?=0 OR m.id<?) ORDER BY m.id DESC LIMIT 50")
+  const rows=await db.prepare("SELECT m.id,m.sender_id,m.body,m.created_at,m.delivered_at,m.read_at,(SELECT COUNT(*) FROM dm_message_reactions r WHERE r.message_id=m.id) AS reaction_count,(SELECT r.emoji FROM dm_message_reactions r WHERE r.message_id=m.id AND r.user_id=?) AS my_reaction FROM dm_messages m WHERE m.conversation_id=? AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>?) AND (?=0 OR m.id<?) ORDER BY m.id DESC LIMIT 50")
     .bind(me.id,id,t,before,before).all();
-  return c.send({ok:true,conversationId:id,expiresAt:conv.accepted_at+DM_TTL,messages:(rows.results||[]).reverse().map(m=>({id:m.id,senderId:m.sender_id,body:m.body,createdAt:m.created_at,deliveredAt:m.delivered_at,readAt:m.read_at,reactionCount:m.reaction_count,myReaction:m.my_reaction||null}))});
+  return c.send({ok:true,conversationId:id,messages:(rows.results||[]).reverse().map(m=>({id:m.id,senderId:m.sender_id,body:m.body,createdAt:m.created_at,deliveredAt:m.delivered_at,readAt:m.read_at,reactionCount:m.reaction_count,myReaction:m.my_reaction||null}))});
 }
 async function dmSend(c) {
   const me=await authUser(c),b=await bodyOf(c),db=c.env.DB,id=toInt(b.conversationId),body=clean(b.body||'');
   if(!id) throw new HttpError(400,'conversation');
   if(!body||body.length>4000) throw new HttpError(400,'message');
   await rate(c,'dm-send:'+me.id,35,300000);
-  const conv=await dmActiveConversation(c,me.id,id),t=Date.now(),expiry=conv.accepted_at+DM_TTL,other=await dmOtherUser(db,id,me.id);
-  const ins=await db.prepare("INSERT INTO dm_messages (conversation_id,sender_id,body,created_at,expires_at) VALUES (?,?,?,?,?)").bind(id,me.id,body,t,expiry).run();
+  const conv=await dmActiveConversation(c,me.id,id),t=Date.now(),other=await dmOtherUser(db,id,me.id);
+  const ins=await db.prepare("INSERT INTO dm_messages (conversation_id,sender_id,body,created_at,expires_at) VALUES (?,?,?,?,NULL)").bind(id,me.id,body,t).run();
   const mid=Number(ins.meta&&ins.meta.last_row_id);
   await db.prepare("UPDATE dm_conversations SET last_message_at=?,updated_at=? WHERE id=? AND status='accepted'").bind(t,t,id).run();
   await dmNotify(c,other,'dm_message','رسالة جديدة','chat.html?c='+id,{conversationId:id,messageId:mid});
-  return c.send({ok:true,message:{id:mid,senderId:me.id,body,createdAt:t,expiresAt:expiry}});
+  return c.send({ok:true,message:{id:mid,senderId:me.id,body,createdAt:t,expiresAt:null}});
 }
 async function dmReact(c) {
   const me=await authUser(c),b=await bodyOf(c),db=c.env.DB,cid=toInt(b.conversationId),mid=toInt(b.messageId),emoji=String(b.emoji||'');
@@ -2496,7 +2495,7 @@ async function dmAdminReport(c) {
 async function dmCleanupTick(env) {
   const t=Date.now();
   await env.DB.prepare("DELETE FROM dm_messages WHERE expires_at IS NOT NULL AND expires_at<=?").bind(t).run();
-  await env.DB.prepare("UPDATE dm_conversations SET status='closed',updated_at=? WHERE status='accepted' AND accepted_at IS NOT NULL AND accepted_at+86400000<=?").bind(t,t).run();
+  // Accepted conversations remain available; each message expires independently 24 hours after its recipient reads it.
 }
 
 /* ===================== router ===================== */
