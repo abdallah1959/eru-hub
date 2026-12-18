@@ -452,6 +452,48 @@ async function sessionReply(c, u, extra, trustedToken, trustedDeviceId) {
   return c.send(result);
 }
 
+async function identityHash(c,type,value) {
+  const normalized=type==='email'?String(value||'').trim().toLowerCase():oneLine(value||'').toLowerCase();
+  if(!normalized) return null;
+  const key=c.env.HASH_SALT||c.env.OTP_SECRET;
+  if(!key) throw new HttpError(503,'server');
+  return hmacHex(key,type+':'+normalized);
+}
+async function identityBanned(c,type,value) {
+  const hash=await identityHash(c,type,value);
+  if(!hash) return false;
+  const row=await c.env.DB.prepare("SELECT id FROM identity_bans WHERE identifier_type=? AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?) LIMIT 1")
+    .bind(type,hash,Date.now()).first();
+  return !!row;
+}
+async function identityBanSet(c,u,actor) {
+  const entries=[];
+  if(u.email) entries.push(['email',u.email]);
+  if(u.uni_id) {
+    const dup=await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE lower(uni_id)=lower(?)").bind(u.uni_id).first();
+    if(dup&&dup.n===1) entries.push(['university_id',u.uni_id]);
+  }
+  const t=Date.now(),st=[];
+  for(const [type,value] of entries) {
+    const hash=await identityHash(c,type,value);
+    st.push(c.env.DB.prepare("INSERT OR IGNORE INTO identity_bans (identifier_type,identifier_hash,reason,active,created_by,created_at) VALUES (?,?, 'account_ban',1,?,?)")
+      .bind(type,hash,actor.id,t));
+  }
+  if(st.length) await c.env.DB.batch(st);
+}
+async function identityBanClear(c,u) {
+  const entries=[];
+  if(u.email) entries.push(['email',u.email]);
+  if(u.uni_id) entries.push(['university_id',u.uni_id]);
+  const t=Date.now(),st=[];
+  for(const [type,value] of entries) {
+    const hash=await identityHash(c,type,value);
+    st.push(c.env.DB.prepare("UPDATE identity_bans SET active=0,revoked_at=? WHERE identifier_type=? AND identifier_hash=? AND active=1")
+      .bind(t,type,hash));
+  }
+  if(st.length) await c.env.DB.batch(st);
+}
+
 /* ---------- endpoints ---------- */
 async function authRegister(c) {
   const b = await bodyOf(c);
@@ -463,6 +505,7 @@ async function authRegister(c) {
   checkPasswordPolicy(b.password, email);
   await rate(c, 'reg:' + clientIp(c), 8, 3600e3);
 
+  if (await identityBanned(c, 'email', email) || await identityBanned(c, 'university_id', uni)) throw new HttpError(403, 'banned');
   const existingUser = await byEmail(c, email);
   if (existingUser && existingUser.email_verified) throw new HttpError(409, 'exists');
   if (existingUser && existingUser.banned) throw new HttpError(403, 'banned');
@@ -533,7 +576,7 @@ async function authVerify(c) {
   } else {
     // Backward compatibility for unverified accounts created before this migration.
     if (!u) throw new HttpError(404, 'notfound');
-    if (u.banned) throw new HttpError(403, 'banned');
+    if (u.banned || await identityBanned(c, 'email', u.email) || await identityBanned(c, 'university_id', u.uni_id)) throw new HttpError(403, 'banned');
     if (u.email_verified) throw new HttpError(409, 'exists');
     const result = await c.env.DB.prepare('UPDATE users SET email_verified=1 WHERE id=? AND email_verified=0').bind(u.id).run();
     if (!result.meta || result.meta.changes !== 1) throw new HttpError(409, 'exists');
@@ -696,7 +739,7 @@ async function authExchange(c) {
   const del = await c.env.DB.prepare('DELETE FROM login_codes WHERE code_hash=? AND expires_at>?').bind(h, Date.now()).run();
   if (!del.meta || del.meta.changes !== 1) throw new HttpError(400, 'bad');
   const u = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(row.user_id).first();
-  if (!u || u.banned || !u.email_verified) throw new HttpError(403, 'banned');
+  if (!u || u.banned || !u.email_verified || await identityBanned(c, 'email', u.email) || await identityBanned(c, 'university_id', u.uni_id)) throw new HttpError(403, 'banned');
   const known = await trustedDevice(c, u.id, b.deviceToken);
   if (known) return sessionReply(c, u, { deviceTrusted: true }, null, known.id);
   return beginDeviceChallenge(c, u);
@@ -798,6 +841,7 @@ async function authComplete(c) {
   const u = await authUser(c);
   const b = await bodyOf(c);
   const uni = validUni(b.uniId);
+  if (await identityBanned(c, 'university_id', uni)) throw new HttpError(403, 'banned');
   const name = b.name ? validName(c, b.name, u) : u.name;
   await c.env.DB.prepare('UPDATE users SET uni_id=?, name=?, profile_done=1 WHERE id=?').bind(uni, name, u.id).run();
   const nu = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(u.id).first();
@@ -901,8 +945,9 @@ async function oauthCallback(c, provider) {
     if (!tj.access_token) return backToSite(c, 'error=token');
     const p = await oauthProfile(provider, tj.access_token);
     if (!p) return backToSite(c, 'error=noemail');
+    if (await identityBanned(c, 'email', p.email)) return backToSite(c, 'error=banned');
     const u = await oauthUser(c, provider, p);
-    if (u.banned) return backToSite(c, 'error=banned');
+    if (u.banned || await identityBanned(c, 'university_id', u.uni_id)) return backToSite(c, 'error=banned');
     await applyRole(c, u);
     const loginCode = randomToken(32);
     await c.env.DB.prepare('INSERT INTO login_codes (code_hash,user_id,expires_at) VALUES (?,?,?)').bind(await sha256hex(loginCode), u.id, Date.now() + 120000).run();
@@ -1742,8 +1787,8 @@ async function adminUserAct(c) {
   switch (b.action) {
     case 'ban':
       if (isAdminRole(u.role) && !ownerOnly) throw new HttpError(403, 'forbidden');
-      await DB.batch([DB.prepare('UPDATE users SET banned=1 WHERE id=?').bind(u.id), DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id)]); break;
-    case 'unban': await DB.prepare('UPDATE users SET banned=0 WHERE id=?').bind(u.id).run(); break;
+      await DB.batch([DB.prepare('UPDATE users SET banned=1 WHERE id=?').bind(u.id), DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id)]); await identityBanSet(c,u,me); break;
+    case 'unban': await DB.prepare('UPDATE users SET banned=0 WHERE id=?').bind(u.id).run(); await identityBanClear(c,u); break;
     case 'promote': if (!ownerOnly) throw new HttpError(403, 'owner_only'); await DB.prepare(`UPDATE users SET role='admin' WHERE id=?`).bind(u.id).run(); break;
     case 'demote': if (!ownerOnly) throw new HttpError(403, 'owner_only'); await DB.prepare(`UPDATE users SET role='user' WHERE id=?`).bind(u.id).run(); break;
     default: throw new HttpError(400, 'bad');
@@ -1947,6 +1992,7 @@ async function adminAppealReview(c) {
   if(status==='approved'&&row.user_id) statements.push(c.env.DB.prepare("UPDATE users SET banned=0 WHERE id=?").bind(row.user_id));
   const results=await c.env.DB.batch(statements);
   if(!results[0]||!results[0].meta||results[0].meta.changes!==1) throw new HttpError(409,'appeal_reviewed');
+  if(status==='approved'&&row.user_id) { const appealedUser=await c.env.DB.prepare('SELECT email,uni_id FROM users WHERE id=?').bind(row.user_id).first(); if(appealedUser) await identityBanClear(c,appealedUser); }
   await audit(c,me,'ban.appeal.'+status,String(id),{userId:row.user_id});
   return c.send({ok:true,status});
 }
