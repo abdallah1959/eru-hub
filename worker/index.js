@@ -2329,6 +2329,8 @@ async function adminUserAct(c) {
       const revokedAt=Date.now();
       const results=await DB.batch([
         DB.prepare('UPDATE users SET banned=1 WHERE id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
+        DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.ban',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)")
+          .bind(me.id,String(u.id),Date.now(),u.id),
         DB.prepare('DELETE FROM sessions WHERE user_id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
          DB.prepare('UPDATE push_subs SET user_id=NULL WHERE user_id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
         DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND '+mutationGuard.sql).bind(revokedAt,u.id,...mutationGuard.values),
@@ -2337,6 +2339,7 @@ async function adminUserAct(c) {
         ...identityStatements
       ]);
       if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'user_changed');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
       break;
     }
     case 'unban': {
@@ -2345,23 +2348,36 @@ async function adminUserAct(c) {
       const identityStatements=await identityBanClearStatements(c,u,mutationGuard);
       const results=await DB.batch([
         DB.prepare('UPDATE users SET banned=0 WHERE id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
+        DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.unban',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)")
+          .bind(me.id,String(u.id),Date.now(),u.id),
         ...identityStatements
       ]);
       if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'user_changed');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
       break;
     }
     case 'promote': {
       if (!ownerOnly) throw new HttpError(403, 'owner_only');
-      const changed = await DB.prepare(`UPDATE users SET role='admin'
-        WHERE id=? AND role='user' AND banned=0 AND ${mutationGuard.sql}`).bind(u.id,...mutationGuard.values).run();
-      if (!changed.meta || changed.meta.changes !== 1) throw new HttpError(409, 'role_changed');
+      const results = await DB.batch([
+        DB.prepare(`UPDATE users SET role='admin'
+          WHERE id=? AND role='user' AND banned=0 AND ${mutationGuard.sql}`).bind(u.id,...mutationGuard.values),
+        DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.promote',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='admin')")
+          .bind(me.id,String(u.id),Date.now(),u.id)
+      ]);
+      if (!results[0]?.meta || results[0].meta.changes !== 1) throw new HttpError(409, 'role_changed');
+      if (!results[1]?.meta || results[1].meta.changes !== 1) throw new HttpError(500, 'audit_failed');
       break;
     }
     case 'demote': {
       if (!ownerOnly) throw new HttpError(403, 'owner_only');
-      const changed = await DB.prepare(`UPDATE users SET role='user'
-        WHERE id=? AND role='admin' AND ${mutationGuard.sql}`).bind(u.id,...mutationGuard.values).run();
-      if (!changed.meta || changed.meta.changes !== 1) throw new HttpError(409, 'role_changed');
+      const results = await DB.batch([
+        DB.prepare(`UPDATE users SET role='user'
+          WHERE id=? AND role='admin' AND ${mutationGuard.sql}`).bind(u.id,...mutationGuard.values),
+        DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.demote',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='user')")
+          .bind(me.id,String(u.id),Date.now(),u.id)
+      ]);
+      if (!results[0]?.meta || results[0].meta.changes !== 1) throw new HttpError(409, 'role_changed');
+      if (!results[1]?.meta || results[1].meta.changes !== 1) throw new HttpError(500, 'audit_failed');
       break;
     }
     default: throw new HttpError(400, 'bad');
@@ -2395,11 +2411,13 @@ async function adminDeleteUser(c) {
     DB.prepare("DELETE FROM push_subs WHERE user_id=? AND "+actorGuard).bind(id,me.id),
     DB.prepare("DELETE FROM avatars WHERE user_id=? AND "+actorGuard).bind(id,me.id),
     DB.prepare("DELETE FROM identities WHERE user_id=? AND "+actorGuard).bind(id,me.id),
-    DB.prepare("DELETE FROM users WHERE id=? AND role<>'owner' AND "+actorGuard).bind(id,me.id)
+    DB.prepare("DELETE FROM users WHERE id=? AND role<>'owner' AND "+actorGuard).bind(id,me.id),
+    DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.delete',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)")
+      .bind(me.id,String(id),Date.now(),me.id)
   ]);
-  const deleted=results[results.length-1];
+  const deleted=results[results.length-2], auditResult=results[results.length-1];
   if(!deleted||!deleted.meta||deleted.meta.changes!==1) throw new HttpError(409,'user_changed');
-  await audit(c,me,'user.delete',id);
+  if(!auditResult||!auditResult.meta||auditResult.meta.changes!==1) throw new HttpError(500,'audit_failed');
   return c.send({ok:true,deleted:true});
 }
 async function adminAdmins(c) {
