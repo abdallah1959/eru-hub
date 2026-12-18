@@ -35,6 +35,17 @@ check('API responses cannot cross an account/session switch', () => {
   assert.ok(session.includes('clearSession(); location.reload();'));
   assert.ok(session.includes("const e = new Error('stale_session')"));
 });
+check('Regular admins cannot read full author email or university ID from moderation message APIs', () => {
+  const row = section(worker, 'function adminRow(c, m, extra, owner = false)', 'const ADM_SQL =');
+  assert.ok(row.includes("owner ? m.ue_mail : maskEmail(m.ue_mail)"));
+  assert.ok(row.includes("owner ? uniId : (uniId ? '••••' + uniId.slice(-2) : '')"));
+  const list = section(worker, 'async function adminList(c)', 'async function adminThread(c)');
+  const thread = section(worker, 'async function adminThread(c)', 'async function adminSummary(c)');
+  assert.ok(list.includes("const me = await requireAdmin(c)"));
+  assert.ok(thread.includes("const me = await requireAdmin(c)"));
+  assert.ok(list.includes("me.role === 'owner'"));
+  assert.ok(thread.includes("me.role === 'owner'"));
+});
 check('Failed password attempts are recorded without storing the submitted identifier', () => {
   const login = section(worker, 'async function authLogin(c)', 'async function beginDeviceChallenge(c, u)');
   assert.equal((login.match(/sentinelEvent\(c, 'login_failed'/g) || []).length, 2);
