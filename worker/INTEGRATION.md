@@ -524,3 +524,11 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 - GitHub Actions run 50368103559 passed Worker ES-module parsing and all 22 structural security invariants.
 - Deployed the combined OAuth-avatar and push-endpoint hardening to isolated staging: deployment 7dfd08d7-14e0-42a2-9cd7-7a73b10b1a0d (Worker version e0b06b12-6f1a-4725-adf5-fd6af7cc941b), 100% traffic. Cloudflare architecture inspection confirmed the staging D1 binding and schedule remain connected.
 - No production Worker, production D1, static frontend, or PR merge was changed. No real push-provider delivery or authenticated browser end-to-end test has been run.
+
+
+## Push subscription ownership hardening — 2026-12-18
+
+- Push subscription upserts now refuse to overwrite a subscription already owned by another account. A subscription created while signed out may be claimed by the account that subsequently signs in; an account-owned subscription cannot be reassigned by a different or anonymous client.
+- Push topic reads/updates and server-side unsubscribe now require an authenticated account and match both the endpoint and the authenticated user ID. Unknown or other-account endpoints return a generic not-found response.
+- The shared logout action now disables/unlinks the current device's push subscription before deleting its session, so the authenticated ownership check remains usable.
+- Added a structural regression invariant covering upsert ownership, topic management, unsubscribe authorization, and logout ordering. These are source-level checks; two-account HTTP/browser tests remain outstanding.
