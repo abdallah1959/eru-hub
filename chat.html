@@ -108,7 +108,7 @@
     if(!active)return;
     $('threadTitle').textContent=active.other.name||active.other.username;
     if(active.status==='request'){
-      try{const r=await E.api('/api/dm/messages',{conversationId:id});drawMessages(r.messages||[]);}catch(e){error(e);}
+      try{const r=await E.api('/api/dm/messages',{conversationId:id});drawMessages(r.messages||[],true);}catch(e){error(e);}
       if(active.myState==='pending'){
         showNotice(tr().incoming,[{label:tr().accept,run:()=>respond('accept')},{label:tr().reject,danger:true,run:()=>respond('reject')}]);
       }else showNotice(tr().outgoing);
@@ -123,13 +123,13 @@
       $('expiry').textContent='';
     }catch(e){error(e);}
   }
-  function drawMessages(messages){
+  function drawMessages(messages,pendingRequest=false){
     const box=$('messages');
     if(!messages.length){box.innerHTML='<div class="chat-empty">'+esc(tr().empty)+'</div>';return;}
     box.innerHTML=messages.map(m=>{
       const mine=Number(m.senderId)===Number(me.id);
       const when=new Date(m.createdAt).toLocaleString(E.L()==='ar'?'ar-EG':'en-GB',{dateStyle:'short',timeStyle:'short'});
-      return '<article class="msg '+(mine?'mine':'theirs')+'"><div>'+esc(m.body)+'</div><div class="msg-meta"><span>'+esc(when)+'</span>'+(mine&&m.readAt?'<span>✓✓</span>':'')+'<button type="button" data-react="'+Number(m.id)+'">'+tr().like+(m.reactionCount?' '+Number(m.reactionCount):'')+'</button></div></article>';
+      return '<article class="msg '+(mine?'mine':'theirs')+'"><div>'+esc(m.body)+'</div><div class="msg-meta"><span>'+esc(when)+'</span>'+(mine&&m.readAt?'<span>✓✓</span>':'')+(!pendingRequest?'<button type="button" data-react="'+Number(m.id)+'">'+tr().like+(m.reactionCount?' '+Number(m.reactionCount):'')+'</button>':'')+'</div></article>';
     }).join('');
     box.querySelectorAll('[data-react]').forEach(btn=>btn.onclick=async()=>{try{await E.api('/api/dm/react',{conversationId:active.id,messageId:Number(btn.dataset.react),emoji:'👍'});const r=await E.api('/api/dm/messages',{conversationId:active.id});drawMessages(r.messages||[]);}catch(e){error(e);}});
     box.scrollTop=box.scrollHeight;
