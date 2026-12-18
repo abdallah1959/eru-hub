@@ -114,3 +114,8 @@ Appeals still require email-delivery and two-account staging tests before deploy
 ### Expired-message report boundary
 
 DM report submission now rejects a referenced message if it is deleted or expired, and the bounded report snapshot selects only messages that are not deleted and either have no expiry (an unaccepted request opening message) or have an expiry later than the current time. This prevents the cron cleanup interval from creating a window where expired private content could still be copied into a new report.
+
+
+## D1 migration verification (staging only)
+
+A separate D1 database named `eru-voice-staging-qa` was created. Its base schema was recreated from production `sqlite_master` DDL only; no production rows were copied. The first migration attempt exposed an invalid table-constraint order in `dm_conversations`; the table-level CHECK was moved after all column definitions. All 37 migration statements then succeeded, and a second full replay also succeeded. Staging checks rejected a duplicate active user pair, reversed pair ordering, invalid conversation status, and oversized DM body. `SELECT * FROM pragma_foreign_key_check` returned no violations. Test users and their linked records were removed; the test appeal row was also explicitly cleaned because its user FK is intentionally SET NULL. These results validate the D1 schema and selected constraints only, not Worker runtime, email, OAuth, push, or browser flows. Production D1 remains untouched.
