@@ -112,8 +112,8 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
       const rows = result.appeals || [];
       const labels = { pending:'قيد المراجعة', approved:'تمت الموافقة', rejected:'مرفوض' };
       $('appeals-list').innerHTML = rows.length ? rows.map(r => {
-        const opts = [['approved','موافقة ورفع الإيقاف'],['rejected','رفض الطلب']]
-          .map(([v,l]) => '<option value="' + v + '"' + (r.status === v ? ' selected' : '') + '>' + l + '</option>').join('');
+        const opts = '<option value="" selected>اختار القرار</option>' + [['approved','موافقة ورفع الإيقاف'],['rejected','رفض الطلب']]
+          .map(([v,l]) => '<option value="' + v + '">' + l + '</option>').join('');
         return '<article class="card2"><div class="row"><b>طلب #' + Number(r.id) + '</b><span class="chip">' + (labels[r.status] || esc(r.status)) + '</span><span class="meta">' + ago(r.created_at) + '</span></div>' +
           '<div class="meta">الحساب: #' + Number(r.user_id || 0) + ' · البريد: <span class="mono">' + esc(r.email || '') + '</span></div>' +
           '<div class="body">' + esc(r.reason) + '</div>' +
@@ -123,6 +123,7 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
       $('appeals-list').querySelectorAll('[data-appeal-save]').forEach(btn => btn.onclick = async () => {
         const id = Number(btn.dataset.appealSave), card = btn.closest('article');
         const status = card.querySelector('[data-appeal-status]').value;
+        if (!status) { E.toast('اختار القرار الأول.', true); return; }
         const adminNote = card.querySelector('[data-appeal-note]').value.trim();
         if (status === 'approved' && !confirm('الموافقة ستلغي إيقاف الحساب. هل تريد المتابعة؟')) return;
         btn.disabled = true;
