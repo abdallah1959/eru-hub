@@ -109,7 +109,9 @@ async function authLogin(c) {
     await c.env.DB.prepare('DELETE FROM auth_challenges WHERE challenge_hash=?').bind(challengeHash).run();
     throw e;
   }
-  return c.send({ ok: true, step: 'device_verification', challengeId, deviceTicket, emailHint: maskEmail(u.email) }, 202);
+  const at = u.email.indexOf('@');
+  const emailHint = at > 1 ? u.email.slice(0, 2) + '***' + u.email.slice(at) : '***';
+  return c.send({ ok: true, step: 'device_verification', challengeId, deviceTicket, emailHint }, 202);
 }
 
 // New endpoint: verifies the new-browser email challenge, then creates the session.
@@ -123,6 +125,8 @@ async function authDeviceVerify(c) {
     WHERE challenge_hash=? AND purpose='new_device' AND consumed_at IS NULL AND expires_at>?`)
     .bind(challengeHash, Date.now()).first();
   if (!ch || !ch.device_token_hash) throw new HttpError(400, 'challenge_expired');
+  const ticket = typeof b.deviceTicket === 'string' ? b.deviceTicket : '';
+  if (ticket.length < 32 || !safeEq(await sha256hex(ticket), ch.device_token_hash)) throw new HttpError(400, 'challenge_expired');
   const u = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(ch.user_id).first();
   if (!u || u.banned || !u.email_verified) throw new HttpError(403, 'auth');
   const otpHash = await checkOtp(c, u.email, 'new_device', b.code, false);
@@ -138,8 +142,6 @@ async function authDeviceVerify(c) {
     .bind(u.id, ch.device_token_hash, 'متصفح موثوق', signals.uaHash, signals.ipHash, signals.ipHash, t, t, t + 90 * 86400000, ch.id, t);
   const results = await c.env.DB.batch([claim, consumeOtp, insertDevice]);
   if (!results[0]?.meta || results[0].meta.changes !== 1) throw new HttpError(400, 'challenge_expired');
-  const ticket = typeof b.deviceTicket === 'string' ? b.deviceTicket : '';
-  if (ticket.length < 32 || !safeEq(await sha256hex(ticket), ch.device_token_hash)) throw new HttpError(400, 'challenge_expired');
   // A ticket is returned only to the browser that initiated this challenge.
   const result = await sessionReply(c, u, { deviceTrusted: true }, ticket);
   try {
