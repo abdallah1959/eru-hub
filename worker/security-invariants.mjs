@@ -149,6 +149,16 @@ check('OAuth callback binds and atomically consumes browser state', () => {
 });
 
 
+check('OAuth avatar imports are restricted to provider hosts and cannot follow redirects', () => {
+  assert.match(worker, /function trustedAvatarUrl\\(provider, value\\)/);
+  assert.match(worker, /provider === 'google'[\\s\\S]{0,220}googleusercontent\\.com/);
+  assert.match(worker, /provider === 'facebook'[\\s\\S]{0,220}fbcdn\\.net'[\\s\\S]{0,80}fbsbx\\.com/);
+  assert.match(worker, /provider === 'github'[\\s\\S]{0,120}avatars\\.githubusercontent\\.com/);
+  assert.match(worker, /redirect: 'manual'/);
+  assert.doesNotMatch(worker, /redirect: 'follow'/);
+  assert.match(worker, /if \\(trustedAvatarUrl\\(provider, p\\.picture\\)\\)/);
+  assert.match(worker, /async function importAvatar\\(c, userId, provider, url\\)/);
+});
 check('Facebook email is independently verified before identity linking', () => {
   const profile = section(worker, 'async function oauthProfile(', 'async function oauthUser(');
   assert.match(profile, /emailVerified: false/);
