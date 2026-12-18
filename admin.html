@@ -264,7 +264,7 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
       return `<div class="card2"><div class="row">${E.avatar(u, 44)}<div style="flex:1;min-width:0"><span class="nm">${esc(u.name)}</span> ${role} ${u.banned ? '<span class="chip r">🚫 موقوف</span>' : ''} ${u.verified ? '' : '<span class="chip w">بريد غير مؤكد</span>'}
         <div class="meta mono">@${esc(u.username)} · ${esc(u.email)}</div></div></div>
         <div class="row" style="margin-top:8px"><span class="chip b">🎓 ${esc(u.uniId || '—')}</span>${u.dupUni ? '<span class="chip w">⚠️ رقم جامعة مكرر</span>' : ''}<span class="chip">انضم ${ago(u.created)}</span><span class="chip">آخر دخول ${ago(u.lastLogin)}</span></div>
-        <div class="acts">${u.role === 'owner' ? '' : (u.banned ? btn('unban', '✅ فك الحظر') : btn('ban', '🚫 حظر', 'danger')) + (isOwner() ? (u.role === 'admin' ? btn('demote', '⬇️ شيل الإشراف', 'ghost') : btn('promote', '🛡️ خليه مشرف', 'ghost')) : '')}</div></div>`;
+        <div class="acts">${u.role === 'owner' ? '' : (u.banned ? btn('unban', '✅ فك الحظر') : btn('ban', '🚫 حظر', 'danger')) + (isOwner() ? (u.role === 'admin' ? btn('demote', '⬇️ شيل الإشراف', 'ghost') : btn('promote', '🛡️ خليه مشرف', 'ghost')) + btn('delete', '🗑️ حذف الحساب', 'danger') : '')}</div></div>`;
     }).join('') : '<div class="empty">مفيش نتايج.</div>';
   }
 
@@ -374,7 +374,7 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
       return;
     }
     const ub = e.target.closest('button[data-ua]');
-    if (ub) { const a = ub.dataset.ua; if (a === 'ban' && !confirm('تحظر العضو ده؟')) return; try { await call('/api/admin/user-act', { id: +ub.dataset.id, action: a }); E.toast('تمام ✅'); refresh(true); } catch (er) { bad(er); } return; }
+    if (ub) { const a = ub.dataset.ua; if (a === 'ban' && !confirm('تحظر العضو ده؟')) return; if (a === 'delete' && !confirm('حذف الحساب نهائيًا؟ سيتم حذف بيانات الحساب الخاصة وقد تُحوّل المنشورات العامة إلى حساب محذوف.')) return; try { if (a === 'delete') await call('/api/admin/user-delete', { id: +ub.dataset.id }); else await call('/api/admin/user-act', { id: +ub.dataset.id, action: a }); E.toast('تمام ✅'); refresh(true); } catch (er) { bad(er); } return; }
     const ad = e.target.closest('[data-ad]'); if (ad) { try { await call('/api/admin/announce-delete', { id: +ad.dataset.ad }); refresh(true); } catch (er) { bad(er); } return; }
     const inv = e.target.closest('[data-inv]'); if (inv) { try { await call('/api/admin/remove-invite', { email: inv.dataset.inv }); refresh(true); } catch (er) { bad(er); } }
   });
