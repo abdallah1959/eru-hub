@@ -470,7 +470,9 @@ async function sendOtp(c, email, purpose, name) {
         ? { subject: 'طلب مراجعة إيقاف الحساب — ERU Hub', title: 'تأكيد طلب المراجعة', body: 'استخدم الرمز ده لتأكيد ملكيتك للبريد وإرسال طلب مراجعة إيقاف الحساب.' }
         : purpose.startsWith('uni_dispute:')
           ? { subject: 'بلاغ رقم الجامعة — ERU Hub', title: 'تأكيد البريد لإرسال البلاغ', body: 'استخدم الرمز ده لتأكيد بريد التواصل وإرسال بلاغ مراجعة رقم الجامعة.' }
-          : { subject: 'استعادة كلمة المرور — ERU Hub', title: 'استعادة كلمة المرور', body: 'اكتب الرمز ده في الموقع عشان تختار كلمة مرور جديدة.' };
+          : purpose.startsWith('oauth_facebook:')
+            ? { subject: 'تأكيد البريد لتسجيل الدخول عبر Facebook — ERU Hub', title: 'أكّد بريدك لإكمال تسجيل الدخول', body: 'استخدم الرمز ده لتأكيد ملكيتك للبريد وإكمال تسجيل الدخول عبر Facebook.' }
+            : { subject: 'استعادة كلمة المرور — ERU Hub', title: 'استعادة كلمة المرور', body: 'اكتب الرمز ده في الموقع عشان تختار كلمة مرور جديدة.' };
   try {
     await sendMail(c, email, copy.subject, mailHtml(copy.title, copy.body, code, 'الرمز صالح 10 دقايق. لا تشاركه مع أي شخص، حتى لو ادّعى إنه من إدارة ERU Hub.'), `${code}\\nالرمز صالح 10 دقايق.`);
   } catch (e) {
@@ -1095,7 +1097,7 @@ async function oauthProfile(provider, access) {
     const r = await fetch('https://graph.facebook.com/v27.0/me?' + q.toString());
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.id || typeof j.email !== 'string' || !isEmail(j.email.trim())) return null;
-    return { id: String(j.id), email: j.email.trim().toLowerCase(), emailVerified: true, name: j.name || '', login: '', picture: j.picture && j.picture.data && !j.picture.data.is_silhouette ? j.picture.data.url : '' };
+    return { id: String(j.id), email: j.email.trim().toLowerCase(), emailVerified: false, name: j.name || '', login: '', picture: j.picture && j.picture.data && !j.picture.data.is_silhouette ? j.picture.data.url : '' };
   }
   if (provider === 'google') {
     const r = await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { Authorization: 'Bearer ' + access } });
@@ -1182,6 +1184,28 @@ async function oauthUser(c, provider, p) {
   return DB.prepare('SELECT * FROM users WHERE id=?').bind(u.id).first();
 }
 
+async function oauthFacebookVerify(c) {
+  const b = await bodyOf(c), token = typeof b.token === 'string' ? b.token : '';
+  const code = String(b.code || '').replace(/\D/g, '');
+  if (token.length < 32 || token.length > 80 || !/^[0-9]{6}$/.test(code)) throw new HttpError(400, 'oauth_pending');
+  await rate(c, 'oauth-facebook-verify:' + clientIp(c), 10, 3600000);
+  const tokenHash = await sha256hex(token), now = Date.now();
+  const pending = await c.env.DB.prepare("SELECT * FROM oauth_pending WHERE token_hash=? AND provider='facebook' AND expires_at>?").bind(tokenHash, now).first();
+  if (!pending) throw new HttpError(400, 'oauth_pending_expired');
+  await checkOtp(c, pending.email, 'oauth_facebook:' + tokenHash, code);
+  const claimed = await c.env.DB.prepare("DELETE FROM oauth_pending WHERE token_hash=? AND provider='facebook' AND expires_at>? RETURNING provider_id,email,name,picture,next")
+    .bind(tokenHash, Date.now()).first();
+  if (!claimed) throw new HttpError(409, 'oauth_pending_used');
+  const profile = { id: claimed.provider_id, email: claimed.email, emailVerified: true, name: claimed.name, picture: claimed.picture, login: '' };
+  const u = await oauthUser(c, 'facebook', profile);
+  if (u.banned || await identityBanned(c, 'university_id', u.uni_id)) throw new HttpError(403, 'banned');
+  await applyRole(c, u);
+  const loginCode = randomToken(32);
+  await c.env.DB.prepare('INSERT INTO login_codes (code_hash,user_id,expires_at) VALUES (?,?,?)')
+    .bind(await sha256hex(loginCode), u.id, Date.now() + 120000).run();
+  return c.send({ ok: true, code: loginCode, next: claimed.next || '' });
+}
+
 async function oauthCallback(c, provider) {
   const cfg = OAUTH[provider], q = c.url.searchParams;
   const fail = reason => backToSite(c, 'error=' + reason, provider);
@@ -1205,6 +1229,21 @@ async function oauthCallback(c, provider) {
     const p = await oauthProfile(provider, tj.access_token);
     if (!p) return fail('noemail');
     if (await identityBanned(c, 'email', p.email)) return fail('banned');
+    if (provider === 'facebook') {
+      // Meta's Graph API exposes the profile email field but does not return an
+      // explicit email_verified claim. Verify mailbox ownership through ERU OTP
+      // before linking the provider identity or creating an account.
+      const pendingToken = randomToken(32), pendingHash = await sha256hex(pendingToken);
+      const purpose = 'oauth_facebook:' + pendingHash, now = Date.now();
+      await c.env.DB.prepare('INSERT INTO oauth_pending (token_hash,provider,provider_id,email,name,picture,next,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?)')
+        .bind(pendingHash, 'facebook', p.id, p.email, p.name || '', p.picture || '', st.next || '', now, now + 10 * 60e3).run();
+      try { await sendOtp(c, p.email, purpose, p.name); }
+      catch (e) {
+        await c.env.DB.prepare('DELETE FROM oauth_pending WHERE token_hash=?').bind(pendingHash).run();
+        return fail(e instanceof HttpError && e.code === 'mail_unconfigured' ? 'mail_unconfigured' : 'mail');
+      }
+      return backToSite(c, 'facebook_verify=' + pendingToken + '&emailHint=' + encodeURIComponent(maskEmail(p.email)) + '&next=' + encodeURIComponent(st.next || ''), provider);
+    }
     const u = await oauthUser(c, provider, p);
     if (u.banned || await identityBanned(c, 'university_id', u.uni_id)) return fail('banned');
     await applyRole(c, u);
@@ -2665,6 +2704,7 @@ async function dmAdminReport(c) {
 async function dmCleanupTick(env) {
   const t=Date.now();
   await env.DB.prepare("DELETE FROM dm_messages WHERE expires_at IS NOT NULL AND expires_at<=?").bind(t).run();
+  await env.DB.prepare('DELETE FROM oauth_pending WHERE expires_at<=?').bind(t).run();
   // Accepted conversations remain available; each message expires independently 24 hours after its recipient reads it.
 }
 
@@ -2679,7 +2719,7 @@ const ROUTES = {
   'POST /api/uni-id/dispute/request': uniIdDisputeRequest, 'POST /api/uni-id/dispute/submit': uniIdDisputeSubmit,
   'POST /api/admin/uni-id/disputes': adminUniIdDisputes, 'POST /api/admin/uni-id/dispute/review': adminUniIdDisputeReview,
   'POST /api/auth/register': authRegister, 'POST /api/auth/verify': authVerify, 'POST /api/auth/resend': authResend,
-  'POST /api/auth/login': authLogin, 'POST /api/auth/forgot': authForgot, 'POST /api/auth/reset': authReset, 'POST /api/auth/forgot-id': authForgotByUni, 'POST /api/auth/reset-by-id': authResetByUni,
+  'POST /api/auth/login': authLogin, 'POST /api/auth/forgot': authForgot, 'POST /api/auth/reset': authReset, 'POST /api/auth/forgot-id': authForgotByUni, 'POST /api/auth/reset-by-id': authResetByUni, 'POST /api/auth/facebook/verify': oauthFacebookVerify,
   'POST /api/auth/device-verify': authDeviceVerify, 'POST /api/auth/device-resend': authDeviceResend,
   'POST /api/auth/devices': authDevices, 'POST /api/auth/device-revoke': authDeviceRevoke,
   'POST /api/auth/logout': authLogout, 'POST /api/auth/logout-all': authLogoutAll, 'POST /api/auth/exchange': authExchange, 'POST /api/auth/complete': authComplete,
