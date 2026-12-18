@@ -410,21 +410,21 @@ async function sendOtp(c, email, purpose, name) {
   const code = randomCode();
   const key = c.env.OTP_SECRET || c.env.HASH_SALT || 'eru-otp';
   const hash = await hmacHex(key, `${email}|${purpose}|${code}`);
+  const expiresAt = Date.now() + LIM.otpTtl;
   await c.env.DB.prepare('INSERT OR REPLACE INTO otps (email,purpose,code_hash,expires_at,attempts,created_at) VALUES (?,?,?,?,0,?)')
-    .bind(email, purpose, hash, Date.now() + LIM.otpTtl, Date.now()).run();
-  const verify = purpose === 'verify';
+    .bind(email, purpose, hash, expiresAt, Date.now()).run();
+  const copy = purpose === 'verify'
+    ? { subject: 'تأكيد البريد الإلكتروني — ERU Hub', title: 'أكّد بريدك الإلكتروني', body: `أهلاً ${name || ''}، اكتب الرمز ده في الموقع عشان نأكد إن البريد بتاعك.` }
+    : purpose === 'new_device'
+      ? { subject: 'تسجيل دخول من جهاز جديد — ERU Hub', title: 'تأكيد جهاز جديد', body: `أهلاً ${name || ''}، فيه محاولة تسجيل دخول لحسابك من متصفح أو جهاز جديد. استخدم الرمز داخل ERU Hub لو إنت صاحب المحاولة.` }
+      : { subject: 'استعادة كلمة المرور — ERU Hub', title: 'استعادة كلمة المرور', body: 'اكتب الرمز ده في الموقع عشان تختار كلمة مرور جديدة.' };
   try {
-    await sendMail(c, email,
-      verify ? `${code} هو رمز التحقق الخاص بك — ERU Hub` : `${code} هو رمز استعادة كلمة المرور — ERU Hub`,
-      mailHtml(verify ? 'أكّد بريدك الإلكتروني' : 'استعادة كلمة المرور',
-        verify ? `أهلاً ${name || ''}، اكتب الرمز ده في الموقع عشان نأكد إن البريد بتاعك.` : `اكتب الرمز ده في الموقع عشان تختار كلمة مرور جديدة.`,
-        code, 'الرمز صالح 10 دقايق. لو إنت مطلبتوش، تجاهل الرسالة وماتقولوش لحد.'),
-      `${code}\nالرمز صالح 10 دقايق.`);
+    await sendMail(c, email, copy.subject, mailHtml(copy.title, copy.body, code, 'الرمز صالح 10 دقايق. لا تشاركه مع أي شخص، حتى لو ادّعى إنه من إدارة ERU Hub.'), `${code}\\nالرمز صالح 10 دقايق.`);
   } catch (e) {
     await c.env.DB.prepare('DELETE FROM otps WHERE email=? AND purpose=? AND code_hash=?').bind(email, purpose, hash).run();
     throw e;
   }
-  return { hash, expiresAt: Date.now() + LIM.otpTtl };
+  return { hash, expiresAt };
 }
 
 async function checkOtp(c, email, purpose, code, consume = true) {
@@ -563,6 +563,33 @@ async function authResend(c) {
   }
   return c.send({ ok: true });
 }
+
+async function deviceHash(c, value) {
+  return sha256hex(String(value || ''));
+}
+async function clientSignalHashes(c) {
+  const ua = (c.req.headers.get('User-Agent') || '').slice(0, 500);
+  const ip = clientIp(c);
+  const salt = c.env.HASH_SALT || c.env.OTP_SECRET || 'eru-signal';
+  return {
+    uaHash: await hmacHex(salt, 'ua|' + ua),
+    ipHash: await hmacHex(salt, 'ip|' + ip)
+  };
+}
+async function trustedDevice(c, userId, rawToken) {
+  if (typeof rawToken !== 'string' || rawToken.length < 32 || rawToken.length > 100) return null;
+  const hash = await deviceHash(c, rawToken);
+  const row = await c.env.DB.prepare(`SELECT * FROM trusted_devices
+    WHERE user_id=? AND token_hash=? AND revoked_at IS NULL AND expires_at>?`)
+    .bind(userId, hash, Date.now()).first();
+  if (!row) return null;
+  const signals = await clientSignalHashes(c);
+  if (!row.ua_hash || !safeEq(row.ua_hash, signals.uaHash)) return null;
+  await c.env.DB.prepare('UPDATE trusted_devices SET last_seen=?,last_ip_hash=?,ua_hash=? WHERE id=?')
+    .bind(Date.now(), signals.ipHash, signals.uaHash, row.id).run();
+  return row;
+}
+
 
 let DUMMY_HASH = null;
 async function authLogin(c) {
