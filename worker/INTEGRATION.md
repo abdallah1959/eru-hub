@@ -380,3 +380,6 @@ The D1-backed `rate()` helper now performs quota evaluation and insertion in one
 
 ### Dispute OTP binding clarification
 - The dispute OTP purpose now includes the HMAC of the exact six-digit university ID. A code requested for one ID cannot be submitted with a different ID, even if the same contact e-mail is used. The email content uses the same dedicated dispute template for these scoped purposes.
+
+## Admin appeal-list runtime reference fix
+- The admin appeal listing now retains the authenticated admin object returned by `requireAdmin()` before applying owner-only versus masked e-mail output. Previously the handler referenced an undeclared `me` variable and would fail at runtime when listing appeals. This was a source-level correction; the route still needs staging verification.
