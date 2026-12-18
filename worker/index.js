@@ -2900,17 +2900,19 @@ async function dmRequest(c) {
   const cid=Number(ins.meta&&ins.meta.last_row_id);
   if(!cid) throw new HttpError(500,'dm_create');
   try {
-    await db.batch([
+    const created=await db.batch([
       db.prepare("INSERT INTO dm_members (conversation_id,user_id,state,joined_at) VALUES (?,?,?,?),(?,?,?,?)")
         .bind(cid,me.id,'accepted',t,cid,recipient.id,accepted?'accepted':'pending',t),
       db.prepare("INSERT INTO dm_messages (conversation_id,sender_id,body,created_at,expires_at) VALUES (?,?,?,?,?)")
         .bind(cid,me.id,body,t,null)
     ]);
+    const openingMessageId=Number(created[1]?.meta?.last_row_id)||0;
+    if(!openingMessageId) throw new HttpError(500,'dm_create');
   } catch(e) {
     await db.prepare("DELETE FROM dm_conversations WHERE id=?").bind(cid).run();
     throw e;
   }
-  await dmNotify(c,recipient.id,'dm_request','طلب مراسلة جديد','chat.html?c='+cid,{conversationId:cid});
+  await dmNotify(c,recipient.id,accepted?'dm_message':'dm_request',accepted?'رسالة جديدة':'طلب مراسلة جديد','chat.html?c='+cid,accepted?{conversationId:cid,messageId:openingMessageId}:{conversationId:cid});
   return c.send({ok:true,conversationId:cid,status:accepted?'accepted':'request'});
 }
 async function dmRespond(c) {
