@@ -438,6 +438,18 @@ check('Login and recovery resist account enumeration and charge rate limits befo
   assert.equal((resend.match(/catch \(_\) \{\}/g) || []).length, 3, 'all resend branches must keep delivery failures indistinguishable');
   assert.ok(account.includes("go('reset', { uniId: value, email: '', emailHint: '' })"));
 });
+check('Post reactions are atomic, derived from reaction rows and recheck public visibility at write time', () => {
+  const reaction = section(worker, 'async function react(c)', 'async function report(c)');
+  assert.ok(reaction.includes('await c.env.DB.batch(statements)'));
+  assert.ok(reaction.includes('json_group_object(emoji,n)'));
+  assert.ok(reaction.includes('FROM reactions WHERE message_id=messages.id GROUP BY emoji'));
+  assert.ok(reaction.includes('FROM json_each(messages.react_json)'));
+  assert.ok(reaction.includes("m.status='approved' AND m.visibility='public'"));
+  assert.ok(reaction.includes("p.status='approved' AND p.visibility='public'"));
+  assert.ok(reaction.includes("WHERE id=? AND status='approved' AND visibility='public'"));
+  assert.ok(reaction.includes("Number(results[1].meta.changes) !== 1"));
+  assert.ok(!reaction.includes("SELECT emoji FROM reactions WHERE message_id=? AND device_hash=?"));
+});
 check('Registration race reports a taken university ID and cleans its OTP', () => {
   const register = section(worker, 'async function authRegister(', 'async function authVerify(');
   const cleanup = register.indexOf("DELETE FROM otps WHERE email=? AND purpose=? AND code_hash=?");
