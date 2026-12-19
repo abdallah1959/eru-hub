@@ -421,8 +421,9 @@ check('Pending DM UI does not offer reactions before acceptance', () => {
 check('University IDs require exactly six ASCII digits', () => {
   assert.match(worker, /function validUni\(v\)[\s\S]{0,160}\/\^\[0-9\]\{6\}\$\//);
 });
-check('Six-digit IDs are unique for users and pending registrations', () => {
-  assert.match(schema, /CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uni_id_six_unique/);
+check('Legacy six-digit user IDs are preserved while new pending registrations stay unique', () => {
+  assert.match(schema, /CREATE INDEX IF NOT EXISTS idx_users_uni_id_six_lookup/);
+  assert.doesNotMatch(schema, /CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uni_id_six_lookup/);
   assert.match(schema, /CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_registrations_uni_id_six_unique/);
 });
 check('Registration verification rechecks email and university identity bans in the account write', () => {
