@@ -11,6 +11,7 @@ on:
       - ".github/workflows/staging-authz-e2e.yml"
   push:
     branches:
+      - "main"
       - "feature/platform-hardening"
     paths:
       - "worker/**"
