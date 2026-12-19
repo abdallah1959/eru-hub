@@ -1899,20 +1899,45 @@ async function report(c) {
   const b = await bodyOf(c);
   const id = toInt(b.id), dh = 'u' + me.id;
   const reason = REASONS.includes(b.reason) ? b.reason : 'other';
-  const m = id && await c.env.DB.prepare(`SELECT m.*, u.role AS ur,p.status AS parent_status,p.visibility AS parent_visibility
-    FROM messages m LEFT JOIN users u ON u.id=m.user_id LEFT JOIN messages p ON p.id=m.parent_id WHERE m.id=?`).bind(id).first();
-  if (!m || m.status !== 'approved' || m.visibility !== 'public' || m.is_admin || isAdminRole(m.ur) ||
-      (m.parent_id && (m.parent_status !== 'approved' || m.parent_visibility !== 'public'))) throw new HttpError(404, 'notfound');
-  // Use the shared atomic D1 limiter; count-then-insert allowed concurrent requests to exceed the daily quota.
+  if (!id) throw new HttpError(404, 'notfound');
   await rate(c, 'report:' + me.id, LIM.reportsPerDay, 864e5, 'daily');
-  const ins = await c.env.DB.prepare('INSERT OR IGNORE INTO reports (message_id,device_hash,reason,created_at) VALUES (?,?,?,?)').bind(id, dh, reason, Date.now()).run();
-  if (!ins.meta.changes) return c.send({ ok: true, dup: true });
-  await c.env.DB.prepare('UPDATE messages SET report_count=report_count+1 WHERE id=?').bind(id).run();
-  const cnt = (await c.env.DB.prepare('SELECT report_count FROM messages WHERE id=?').bind(id).first()).report_count;
-  let hidden = false;
-  if (cnt >= LIM.autoHide) { await setStatus(c, { ...m, report_count: cnt }, 'hidden'); hidden = true; }
-  if (cnt === 1 || hidden) tg(c, `${hidden ? '🙈 اتخفت أوتوماتيك' : '⚑ بلاغ جديد'} (${cnt}) — ${REASON_LABEL[reason]}\n${m.nick}: ${m.body.slice(0, 200)}\n\n${adminLink(c)}`);
-  return c.send({ ok: true, hidden });
+  const now = Date.now();
+  const visible = `EXISTS (SELECT 1 FROM messages m
+    LEFT JOIN users u ON u.id=m.user_id
+    LEFT JOIN messages p ON p.id=m.parent_id
+    WHERE m.id=? AND m.status='approved' AND m.visibility='public'
+      AND m.is_admin=0 AND (u.role IS NULL OR u.role='user')
+      AND (m.parent_id IS NULL OR (p.status='approved' AND p.visibility='public')))`;
+  const results = await c.env.DB.batch([
+    c.env.DB.prepare(`INSERT OR IGNORE INTO reports (message_id,device_hash,reason,created_at)
+      SELECT ?,?,?,? WHERE ${visible}`).bind(id,dh,reason,now,id),
+    c.env.DB.prepare(`UPDATE messages SET report_count=report_count+1
+      WHERE id=? AND changes()=1 AND status='approved' AND visibility='public'
+        AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0 OR id IS NULL)`).bind(id,me.id),
+    c.env.DB.prepare(`UPDATE messages SET status='hidden'
+      WHERE id=? AND changes()=1 AND report_count>=? AND status='approved' AND visibility='public'`)
+      .bind(id,LIM.autoHide),
+    c.env.DB.prepare(`UPDATE messages SET reply_count=MAX(0,reply_count-1),score=MAX(0,score-2)
+      WHERE id=(SELECT parent_id FROM messages WHERE id=?) AND changes()=1`).bind(id)
+  ]);
+  const inserted = Number(results[0]?.meta?.changes||0);
+  if (!inserted) {
+    const current = await c.env.DB.prepare(`SELECT 1 FROM messages m
+      LEFT JOIN users u ON u.id=m.user_id LEFT JOIN messages p ON p.id=m.parent_id
+      WHERE m.id=? AND m.status='approved' AND m.visibility='public' AND m.is_admin=0
+        AND (u.role IS NULL OR u.role='user')
+        AND (m.parent_id IS NULL OR (p.status='approved' AND p.visibility='public'))`).bind(id).first();
+    if (!current) throw new HttpError(404,'notfound');
+    return c.send({ok:true,dup:true});
+  }
+  if (!results[1]?.meta || Number(results[1].meta.changes)!==1) throw new HttpError(409,'message_changed');
+  const cntRow = await c.env.DB.prepare('SELECT report_count FROM messages WHERE id=?').bind(id).first();
+  const hidden = Number(results[2]?.meta?.changes||0)===1;
+  if (cntRow && (cntRow.report_count===1 || hidden)) {
+    const m = await c.env.DB.prepare('SELECT nick,body FROM messages WHERE id=?').bind(id).first();
+    if (m) tg(c, `${hidden ? '🙈 اتخفت أوتوماتيك' : '⚑ بلاغ جديد'} (${cntRow.report_count}) — ${REASON_LABEL[reason]}\\n${m.nick}: ${m.body.slice(0,200)}\\n\\n${adminLink(c)}`);
+  }
+  return c.send({ok:true,hidden});
 }
 async function deleteOwn(c) {
   const me = await authUser(c);
