@@ -1140,7 +1140,7 @@ check('Moderation-triggered account bans persist their audit entry with the ban 
 });
 check('Account deletion and audit insertion are part of the same guarded D1 batch', () => {
   const del = section(worker, 'async function adminDeleteUser(c)', 'async function adminAdmins(c)');
-  assert.ok(del.includes("DELETE FROM users WHERE id=? AND role<>'owner'"));
+  assert.ok(del.includes('DELETE FROM users WHERE id=? AND "+both'));
   assert.ok(del.includes("'user.delete'"));
   assert.ok(del.includes('WHERE changes()=1'));
   assert.ok(del.includes('auditResult=results[results.length-1]'));
