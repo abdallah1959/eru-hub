@@ -1611,6 +1611,10 @@ async function meDelete(c) {
     DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND '+eligible).bind(Date.now(),u.id,u.id),
     DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND '+eligible).bind(Date.now(),u.id,u.id),
     DB.prepare('DELETE FROM login_codes WHERE user_id=? AND '+eligible).bind(u.id,u.id),
+    // A deleted account must not leave an in-flight Facebook mailbox verification or registration OTP.
+    DB.prepare('DELETE FROM otps WHERE (email=? OR email IN (SELECT email FROM pending_registrations WHERE uni_id=?)) AND '+eligible).bind(u.email,u.uni_id||'',u.id),
+    DB.prepare('DELETE FROM oauth_pending WHERE email=? AND '+eligible).bind(u.email,u.id),
+    DB.prepare('DELETE FROM pending_registrations WHERE (email=? OR uni_id=?) AND '+eligible).bind(u.email,u.uni_id||'',u.id),
     DB.prepare('DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND '+eligible).bind(u.id,u.id,u.id),
     DB.prepare('DELETE FROM avatars WHERE user_id=? AND '+eligible).bind(u.id,u.id),
     DB.prepare('DELETE FROM identities WHERE user_id=? AND '+eligible).bind(u.id,u.id),
@@ -2653,7 +2657,7 @@ async function adminDeleteUser(c) {
   if(me.role!=='owner') throw new HttpError(403,'owner_only');
   const b=await bodyOf(c),id=toInt(b.id),DB=c.env.DB;
   if(!id||id===me.id) throw new HttpError(400,'self');
-  const target=await DB.prepare('SELECT id,role FROM users WHERE id=?').bind(id).first();
+  const target=await DB.prepare('SELECT id,role,email,uni_id FROM users WHERE id=?').bind(id).first();
   if(!target) throw new HttpError(404,'notfound');
   if(target.role==='owner') throw new HttpError(403,'forbidden');
   const actorGuard="EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)";
@@ -2671,6 +2675,9 @@ async function adminDeleteUser(c) {
     DB.prepare("UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND "+actorGuard).bind(Date.now(),id,me.id),
     DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND "+actorGuard).bind(Date.now(),id,me.id),
     DB.prepare("DELETE FROM login_codes WHERE user_id=? AND "+actorGuard).bind(id,me.id),
+    DB.prepare("DELETE FROM otps WHERE (email=? OR email IN (SELECT email FROM pending_registrations WHERE uni_id=?)) AND "+both).bind(target.email,target.uni_id||'',...bind()),
+    DB.prepare("DELETE FROM oauth_pending WHERE email=? AND "+both).bind(target.email,...bind()),
+    DB.prepare("DELETE FROM pending_registrations WHERE (email=? OR uni_id=?) AND "+both).bind(target.email,target.uni_id||'',...bind()),
     DB.prepare("DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND "+actorGuard).bind(id,id,me.id),
     DB.prepare("DELETE FROM avatars WHERE user_id=? AND "+actorGuard).bind(id,me.id),
     DB.prepare("DELETE FROM identities WHERE user_id=? AND "+actorGuard).bind(id,me.id),
