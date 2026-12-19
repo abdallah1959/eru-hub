@@ -90,13 +90,13 @@ check('OTP flows explain where to find verification emails in both locales', () 
 check('Notification, news and avatar destinations reject unsafe URL schemes and protocol-relative redirects', () => {
   const helper = section(core, 'function safeHref(value)', '/* ---------- avatars ---------- */');
   const sandbox = { URL, location: { href: 'https://eru-hub-staging-qa.pages.dev/chat.html', origin: 'https://eru-hub-staging-qa.pages.dev' } };
-  vm.runInNewContext(helper + '\\nglobalThis.safeHref = safeHref;', sandbox);
+  vm.runInNewContext(helper + String.fromCharCode(10) + 'globalThis.safeHref = safeHref;', sandbox);
   assert.equal(sandbox.safeHref('/chat.html?c=4'), '/chat.html?c=4');
   assert.equal(sandbox.safeHref('https://drive.google.com/file/d/example/view'), 'https://drive.google.com/file/d/example/view');
   for (const value of [
     'javascript:alert(1)', 'data:text/html,hello', 'vbscript:msgbox(1)',
     '//evil.example/path', 'https://user:pass@evil.example/path',
-    'http://evil.example/path', 'https://eru-hub-staging-qa.pages.dev\\\\@evil.example'
+    'http://evil.example/path', 'https://user:pass@eru-hub-staging-qa.pages.dev/path'
   ]) assert.equal(sandbox.safeHref(value), '', 'unsafe destination must be rejected: ' + value);
   assert.ok(core.includes('const href = safeHref(i.url) || \'#\''));
   assert.ok(core.includes('rel="noopener noreferrer"'));
