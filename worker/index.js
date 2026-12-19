@@ -860,7 +860,8 @@ async function authLogin(c) {
   if (u.banned || await identityBanned(c, 'email', u.email) || await identityBanned(c, 'university_id', u.uni_id))
     throw new HttpError(403, 'banned');
   if (!u.email_verified) {
-    try { await sendOtp(c, u.email, 'verify', u.name); } catch (_) {}
+    try { await sendOtp(c, u.email, 'verify', u.name); }
+    catch (e) { if (!(e instanceof HttpError)) throw e; }
     throw new HttpError(403, 'unverified', { email: u.email });
   }
 
@@ -979,7 +980,7 @@ async function authForgotByUni(c) {
     !await identityBanned(c, 'email', u.email) && !await identityBanned(c, 'university_id', uni));
   if(eligible) {
     try { await sendOtp(c,u.email,'uni_reset',u.name); }
-    catch(e) { if(!(e instanceof HttpError)) throw e; }
+    catch(_) {}
   }
   // Never reveal whether a university ID exists or disclose its registered email.
   return c.send({ok:true});
