@@ -220,6 +220,13 @@ check('University-ID password recovery rejects active email and university ident
   const auth = section(worker, 'async function authUser(c, required = true)', 'async function requireAdmin(c)');
   assert.ok(auth.includes("identityBanned(c, 'email', row.email)"));
   assert.ok(auth.includes("identityBanned(c, 'university_id', row.uni_id)"));
+  assert.ok(auth.includes('const identityRestricted ='));
+  assert.ok(auth.includes('DELETE FROM sessions WHERE user_id=?'));
+  assert.ok(auth.includes('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL'));
+  assert.ok(auth.includes('DELETE FROM push_subs WHERE user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links'));
+  assert.ok(auth.includes("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL"));
+  assert.ok(auth.includes('DELETE FROM login_codes WHERE user_id=?'));
+  assert.ok(auth.includes('Force a fresh authentication'));
 });
 
 // Pending requests are preview-only; accepted message reads start each message TTL.
