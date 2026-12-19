@@ -101,6 +101,9 @@ check('Notification, news and avatar destinations reject unsafe URL schemes and 
   assert.ok(core.includes('const href = safeHref(i.url) || \'#\''));
   assert.ok(core.includes('rel="noopener noreferrer"'));
   assert.ok(core.includes('const avatarHref = u && u.avatar ? safeHref(u.avatar) : \'\''));
+  assert.ok(core.includes('const avatarUrl = u.avatar ? safeHref(u.avatar) : \'\''), 'profile card avatar must use safe URL validation');
+  assert.ok(core.includes('const safeUrl = safeHref(url);'), 'photo viewer must validate its source independently');
+  assert.ok(core.includes('if (!safeUrl) return;'), 'photo viewer must refuse unsafe image URLs');
   const drive = section(worker, 'async function driveTick(env, ctxObj)', 'async function announceDriveBatch');
   assert.ok(drive.includes('const driveId = encodeURIComponent(String(f.id || \'\'))'));
   assert.ok(drive.includes('https://drive.google.com/drive/folders/${driveId}'));
