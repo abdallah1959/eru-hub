@@ -152,6 +152,18 @@ check('Account bans invalidate outstanding OTP, OAuth and pending-registration c
   }
 });
 
+check('Owner account deletion guards every cleanup write against a missing or newly promoted target', () => {
+  const del = section(worker, 'async function adminDeleteUser(c)', 'async function adminAdmins(c)');
+  assert.ok(del.includes("const targetGuard=\"EXISTS (SELECT 1 FROM users WHERE id=? AND role<>'owner')\""));
+  assert.ok(del.includes('const both=actorGuard+" AND "+targetGuard'));
+  for (const table of ['notifications','sessions','trusted_devices','auth_challenges','login_codes','push_subs','avatars','identities','users']) {
+    const statement = del.slice(del.indexOf('FROM '+table) >= 0 ? del.indexOf('FROM '+table) : del.indexOf('INTO '+table));
+    assert.ok(statement.includes('"+both'), table+' cleanup must recheck target existence and non-owner role');
+  }
+  assert.ok(del.includes('DELETE FROM users WHERE id=? AND "+both'));
+  assert.ok(del.includes("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.delete'"));
+});
+
 check('Owner role mutations recheck live authority inside each database write', () => {
   const actions = section(worker, 'async function adminUserAct(c)', 'async function adminDeleteUser(c)');
   assert.ok(actions.includes("role='user' AND banned=0 AND ${mutationGuard.sql}"));
