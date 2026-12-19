@@ -516,7 +516,7 @@ async function sendOtp(c, email, purpose, name) {
   }
   const copy = purpose === 'verify'
     ? { subject: 'تأكيد البريد الإلكتروني — ERU Hub', title: 'أكّد بريدك الإلكتروني', body: `أهلاً ${name || ''}، اكتب الرمز ده في الموقع عشان نأكد إن البريد بتاعك.` }
-    : purpose === 'new_device'
+    : purpose.startsWith('new_device:')
       ? { subject: 'تسجيل دخول من جهاز جديد — ERU Hub', title: 'تأكيد جهاز جديد', body: `أهلاً ${name || ''}، فيه محاولة تسجيل دخول لحسابك من متصفح أو جهاز جديد. استخدم الرمز داخل ERU Hub لو إنت صاحب المحاولة.` }
       : purpose === 'appeal'
         ? { subject: 'طلب مراجعة إيقاف الحساب — ERU Hub', title: 'تأكيد طلب المراجعة', body: 'استخدم الرمز ده لتأكيد ملكيتك للبريد وإرسال طلب مراجعة إيقاف الحساب.' }
@@ -885,7 +885,7 @@ async function beginDeviceChallenge(c, u) {
   if(Number(challengeSaved.meta&&challengeSaved.meta.changes)!==1) throw new HttpError(403,'banned');
   await sentinelEvent(c, 'new_device_challenge', 'medium', u.id, { reason: 'untrusted_device' });
   try {
-    await sendOtp(c, u.email, 'new_device', u.name);
+    await sendOtp(c, u.email, 'new_device:' + challengeHash, u.name);
   } catch (e) {
     await c.env.DB.prepare('DELETE FROM auth_challenges WHERE challenge_hash=?').bind(challengeHash).run();
     throw e;
@@ -1147,7 +1147,8 @@ async function authDeviceVerify(c) {
   const emailHash = await identityHash(c, 'email', u.email);
   const uniHash = u.uni_id ? await identityHash(c, 'university_id', u.uni_id) : null;
   let otpHash;
-  try { otpHash = await checkOtp(c, u.email, 'new_device', b.code, false); }
+  const otpPurpose = 'new_device:' + challengeHash;
+  try { otpHash = await checkOtp(c, u.email, otpPurpose, b.code, false); }
   catch (e) {
     await sentinelEvent(c, 'device_verify_failed', 'medium', u.id, { reason: e.code === 'otp_locked' ? 'otp_locked' : 'invalid_otp' });
     throw e;
@@ -1155,12 +1156,12 @@ async function authDeviceVerify(c) {
   const t = Date.now();
   const claim = c.env.DB.prepare(`UPDATE auth_challenges SET consumed_at=?
     WHERE id=? AND consumed_at IS NULL AND expires_at>? AND ua_hash=?
-    AND EXISTS (SELECT 1 FROM otps WHERE email=? AND purpose='new_device' AND code_hash=? AND expires_at>?)
+    AND EXISTS (SELECT 1 FROM otps WHERE email=? AND purpose=? AND code_hash=? AND expires_at>?)
     AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)
     AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))
     AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?)))`)
-    .bind(t, ch.id, t, signals.uaHash, u.email, otpHash, t, u.id, emailHash, t, uniHash, uniHash, t);
-  const consumeOtp = c.env.DB.prepare(`DELETE FROM otps WHERE email=? AND purpose='new_device' AND code_hash=?`).bind(u.email, otpHash);
+    .bind(t, ch.id, t, signals.uaHash, u.email, otpPurpose, otpHash, t, u.id, emailHash, t, uniHash, uniHash, t);
+  const consumeOtp = c.env.DB.prepare(`DELETE FROM otps WHERE email=? AND purpose=? AND code_hash=?`).bind(u.email, otpPurpose, otpHash);
   const insertDevice = c.env.DB.prepare(`INSERT INTO trusted_devices
     (user_id,token_hash,label,ua_hash,first_ip_hash,last_ip_hash,first_seen,last_seen,expires_at,revoked_at)
     SELECT ?,?,?, ?,?,?, ?,?,?,NULL
@@ -1188,7 +1189,7 @@ async function authDeviceResend(c) {
   const challengeId = typeof b.challengeId === 'string' ? b.challengeId : '';
   if (challengeId.length < 20 || challengeId.length > 100) throw new HttpError(400, 'bad');
   await rate(c, 'deviceresend:' + clientIp(c), 10, 3600e3, 'otp_slow');
-  const ch = await c.env.DB.prepare(`SELECT id,user_id FROM auth_challenges
+  const ch = await c.env.DB.prepare(`SELECT id,user_id,challenge_hash FROM auth_challenges
     WHERE challenge_hash=? AND purpose='new_device' AND consumed_at IS NULL AND expires_at>?`)
     .bind(await sha256hex(challengeId), Date.now()).first();
   if (!ch) throw new HttpError(400, 'challenge_expired');
@@ -1196,7 +1197,7 @@ async function authDeviceResend(c) {
   if (!u || u.banned || !u.email_verified ||
       await identityBanned(c, 'email', u.email) ||
       await identityBanned(c, 'university_id', u.uni_id)) throw new HttpError(403, 'auth');
-  await sendOtp(c, u.email, 'new_device', u.name);
+  await sendOtp(c, u.email, 'new_device:' + ch.challenge_hash, u.name);
   await c.env.DB.prepare('UPDATE auth_challenges SET expires_at=? WHERE id=? AND user_id=? AND consumed_at IS NULL')
     .bind(Date.now() + 10 * 60e3, ch.id, u.id).run();
   return c.send({ ok: true });
