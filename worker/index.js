@@ -1834,9 +1834,9 @@ async function createMessage(c, kind) {
   const statements = [
     c.env.DB.prepare(`INSERT INTO messages (parent_id,quote_id,tag,body,nick,avatar,hue,device_hash,ip_hash,is_admin,visibility,status,flagged,created_at,pub_at,user_id,anon)
       SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
-      WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)
+      WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0 AND role=?)
         AND (? IS NULL OR EXISTS (SELECT 1 FROM messages WHERE id=? AND parent_id IS NULL AND status='approved' AND visibility='public'))`)
-      .bind(parentId,quoteId,tag,body,ident.nick,ident.avatar,ident.hue,dh,ih,admin?1:0,visibility,status,flagged,t,pubAt,me.id,anon?1:0,me.id,parentId,parentId)
+      .bind(parentId,quoteId,tag,body,ident.nick,ident.avatar,ident.hue,dh,ih,admin?1:0,visibility,status,flagged,t,pubAt,me.id,anon?1:0,me.id,me.role,parentId,parentId)
   ];
   if (!isPost && status === 'approved') {
     statements.push(c.env.DB.prepare(`UPDATE messages SET reply_count=reply_count+1,score=score+2
