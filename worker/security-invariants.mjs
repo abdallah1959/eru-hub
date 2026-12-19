@@ -424,7 +424,7 @@ check('Login and recovery resist account enumeration and charge rate limits befo
   const login = section(worker, 'async function authLogin(c)', 'async function beginDeviceChallenge(c, u)');
   const forgot = section(worker, 'async function authForgot(c)', 'async function authForgotByUni(c)');
   const forgotUni = section(worker, 'async function authForgotByUni(c)', 'async function authResetByUni(c)');
-  const resend = section(worker, 'async function authResend(c)', 'async function authVerify(c)');
+  const resend = section(worker, 'async function authResend(c)', 'async function deviceHash(c, value)');
   assert.ok(login.includes("throw new HttpError(401, 'bad')"));
   assert.ok(!login.includes("'oauth_only'"));
   assert.ok(forgot.indexOf("rate(c, 'forgotip:'") < forgot.indexOf('byEmail(c, email)'));
