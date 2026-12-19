@@ -363,6 +363,26 @@ check('First-time university ID assignment rechecks identity bans and account st
   assert.ok(update.includes('AND identifier_hash=? AND active=1'));
   assert.ok(update.includes('WHERE id=? AND banned=0'));
 });
+check('Password recovery invalidates every pending email OTP and OAuth attempt only after the password write succeeds', () => {
+  for (const [start, end] of [
+    ['async function authResetByUni(', 'async function authReset('],
+    ['async function authReset(c)', 'async function authLogout(']
+  ]) {
+    const reset = section(worker, start, end);
+    assert.ok(reset.includes("DELETE FROM otps WHERE email=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)"));
+    assert.ok(reset.includes("DELETE FROM oauth_pending WHERE email=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)"));
+    assert.ok(reset.includes("DELETE FROM sessions WHERE user_id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)"));
+    assert.ok(reset.includes("UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND EXISTS"));
+    assert.ok(reset.includes("DELETE FROM push_subs WHERE (user_id=? OR endpoint IN"));
+  }
+});
+check('First-time university ID assignment excludes IDs reserved by pending registrations at the SQL write boundary', () => {
+  const complete = section(worker, 'async function authComplete(c)', '/* ===================== Google / GitHub sign-in');
+  assert.ok(complete.includes("NOT EXISTS (SELECT 1 FROM pending_registrations pr WHERE lower(pr.uni_id)=lower(?) AND pr.email<>?)"));
+  const update = section(worker, 'async function meUpdate(c)', 'function sniffImage(');
+  assert.ok(update.includes("FROM pending_registrations WHERE lower(uni_id)=lower(?) AND email<>?"));
+  assert.ok(update.includes("AND NOT EXISTS (SELECT 1 FROM pending_registrations WHERE lower(uni_id)=lower(?) AND email<>?)"));
+});
 check('Registration race reports a taken university ID and cleans its OTP', () => {
   const register = section(worker, 'async function authRegister(', 'async function authVerify(');
   const cleanup = register.indexOf("DELETE FROM otps WHERE email=? AND purpose=? AND code_hash=?");
