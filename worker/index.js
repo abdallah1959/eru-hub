@@ -2462,20 +2462,20 @@ async function adminAct(c) {
     case 'dismiss': {
       const restored=m.status==='hidden'&&m.visibility==='public',t=Date.now();
       const statements=[
-        DB.prepare("DELETE FROM reports WHERE message_id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(m.id,me.id),
-        DB.prepare("UPDATE messages SET report_count=0,status=CASE WHEN status='hidden' THEN 'approved' ELSE status END,pub_at=CASE WHEN status='hidden' AND visibility='public' THEN ? ELSE pub_at END WHERE id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(t,m.id,me.id),
+        DB.prepare("UPDATE messages SET report_count=0,status=CASE WHEN status='hidden' THEN 'approved' ELSE status END,pub_at=CASE WHEN status='hidden' AND visibility='public' THEN ? ELSE pub_at END WHERE id=? AND status=? AND visibility=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(t,m.id,m.status,m.visibility,me.id),
         adminAuditInsertStatement(DB,me,'msg.dismiss',m.id,null)
       ];
       if(restored&&m.parent_id) statements.push(DB.prepare("UPDATE messages SET reply_count=reply_count+1,score=score+2 WHERE id=? AND changes()=1 AND EXISTS (SELECT 1 FROM messages WHERE id=? AND status='approved' AND visibility='public')").bind(m.parent_id,m.id));
+      statements.push(DB.prepare("DELETE FROM reports WHERE message_id=? AND EXISTS (SELECT 1 FROM messages WHERE id=? AND report_count=0)").bind(m.id,m.id));
       const results=await DB.batch(statements);
-      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(409,'message_changed');
-      if(!results[2]?.meta||results[2].meta.changes!==1) throw new HttpError(500,'audit_failed');
+      if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'message_changed');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
       break;
     }
     case 'publish': {
       if (m.parent_id) throw new HttpError(400, 'bad');
       const results=await DB.batch([
-        DB.prepare("UPDATE messages SET visibility='public',status='approved',pub_at=? WHERE id=? AND parent_id IS NULL AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(Date.now(),m.id,me.id),
+        DB.prepare("UPDATE messages SET visibility='public',status='approved',pub_at=? WHERE id=? AND parent_id IS NULL AND status=? AND visibility=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(Date.now(),m.id,m.status,m.visibility,me.id),
         adminAuditInsertStatement(DB,me,'msg.publish',m.id,null)
       ]);
       if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'message_changed');
