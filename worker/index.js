@@ -2446,7 +2446,7 @@ async function adminAct(c) {
     case 'approve':
       if (m.visibility === 'private') {
         const results=await DB.batch([
-          DB.prepare("UPDATE messages SET status='approved' WHERE id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(m.id,me.id),
+          DB.prepare("UPDATE messages SET status='approved' WHERE id=? AND status=? AND visibility='private' AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(m.id,m.status,me.id),
           adminAuditInsertStatement(DB,me,'msg.approve',m.id,null)
         ]);
         if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'message_changed');
@@ -2563,7 +2563,7 @@ async function adminAct(c) {
       if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'user_changed');
       if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
       if(!results[2]?.meta||results[2].meta.changes!==1) throw new HttpError(500,'audit_failed');
-      if (m.status !== 'hidden') await setStatus(c, m, 'hidden');
+      if (m.status !== 'hidden') await setStatus(c, m, 'hidden', auditInfo('hide'));
       break;
     }
     default: throw new HttpError(400, 'bad');
@@ -3062,10 +3062,10 @@ async function adminAppealReview(c) {
   if(row.status!=='pending') throw new HttpError(409,'appeal_reviewed');
   const t=Date.now();
   const statements=[
-    c.env.DB.prepare("UPDATE ban_appeals SET status=?,admin_note=?,updated_at=?,reviewed_by=?,reviewed_at=? WHERE id=? AND status='pending'").bind(status,note,t,me.id,t,id),
-    // The audit insert is in the same D1 batch and only follows the winning transition.
-    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM ban_appeals WHERE id=? AND status=? AND reviewed_by=? AND reviewed_at=? AND updated_at=?)")
-      .bind(me.id,'ban.appeal.'+status,String(id),JSON.stringify({userId:row.user_id}).slice(0,500),t,id,status,me.id,t,t)
+    c.env.DB.prepare("UPDATE ban_appeals SET status=?,admin_note=?,updated_at=?,reviewed_by=?,reviewed_at=? WHERE id=? AND status='pending' AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(status,note,t,me.id,t,id,me.id),
+    // The audit insert is in the same D1 batch and only follows the winning transition and a still-authorized actor.
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM ban_appeals WHERE id=? AND status=? AND reviewed_by=? AND reviewed_at=? AND updated_at=?) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(me.id,'ban.appeal.'+status,String(id),JSON.stringify({userId:row.user_id}).slice(0,500),t,id,status,me.id,t,t,me.id)
   ];
   let restorationAttempted=false;
   if(status==='approved'&&row.user_id) {
@@ -3073,7 +3073,7 @@ async function adminAppealReview(c) {
     if(appealedUser) {
       // Every side effect is guarded by the winning approval row. A losing concurrent
       // review must never unban the account or clear its identity bans.
-      const guard={sql:"EXISTS (SELECT 1 FROM ban_appeals WHERE id=? AND status='approved' AND reviewed_by=?)",values:[id,me.id]};
+      const guard={sql:"EXISTS (SELECT 1 FROM ban_appeals WHERE id=? AND status='approved' AND reviewed_by=?) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)",values:[id,me.id,me.id]};
       const emailHash=await identityHash(c,'email',appealedUser.email);
       const uniHash=appealedUser.uni_id?await identityHash(c,'university_id',appealedUser.uni_id):null;
       // Approval may clear only this account-ban layer. Independent identity restrictions
