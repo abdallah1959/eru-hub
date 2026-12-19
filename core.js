@@ -103,7 +103,8 @@
   const hueOf = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.codePointAt(0)) % 360; return h; };
   function avatar(u, size = 40, extra = '') {
     const adm = u && (u.role === 'admin' || u.role === 'owner' || u.admin);
-    const avatarHref = u && u.avatar ? safeHref(u.avatar) : '';\n    const img = avatarHref ? `<img src="${esc(avatarHref)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : '';
+    const avatarHref = u && u.avatar ? safeHref(u.avatar) : '';
+    const img = avatarHref ? `<img src="${esc(avatarHref)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : '';
     const init = (u && u.name ? [...String(u.name).trim()][0] : '?') || '?';
     return `<span class="e-av${adm ? ' adm' : ''} ${extra}" style="--s:${size}px;--h:${hueOf((u && (u.username || u.name)) || 'x')}">${esc(init)}${img}</span>`;
   }
@@ -224,10 +225,10 @@
     const noticeTitle = L() === 'ar' ? 'إشعاراتك' : 'Your notifications';
     const allLabel = L() === 'ar' ? 'تحديد الكل كمقروء' : 'Mark all as read';
     const noticeHtml = notices.length
-      ? notices.map(i => '<a class="item' + (!i.readAt ? ' new' : '') + '" data-notice="' + Number(i.id) + '" href="' + esc(i.url || '#') + '"><b>' + esc(i.title) + '</b>' + (i.body ? '<p>' + esc(i.body) + '</p>' : '') + '<small>' + ago(i.createdAt) + '</small></a>').join('')
+      ? notices.map(i => { const href = safeHref(i.url) || '#'; return '<a class="item' + (!i.readAt ? ' new' : '') + '" data-notice="' + Number(i.id) + '" href="' + esc(href) + '"><b>' + esc(i.title) + '</b>' + (i.body ? '<p>' + esc(i.body) + '</p>' : '') + '<small>' + ago(i.createdAt) + '</small></a>'; }).join('')
       : '<div class="empty">' + (L() === 'ar' ? 'لا توجد إشعارات.' : 'No notifications.') + '</div>';
     const newsHtml = items.length
-      ? items.map(i => '<a class="item' + (i.id > seen ? ' new' : '') + '" ' + (i.url ? 'href="' + esc(i.url) + '" target="_blank" rel="noopener"' : 'href="#" onclick="return false"') + '><b>' + esc(i.title) + '</b><p>' + esc(i.body) + '</p><small>' + ago(i.ts) + '</small></a>').join('')
+      ? items.map(i => { const href = safeHref(i.url); return '<a class="item' + (i.id > seen ? ' new' : '') + '" ' + (href ? 'href="' + esc(href) + '" target="_blank" rel="noopener noreferrer"' : 'href="#" onclick="return false"') + '><b>' + esc(i.title) + '</b><p>' + esc(i.body) + '</p><small>' + ago(i.ts) + '</small></a>'; }).join('')
       : '<div class="empty">' + t('newsEmpty') + '</div>';
     const html = '<div class="e-news"><b style="display:block;padding:8px 12px 6px">' + noticeTitle + '</b>' +
       (notices.some(i => !i.readAt) ? '<button type="button" class="e-mi" id="e-notice-all">' + allLabel + '</button>' : '') +
