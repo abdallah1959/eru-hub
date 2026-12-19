@@ -452,17 +452,33 @@ async function applyRole(c, u) {
   const email = String(u.email || '').toLowerCase();
   if (!u.email_verified) return u;
   if (ownerEmails(c.env).map(x => String(x).toLowerCase()).includes(email)) {
-    await DB.prepare("UPDATE users SET role='owner' WHERE id=? AND lower(email)=? AND role!='owner'").bind(u.id, email).run();
+    const promotedAt=Date.now();
+    const results=await DB.batch([
+      DB.prepare("UPDATE users SET role='owner' WHERE id=? AND lower(email)=? AND role!='owner' AND email_verified=1 AND banned=0").bind(u.id, email),
+      DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT NULL,'owner.bootstrap',?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)")
+        .bind(String(u.id),JSON.stringify({source:'owner_email'}),promotedAt,u.id)
+    ]);
+    if(Number(results[0]?.meta?.changes)===1&&Number(results[1]?.meta?.changes)!==1)
+      throw new HttpError(500,'audit_failed');
   } else {
-    await DB.batch([
+    const acceptedAt=Date.now();
+    const results=await DB.batch([
       DB.prepare(`UPDATE users SET role='admin'
-        WHERE id=? AND lower(email)=? AND role='user'
+        WHERE id=? AND lower(email)=? AND role='user' AND email_verified=1 AND banned=0
           AND EXISTS (SELECT 1 FROM admin_invites WHERE lower(email)=?)`).bind(u.id, email, email),
+      DB.prepare(`INSERT INTO audit (user_id,action,target,meta,created_at)
+        SELECT (SELECT invited_by FROM admin_invites WHERE lower(email=?)), 'admin.invite.accept', ?, ?, ?
+        WHERE changes()=1
+          AND EXISTS (SELECT 1 FROM users WHERE id=? AND lower(email)=? AND role='admin' AND banned=0)
+          AND EXISTS (SELECT 1 FROM admin_invites WHERE lower(email=?))`)
+        .bind(email,String(u.id),JSON.stringify({source:'admin_invite'}),acceptedAt,u.id,email,email),
       DB.prepare(`DELETE FROM admin_invites
         WHERE lower(email)=? AND EXISTS (
           SELECT 1 FROM users WHERE id=? AND lower(email)=? AND role='admin'
         )`).bind(email, u.id, email)
     ]);
+    if(Number(results[0]?.meta?.changes)===1&&Number(results[1]?.meta?.changes)!==1)
+      throw new HttpError(500,'audit_failed');
   }
   const current = await DB.prepare('SELECT role FROM users WHERE id=?').bind(u.id).first();
   if (current) u.role = current.role;
@@ -1671,10 +1687,14 @@ async function meDelete(c) {
     DB.prepare('DELETE FROM avatars WHERE user_id=? AND '+eligible).bind(u.id,u.id),
     DB.prepare('DELETE FROM identities WHERE user_id=? AND '+eligible).bind(u.id,u.id),
     // Re-check the protected role and account state in every cleanup statement and at deletion.
-    DB.prepare("DELETE FROM users WHERE id=? AND role<>'owner' AND banned=0").bind(u.id)
+    DB.prepare("DELETE FROM users WHERE id=? AND role<>'owner' AND banned=0").bind(u.id),
+    // The audit table deliberately has no user FK: retain a minimal self-deletion event after the account row is gone.
+    DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.delete.self',?,NULL,? WHERE changes()=1")
+      .bind(u.id,String(u.id),Date.now())
   ]);
-  const deleted=results[results.length-1];
+  const deleted=results[results.length-2],auditResult=results[results.length-1];
   if(!deleted||!deleted.meta||deleted.meta.changes!==1) throw new HttpError(409,'account_changed');
+  if(!auditResult||!auditResult.meta||auditResult.meta.changes!==1) throw new HttpError(500,'audit_failed');
   return c.send({ ok: true });
 }
 async function userCard(c) {
