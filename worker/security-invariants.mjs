@@ -187,19 +187,19 @@ check('Drive sync audit is persisted before external work and finalized with its
 });
 check('University-ID password recovery rejects active email and university identity bans', () => {
   const reset = section(worker, 'async function authResetByUni(', 'async function authReset(');
-  assert.match(reset, /identityHash\\(c,'university_id',uni\\)/);
-  assert.match(reset, /rate\\(c,'reset-uni:'\\+key,5,3600000\\)/);
+  assert.ok(reset.includes("identityHash(c,'university_id',uni)"));
+  assert.ok(reset.includes("rate(c,'reset-uni:'+key,5,3600000)"));
   assert.ok(reset.includes("identityBanned(c,'email',current.email)"));
   assert.ok(reset.includes("identityBanned(c,'university_id',uni)"));
   assert.ok(reset.includes("identifier_type='email'") && reset.includes("identifier_type='university_id'"));
-  assert.match(reset, /results\\[0\\]\\.meta\\.changes!==1/);
+  assert.ok(reset.includes('results[0].meta.changes!==1'));
   const emailReset = section(worker, 'async function authReset(', 'async function authLogout(');
-  assert.match(emailReset, /identityHash\\(c, 'email', email\\)/);
-  assert.match(emailReset, /rate\\(c, 'reset-email:' \\+ emailKey, 5, 3600e3\\)/);
+  assert.ok(emailReset.includes("identityHash(c, 'email', email)"));
+  assert.ok(emailReset.includes("rate(c, 'reset-email:' + emailKey, 5, 3600e3)"));
   assert.ok(emailReset.includes("identityBanned(c, 'email', u.email)"));
   assert.ok(emailReset.includes("identityBanned(c, 'university_id', u.uni_id)"));
   assert.ok(emailReset.includes("identifier_type='email'") && emailReset.includes("identifier_type='university_id'"));
-  assert.match(emailReset, /resetResults\\[0\\]\\.meta\\.changes !== 1/);
+  assert.ok(emailReset.includes('resetResults[0].meta.changes !== 1'));
   const login = section(worker, 'async function authLogin(c)', 'async function beginDeviceChallenge(c, u)');
   assert.ok(login.includes("identityBanned(c, 'email', u.email)"));
   assert.ok(login.includes("identityBanned(c, 'university_id', u.uni_id)"));
