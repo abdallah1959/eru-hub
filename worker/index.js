@@ -3416,6 +3416,9 @@ async function dmCleanupTick(env) {
   // Remove stale in-app message alerts in the same D1 batch as their expired messages.
   // The notification payload contains IDs only; it must not outlive the message it points to.
   await env.DB.batch([
+    // Release expired registration identities and their verification OTPs on the scheduled cleanup.
+    env.DB.prepare("DELETE FROM otps WHERE purpose='verify' AND email IN (SELECT email FROM pending_registrations WHERE expires_at<=?)").bind(t),
+    env.DB.prepare('DELETE FROM pending_registrations WHERE expires_at<=?').bind(t),
     // Remove stale DM alerts whose conversation/member/message is no longer valid.
     env.DB.prepare(`DELETE FROM notifications AS n
       WHERE n.kind IN ('dm_request','dm_accepted','dm_rejected','dm_message')
