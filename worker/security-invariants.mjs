@@ -1131,10 +1131,14 @@ check('Owner bootstrap and invited-admin role activation are audited with their 
   assert.ok(add.includes("'admin.invite'"));
   assert.ok(add.includes('DB.batch(['));
   assert.ok(add.includes("throw new HttpError(500, 'audit_failed')"));
+  assert.ok(add.includes("identityHash(c,'email',id)"), 'invite audit target must be keyed email hash');
+  assert.ok(!add.includes(".bind(me.id,id,inviteTime,me.id)"), 'raw invite email must not enter audit.target');
   const remove = section(worker, 'async function adminRemoveInvite(c)', '/* ---------- notifications ---------- */');
   assert.ok(remove.includes("'admin.invite.remove'"));
   assert.ok(remove.includes('c.env.DB.batch(['));
   assert.ok(remove.includes("throw new HttpError(500,'audit_failed')"));
+  assert.ok(remove.includes("identityHash(c,'email',email)"), 'removed invite audit target must be keyed email hash');
+  assert.ok(!remove.includes(".bind(me.id,email,removeTime,me.id)"), 'raw invite email must not enter audit.target');
 });
 check('Moderation-triggered account bans persist their audit entry with the ban transition', () => {
   const act = section(worker, 'async function adminAct(c)', 'async function adminReply(c)');
@@ -1181,6 +1185,8 @@ check('Push announcement creation and its audit entry are atomic before queueing
   assert.ok(send.includes("'push.send'"));
   assert.ok(send.includes('CAST(id AS TEXT),?,? FROM announcements'));
   assert.ok(send.includes('WHERE changes()=1'));
+  assert.ok(send.includes("JSON.stringify({topic:'news'})"), 'audit should retain announcement category only');
+  assert.ok(!send.includes("JSON.stringify({title})"), 'announcement title may contain personal data and must not be copied to audit');
   assert.match(send, /throw new HttpError\(500,\s*'audit_failed'\)/);
   assert.ok(send.indexOf('DB.batch([') < send.indexOf('enqueuePush('));
   assert.ok(!send.includes('await audit(c, me, \'push.send\''));
