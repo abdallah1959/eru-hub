@@ -3454,10 +3454,10 @@ async function dmAdminReviewReport(c) {
   // Persist the state transition and its audit record in one D1 batch. If audit
   // insertion fails, the transaction must not leave an unaudited review change.
   const results=await c.env.DB.batch([
-    c.env.DB.prepare("UPDATE dm_reports SET status=?,reviewed_at=?,reviewed_by=? WHERE id=? AND "+allowedFrom)
-      .bind(status,reviewedAt,me.id,id),
-    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM dm_reports WHERE id=? AND status=? AND reviewed_by=? AND reviewed_at=?)")
-      .bind(me.id,'dm.report.review',String(id),meta,reviewedAt,id,status,me.id,reviewedAt)
+    c.env.DB.prepare("UPDATE dm_reports SET status=?,reviewed_at=?,reviewed_by=? WHERE id=? AND "+allowedFrom+" AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(status,reviewedAt,me.id,id,me.id),
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM dm_reports WHERE id=? AND status=? AND reviewed_by=? AND reviewed_at=?) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(me.id,'dm.report.review',String(id),meta,reviewedAt,id,status,me.id,reviewedAt,me.id)
   ]);
   if(!results[0]?.meta?.changes) {
     const exists=await c.env.DB.prepare("SELECT status FROM dm_reports WHERE id=?").bind(id).first();
