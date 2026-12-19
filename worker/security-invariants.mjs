@@ -24,6 +24,38 @@ function section(source, start, end) {
 const checks = [];
 function check(name, fn) { fn(); checks.push(name); }
 
+check('Privileged API mutations reject untrusted browser Origins and cross-site requests without Origin', async () => {
+  const helper = section(worker, 'async function assertTrustedAdminOrigin(c)', 'async function requireAdmin(c)');
+  assert.ok(helper.includes("value !== '*'"), 'wildcard CORS must not become an admin trust origin');
+  assert.ok(helper.includes("origin === 'null'"));
+  assert.ok(helper.includes("new URL(origin).origin !== origin"));
+  assert.ok(helper.includes("!allowed.includes(origin)"));
+  assert.ok(helper.includes("fetchSite === 'cross-site'"));
+  const sandbox = {
+    URL,
+    HttpError: class HttpError extends Error { constructor(status, code) { super(code); this.status = status; this.code = code; } },
+    sentinelEvent: async (...args) => { sandbox.events.push(args); },
+    events: []
+  };
+  vm.runInNewContext(helper + '\\nglobalThis.checkOrigin = assertTrustedAdminOrigin;', sandbox);
+  const make = (origin, site, allow='https://eru-hub-staging-qa.pages.dev') => ({
+    req: { headers: { get: name => name === 'Origin' ? origin : name === 'Sec-Fetch-Site' ? site : null }, method: 'POST' },
+    env: { ALLOWED_ORIGINS: allow }, url: 'https://worker.example/api/admin/user-delete'
+  });
+  await sandbox.checkOrigin(make('https://eru-hub-staging-qa.pages.dev', 'cross-site'));
+  await assert.rejects(() => sandbox.checkOrigin(make('https://evil.example', 'cross-site')), e => e.status === 403 && e.code === 'origin');
+  await assert.rejects(() => sandbox.checkOrigin(make('null', 'cross-site')), e => e.status === 403);
+  await assert.rejects(() => sandbox.checkOrigin(make('https://eru-hub-staging-qa.pages.dev/path', 'cross-site')), e => e.status === 403);
+  await assert.rejects(() => sandbox.checkOrigin(make(null, 'cross-site')), e => e.status === 403);
+  await sandbox.checkOrigin(make(null, 'none'));
+  await assert.rejects(() => sandbox.checkOrigin(make('https://evil.example', 'cross-site', '*')), e => e.status === 403);
+  assert.ok(sandbox.events.length >= 4, 'rejected origins should be recorded in Security Sentinel');
+  const adminGate = section(worker, 'async function requireAdmin(c)', '/* ===================== security sentinel');
+  const ownerGate = section(worker, 'async function sentinelRequireOwner(c)', 'async function sentinelList(c)');
+  assert.ok(adminGate.startsWith('async function requireAdmin(c) {\\n  await assertTrustedAdminOrigin(c);'));
+  assert.ok(ownerGate.includes('await assertTrustedAdminOrigin(c);'));
+});
+
 check('Every administrative API route enforces an admin or owner guard', () => {
   const routes = section(worker, 'const ROUTES = {', '\n};');
   const handlers = [...routes.matchAll(/'POST \/api\/admin\/[^']+':\s*([A-Za-z0-9_$]+)/g)].map(match => match[1]);
