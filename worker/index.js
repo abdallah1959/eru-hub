@@ -1266,10 +1266,15 @@ async function oauthUser(c, provider, p) {
   if (u && u.banned) throw new HttpError(403, 'banned');
   if (provider === 'facebook' && ident && u && String(u.email || '').toLowerCase() !== String(p.email || '').toLowerCase()) throw new HttpError(409, 'identity_email_mismatch');
   if (u) {
+    const uniHash = u.uni_id ? await identityHash(c, 'university_id', u.uni_id) : null;
+    if (uniHash && await identityBanned(c, 'university_id', u.uni_id)) throw new HttpError(403, 'banned');
     if (!u.email_verified) {
       const verified = await DB.prepare(`UPDATE users SET email_verified=1 WHERE id=? AND banned=0
         AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=?
-          AND active=1 AND (expires_at IS NULL OR expires_at>?))`).bind(u.id, emailHash, Date.now()).run();
+          AND active=1 AND (expires_at IS NULL OR expires_at>?))
+        AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id'
+          AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?)))`)
+        .bind(u.id, emailHash, Date.now(), uniHash, uniHash, Date.now()).run();
       if (!verified.meta || verified.meta.changes !== 1) throw new HttpError(403, 'banned');
       u.email_verified = 1;
     }
@@ -1277,8 +1282,10 @@ async function oauthUser(c, provider, p) {
       await DB.prepare(`INSERT OR IGNORE INTO identities (provider,provider_id,user_id,created_at)
         SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)
         AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=?
-          AND active=1 AND (expires_at IS NULL OR expires_at>?))`)
-        .bind(provider, p.id, u.id, Date.now(), u.id, emailHash, Date.now()).run();
+          AND active=1 AND (expires_at IS NULL OR expires_at>?))
+        AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id'
+          AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?)))`)
+        .bind(provider, p.id, u.id, Date.now(), u.id, emailHash, Date.now(), uniHash, uniHash, Date.now()).run();
       const linked = await DB.prepare('SELECT user_id FROM identities WHERE provider=? AND provider_id=?').bind(provider, p.id).first();
       // INSERT OR IGNORE can lose a uniqueness race; only continue if this provider ID
       // is actually linked to the account selected by the verified email.
