@@ -2910,7 +2910,19 @@ async function adminAppealReview(c) {
       // Every side effect is guarded by the winning approval row. A losing concurrent
       // review must never unban the account or clear its identity bans.
       const guard={sql:"EXISTS (SELECT 1 FROM ban_appeals WHERE id=? AND status='approved' AND reviewed_by=?)",values:[id,me.id]};
-      statements.push(c.env.DB.prepare("UPDATE users SET banned=0 WHERE id=? AND "+guard.sql).bind(row.user_id,...guard.values),...await identityBanClearStatements(c,appealedUser,guard));
+      const emailHash=await identityHash(c,'email',appealedUser.email);
+      const uniHash=appealedUser.uni_id?await identityHash(c,'university_id',appealedUser.uni_id):null;
+      // Approval may clear only this account-ban layer. Independent identity restrictions
+      // remain effective and keep the account itself blocked from password login.
+      const independentBanSql=`NOT EXISTS (
+        SELECT 1 FROM identity_bans
+        WHERE active=1 AND reason<>'account_ban'
+          AND (expires_at IS NULL OR expires_at>?)
+          AND ((identifier_type='email' AND identifier_hash=?)
+            OR (identifier_type='university_id' AND identifier_hash=?))
+      )`;
+      statements.push(c.env.DB.prepare("UPDATE users SET banned=0 WHERE id=? AND "+guard.sql+" AND "+independentBanSql)
+        .bind(row.user_id,...guard.values,Date.now(),emailHash,uniHash),...await identityBanClearStatements(c,appealedUser,guard));
     }
   }
   const results=await c.env.DB.batch(statements);
