@@ -2003,11 +2003,14 @@ async function sendOnePush(env, sub, body, eph, opts = {}) {
 /* ---- who gets a job ---- */
 function audienceSql(job) {
   const topic = `(',' || topics || ',') LIKE ?`;
-  const dmPreference = job.topic === 'dm'
-    ? " AND NOT EXISTS (SELECT 1 FROM notification_preferences np WHERE np.user_id=push_subs.user_id AND np.dm_enabled=0)"
-    : '';
-  if (String(job.audience).startsWith('user:')) return { sql: `${topic} AND user_id=?${dmPreference}`, params: [`%,${job.topic},%`, toInt(String(job.audience).slice(5))] };
-  return { sql: topic + dmPreference, params: [`%,${job.topic},%`] };
+  // Keep category preferences authoritative at both queue time and delivery time.
+  // These identifiers are selected only from this fixed allowlist, never from request data.
+  const preferenceColumn = job.topic === 'dm' ? 'dm_enabled'
+    : job.topic === 'replies' ? 'wall_enabled'
+    : 'news_drive_enabled';
+  const preference = ` AND NOT EXISTS (SELECT 1 FROM notification_preferences np WHERE np.user_id=push_subs.user_id AND np.${preferenceColumn}=0)`;
+  if (String(job.audience).startsWith('user:')) return { sql: `${topic} AND user_id=?${preference}`, params: [`%,${job.topic},%`, toInt(String(job.audience).slice(5))] };
+  return { sql: topic + preference, params: [`%,${job.topic},%`] };
 }
 async function processChunk(env, jobId, ids) {
   const DB = env.DB;
