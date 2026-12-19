@@ -264,11 +264,23 @@ async function authUser(c, required = true) {
     const hash = await sha256hex(tok), now = Date.now();
     const row = await c.env.DB.prepare(
       `SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?`).bind(hash, now).first();
-    if (row && !row.banned &&
-        !(await identityBanned(c, 'email', row.email)) &&
-        !(await identityBanned(c, 'university_id', row.uni_id))) {
+    const identityRestricted = !!(row && !row.banned &&
+      (await identityBanned(c, 'email', row.email) ||
+       await identityBanned(c, 'university_id', row.uni_id)));
+    if (row && !row.banned && !identityRestricted) {
       u = row;
     } else {
+      if (identityRestricted) {
+        // A newly restricted identity must not regain an old session/device after
+        // the restriction expires or is reviewed. Force a fresh authentication.
+        await c.env.DB.batch([
+          c.env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(row.id),
+          c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(now, row.id),
+          c.env.DB.prepare('DELETE FROM push_subs WHERE user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)').bind(row.id, row.id),
+          c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL").bind(now, row.id),
+          c.env.DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(row.id)
+        ]);
+      }
       // Expired sessions must not leave their last device's private push route active.
       const expired = await c.env.DB.prepare(`SELECT s.user_id,l.device_id FROM sessions s
         LEFT JOIN session_device_links l ON l.session_hash=s.token_hash
