@@ -782,19 +782,26 @@ async function authResend(c) {
   const email = oneLine(b.email).toLowerCase();
   const purpose = b.purpose === 'reset' ? 'reset' : 'verify';
   if (!isEmail(email)) throw new HttpError(400, 'email');
+  // Apply identical quotas before account lookup, including unknown addresses.
+  await rate(c, 'resendip:' + clientIp(c), 20, 3600e3, 'otp_slow');
+  await rate(c, 'resend-target:' + await identityHash(c, 'email', email), 5, 3600e3, 'otp_slow');
   const u = await byEmail(c, email);
   if (purpose === 'reset') {
-    if (u && !u.banned && !await identityBanned(c, 'email', u.email) && !await identityBanned(c, 'university_id', u.uni_id))
-      await sendOtp(c, email, purpose, u.name);
+    if (u && !u.banned && !await identityBanned(c, 'email', u.email) && !await identityBanned(c, 'university_id', u.uni_id)) {
+      try { await sendOtp(c, email, purpose, u.name); }
+      catch (e) { if (!(e instanceof HttpError)) throw e; }
+    }
   } else if (u && !u.banned && !u.email_verified &&
       !await identityBanned(c, 'email', u.email) && !await identityBanned(c, 'university_id', u.uni_id)) {
     await sendOtp(c, email, 'verify', u.name);
   } else if (!u) {
     const pending = await c.env.DB.prepare('SELECT name FROM pending_registrations WHERE email=? AND expires_at>?').bind(email, Date.now()).first();
     if (pending) {
-      const otp = await sendOtp(c, email, 'verify', pending.name);
-      await c.env.DB.prepare('UPDATE pending_registrations SET otp_hash=?,attempts=0,expires_at=?,resend_after=?,updated_at=? WHERE email=?')
-        .bind(otp.hash, otp.expiresAt, Date.now() + 45000, Date.now(), email).run();
+      try {
+        const otp = await sendOtp(c, email, 'verify', pending.name);
+        await c.env.DB.prepare('UPDATE pending_registrations SET otp_hash=?,attempts=0,expires_at=?,resend_after=?,updated_at=? WHERE email=? AND expires_at>?')
+          .bind(otp.hash, otp.expiresAt, Date.now() + 45000, Date.now(), email, Date.now()).run();
+      } catch (e) { if (!(e instanceof HttpError)) throw e; }
     }
   }
   return c.send({ ok: true });
@@ -839,8 +846,10 @@ async function authLogin(c) {
   if (!u || !u.pass_hash) {
     DUMMY_HASH = DUMMY_HASH || await hashPassword('dummy-password-for-timing', c.env);
     await verifyPassword(pw, DUMMY_HASH, c.env);
-    if (!u || u.pass_hash) await sentinelEvent(c, 'login_failed', 'medium', null, { reason: 'invalid_credentials' });
-    throw new HttpError(401, u && !u.pass_hash ? 'oauth_only' : 'bad');
+    await sentinelEvent(c, 'login_failed', 'medium', null, { reason: 'invalid_credentials' });
+    // Keep unknown usernames/emails and OAuth-only accounts indistinguishable
+    // until the user proves account control through a separate recovery flow.
+    throw new HttpError(401, 'bad');
   }
   const v = await verifyPassword(pw, u.pass_hash, c.env);
   if (!v.ok) {
