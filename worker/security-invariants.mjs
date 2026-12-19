@@ -455,7 +455,7 @@ check('Post/reply creation and report counters are guarded against concurrent vi
   const create = section(worker, 'async function createMessage(c, kind)', 'async function report(c)');
   const report = section(worker, 'async function report(c)', 'async function deleteOwn(c)');
   assert.ok(create.includes('await c.env.DB.batch(statements)'));
-  assert.ok(create.includes("WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0 AND role=?)"));
+  assert.ok(create.includes("WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0 AND role=? AND profile_done=1)"));
   assert.ok(create.includes("status='approved' AND visibility='public'"));
   assert.ok(create.includes("WHERE id=? AND changes()=1 AND status='approved' AND visibility='public'"));
   assert.ok(create.includes("Number(results[0].meta.changes)!==1"));
@@ -1107,6 +1107,12 @@ check('Content moderation transitions and their audit records are committed toge
   assert.ok(act.includes("setStatus(c, m, 'hidden', auditInfo('hide'))"));
   assert.ok(act.includes("adminAuditInsertStatement(DB,me,'msg.dismiss'"));
   assert.ok(act.includes("adminAuditInsertStatement(DB,me,'msg.publish'"));
+  assert.ok(act.includes('status=? AND visibility=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN'));
+  const dismiss = act.slice(act.indexOf("case 'dismiss':"),act.indexOf("case 'publish':"));
+  assert.ok(dismiss.includes('WHERE id=? AND status=? AND visibility=?'));
+  assert.ok(dismiss.includes('DELETE FROM reports WHERE message_id=? AND EXISTS'));
+  const publish = act.slice(act.indexOf("case 'publish':"),act.indexOf("case 'pin':"));
+  assert.ok(publish.includes('status=? AND visibility=?'));
   assert.ok(act.includes("adminAuditInsertStatement(DB,me,'msg.'+b.action"));
   assert.ok(act.includes("deleteMessage(c, m, auditInfo('delete'))"));
   assert.ok(act.includes("'user.ban'") && act.includes("'msg.ban'"));
