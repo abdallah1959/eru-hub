@@ -106,7 +106,7 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
 
   /* ================= account suspension appeals ================= */
   async function tAppeals() {
-    $('pane').innerHTML = '<div class="card2"><div class="row"><b>🧾 طلبات مراجعة إيقاف الحساب</b><button class="e-btn sm" id="appeals-refresh">تحديث</button></div><p class="meta">الطلبات لا تُقبل إلا بعد تأكيد البريد الإلكتروني برمز تحقق. الموافقة ترفع إيقاف الحساب؛ والقرار يُسجل في سجل التدقيق.</p><div id="appeals-list"><div class="empty">جارٍ تحميل الطلبات…</div></div></div>';
+    $('pane').innerHTML = '<div class="card2"><div class="row"><b>🧾 طلبات مراجعة إيقاف الحساب</b><button class="e-btn sm" id="appeals-refresh">تحديث</button></div><p class="meta">الطلبات لا تُقبل إلا بعد تأكيد البريد الإلكتروني برمز تحقق. الموافقة ترفع إيقاف الحساب فقط إذا لم يوجد حظر هوية مستقل سارٍ؛ والقرار يُسجل في سجل التدقيق.</p><div id="appeals-list"><div class="empty">جارٍ تحميل الطلبات…</div></div></div>';
     const load = async () => {
       const result = await call('/api/admin/appeals', { limit: 50 });
       const rows = result.appeals || [];
@@ -128,8 +128,10 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
         if (status === 'approved' && !confirm('الموافقة ستلغي إيقاف الحساب. هل تريد المتابعة؟')) return;
         btn.disabled = true;
         try {
-          await call('/api/admin/appeals/review', { appealId: id, status, adminNote });
-          E.toast(status === 'approved' ? 'تمت الموافقة ورفع الإيقاف ✅' : 'تم رفض الطلب.');
+          const decision = await call('/api/admin/appeals/review', { appealId: id, status, adminNote });
+          E.toast(status !== 'approved' ? 'تم رفض الطلب.' :
+            decision.accountRestored === false ? 'تمت الموافقة على الاستئناف، لكن الحساب ما زال موقوفًا بسبب حظر هوية مستقل. راجع قيد الهوية.' :
+            decision.accountRestored === true ? 'تمت الموافقة ورفع إيقاف الحساب ✅' : 'تمت الموافقة على الاستئناف.');
           await load();
         } catch (e) { bad(e); }
         finally { btn.disabled = false; }
