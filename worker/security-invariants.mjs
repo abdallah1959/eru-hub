@@ -1264,7 +1264,7 @@ check('Security Sentinel listing and review are Owner-only, bounded, filtered an
   assert.ok(!list.includes('reviewed_by'));
   assert.ok(!list.includes('ip_hash'));
   assert.ok(!list.includes('ua_hash'));
-  assert.ok(!/\\b(?:FROM|JOIN)\\s+audit\\b/i.test(worker), 'no API handler should read the audit table');
+  assert.ok(!/\b(?:FROM|JOIN)\s+audit\b/i.test(worker), 'no API handler should read the audit table');
   const routes = section(worker, 'const ROUTES = {', 'export default {');
   assert.ok(routes.includes("'POST /api/admin/security/events': sentinelList"));
   assert.ok(routes.includes("'POST /api/admin/security/review': sentinelReview"));
