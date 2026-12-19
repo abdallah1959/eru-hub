@@ -762,7 +762,7 @@ check('Trusted-device revocation also removes only its linked push subscription'
 check('Password resets and account bans remove all account-linked push subscriptions', () => {
   const uniReset = section(worker, 'async function authResetByUni(', 'async function authReset(');
   const emailReset = section(worker, 'async function authReset(', 'async function authLogout(');
-  assert.ok(uniReset.includes('DELETE FROM push_subs WHERE user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)'));
+  assert.ok(uniReset.includes('DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)'));
   assert.ok(emailReset.includes('DELETE FROM push_subs WHERE user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)'));
   assert.ok(worker.includes("DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND '+banGuard.sql"));
   assert.ok(worker.includes("DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND '+mutationGuard.sql"));
