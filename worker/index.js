@@ -651,6 +651,15 @@ async function authRegister(c) {
   checkPasswordPolicy(b.password, email);
   await rate(c, 'reg:' + clientIp(c), 8, 3600e3);
 
+  // Expired pending registrations must not reserve a university ID forever.
+  // Remove their verification OTPs and rows before checking uniqueness.
+  const registrationNow = Date.now();
+  await c.env.DB.batch([
+    c.env.DB.prepare(`DELETE FROM otps WHERE purpose='verify' AND email IN
+      (SELECT email FROM pending_registrations WHERE expires_at<=?)`).bind(registrationNow),
+    c.env.DB.prepare('DELETE FROM pending_registrations WHERE expires_at<=?').bind(registrationNow)
+  ]);
+
   if (await identityBanned(c, 'email', email) || await identityBanned(c, 'university_id', uni)) throw new HttpError(403, 'banned');
   const duplicateUni = await c.env.DB.prepare(`SELECT 1 FROM users WHERE uni_id=? AND email<>? UNION ALL SELECT 1 FROM pending_registrations WHERE uni_id=? AND email<>? LIMIT 1`).bind(uni, email, uni, email).first();
   if (duplicateUni) throw new HttpError(409, 'uni_id_taken');
@@ -1218,7 +1227,7 @@ async function authComplete(c) {
       AND NOT EXISTS (
         SELECT 1 FROM users AS other WHERE lower(other.uni_id)=lower(?) AND other.id<>?
       )
-      AND NOT EXISTS (SELECT 1 FROM pending_registrations pr WHERE lower(pr.uni_id)=lower(?) AND pr.email<>?)`).bind(uni, name, u.id, uniHash, Date.now(), uni, u.id, uni, u.email).run();
+      AND NOT EXISTS (SELECT 1 FROM pending_registrations pr WHERE lower(pr.uni_id)=lower(?) AND pr.email<>? AND pr.expires_at>?)`).bind(uni, name, u.id, uniHash, Date.now(), uni, u.id, uni, u.email, Date.now()).run();
   if (!updated.meta || updated.meta.changes !== 1) {
     const owner = await c.env.DB.prepare('SELECT id FROM users WHERE lower(uni_id)=lower(?) AND id<>? LIMIT 1').bind(uni, u.id).first();
     if (owner) throw new HttpError(409, 'uni_exists');
@@ -1527,8 +1536,8 @@ async function meUpdate(c) {
     if (!currentUni) {
       newUniHash = await identityHash(c, 'university_id', nextUni);
       if (await identityBanned(c, 'university_id', nextUni)) throw new HttpError(403, 'banned');
-      const existingUni = await c.env.DB.prepare('SELECT id FROM users WHERE lower(uni_id)=lower(?) AND id<>? UNION ALL SELECT 1 AS id FROM pending_registrations WHERE lower(uni_id)=lower(?) AND email<>? LIMIT 1')
-        .bind(nextUni, u.id, nextUni, u.email).first();
+      const existingUni = await c.env.DB.prepare('SELECT id FROM users WHERE lower(uni_id)=lower(?) AND id<>? UNION ALL SELECT 1 AS id FROM pending_registrations WHERE lower(uni_id)=lower(?) AND email<>? AND expires_at>? LIMIT 1')
+        .bind(nextUni, u.id, nextUni, u.email, Date.now()).first();
       if (existingUni) throw new HttpError(409, 'uni_id_taken');
       sets.push('uni_id=?', 'profile_done=1'); vals.push(nextUni);
     }
@@ -1546,9 +1555,9 @@ async function meUpdate(c) {
     const identityGuard = newUniHash
       ? ` AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id'
           AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?) )
-          AND NOT EXISTS (SELECT 1 FROM pending_registrations WHERE lower(uni_id)=lower(?) AND email<>?)`
+          AND NOT EXISTS (SELECT 1 FROM pending_registrations WHERE lower(uni_id)=lower(?) AND email<>? AND expires_at>?)`
       : '';
-    const writeVals = newUniHash ? [...vals, u.id, newUniHash, Date.now(), oneLine(b.uniId), u.email] : [...vals, u.id];
+    const writeVals = newUniHash ? [...vals, u.id, newUniHash, Date.now(), oneLine(b.uniId), u.email, Date.now()] : [...vals, u.id];
     const saved = await c.env.DB.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id=? AND banned=0${identityGuard}`).bind(...writeVals).run();
     if (!saved.meta || saved.meta.changes !== 1) {
       if (newUniHash && await identityBanned(c, 'university_id', oneLine(b.uniId))) throw new HttpError(403, 'banned');
