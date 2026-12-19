@@ -986,7 +986,9 @@ async function authResetByUni(c) {
     c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(resetAt,u.id),
     c.env.DB.prepare('DELETE FROM push_subs WHERE user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)').bind(u.id,u.id),
     c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND purpose='new_device' AND consumed_at IS NULL").bind(resetAt,u.id),
-    c.env.DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(u.id)
+    c.env.DB.prepare('DELETE FROM login_codes WHERE user_id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(u.id,u.id,hash),
+    c.env.DB.prepare('DELETE FROM otps WHERE email=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(current.email,u.id,hash),
+    c.env.DB.prepare('DELETE FROM oauth_pending WHERE email=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(current.email,u.id,hash)
   ]);
   if(!results[0]?.meta || results[0].meta.changes!==1) throw new HttpError(403,'banned');
   const updated=await c.env.DB.prepare('SELECT * FROM users WHERE id=? AND uni_id=? AND banned=0').bind(u.id,uni).first();
@@ -1019,7 +1021,9 @@ async function authReset(c) {
     c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(resetAt, u.id),
     c.env.DB.prepare('DELETE FROM push_subs WHERE user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)').bind(u.id,u.id),
     c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND purpose='new_device' AND consumed_at IS NULL").bind(resetAt, u.id),
-    c.env.DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(u.id)
+    c.env.DB.prepare('DELETE FROM login_codes WHERE user_id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(u.id,u.id,hash),
+    c.env.DB.prepare('DELETE FROM otps WHERE email=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(u.email,u.id,hash),
+    c.env.DB.prepare('DELETE FROM oauth_pending WHERE email=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(u.email,u.id,hash)
   ]);
   if (!resetResults[0]?.meta || resetResults[0].meta.changes !== 1) throw new HttpError(400, 'otp');
   u.email_verified = 1;
@@ -1213,7 +1217,8 @@ async function authComplete(c) {
         AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))
       AND NOT EXISTS (
         SELECT 1 FROM users AS other WHERE lower(other.uni_id)=lower(?) AND other.id<>?
-      )`).bind(uni, name, u.id, uniHash, Date.now(), uni, u.id).run();
+      )
+      AND NOT EXISTS (SELECT 1 FROM pending_registrations pr WHERE lower(pr.uni_id)=lower(?) AND pr.email<>?)`).bind(uni, name, u.id, uniHash, Date.now(), uni, u.id, uni, u.email).run();
   if (!updated.meta || updated.meta.changes !== 1) {
     const owner = await c.env.DB.prepare('SELECT id FROM users WHERE lower(uni_id)=lower(?) AND id<>? LIMIT 1').bind(uni, u.id).first();
     if (owner) throw new HttpError(409, 'uni_exists');
@@ -1521,7 +1526,8 @@ async function meUpdate(c) {
     if (!currentUni) {
       newUniHash = await identityHash(c, 'university_id', nextUni);
       if (await identityBanned(c, 'university_id', nextUni)) throw new HttpError(403, 'banned');
-      const existingUni = await c.env.DB.prepare('SELECT id FROM users WHERE lower(uni_id)=lower(?) AND id<>? LIMIT 1').bind(nextUni, u.id).first();
+      const existingUni = await c.env.DB.prepare('SELECT id FROM users WHERE lower(uni_id)=lower(?) AND id<>? UNION ALL SELECT 1 AS id FROM pending_registrations WHERE lower(uni_id)=lower(?) AND email<>? LIMIT 1')
+        .bind(nextUni, u.id, nextUni, u.email).first();
       if (existingUni) throw new HttpError(409, 'uni_id_taken');
       sets.push('uni_id=?', 'profile_done=1'); vals.push(nextUni);
     }
@@ -1538,9 +1544,10 @@ async function meUpdate(c) {
   if (sets.length) {
     const identityGuard = newUniHash
       ? ` AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id'
-          AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?) )`
+          AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?) )
+          AND NOT EXISTS (SELECT 1 FROM pending_registrations WHERE lower(uni_id)=lower(?) AND email<>?)`
       : '';
-    const writeVals = newUniHash ? [...vals, u.id, newUniHash, Date.now()] : [...vals, u.id];
+    const writeVals = newUniHash ? [...vals, u.id, newUniHash, Date.now(), oneLine(b.uniId), u.email] : [...vals, u.id];
     const saved = await c.env.DB.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id=? AND banned=0${identityGuard}`).bind(...writeVals).run();
     if (!saved.meta || saved.meta.changes !== 1) {
       if (newUniHash && await identityBanned(c, 'university_id', oneLine(b.uniId))) throw new HttpError(403, 'banned');
