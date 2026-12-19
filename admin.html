@@ -73,7 +73,7 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
   const ERR = { auth: 'الجلسة انتهت، ادخل تاني.', forbidden: 'مفيش صلاحية.', owner_only: 'ده للمالك بس.', self: 'مينفعش على نفسك.', notfound: 'مش موجود.', bad: 'بيانات غلط.', short: 'النص قصير أوي.', slow: 'استنى شوية.', net: 'مشكلة في الاتصال.', server: 'حصلت مشكلة، جرّب تاني.', banned: 'الحساب موقوف.', exam_data: 'بيانات الامتحانات غير مكتملة.', exam_date: 'تاريخ أحد الامتحانات غير صحيح.', exam_time: 'وقت أحد الامتحانات غير صحيح.', exam_status: 'حالة أحد الامتحانات غير صحيحة.' };
   const bad = e => E.toast(ERR[e.code] || ('خطأ: ' + e.code), true);
   const ago = ts => { if (!ts) return '—'; const s = Math.max(0, (Date.now() - ts) / 1000 | 0); if (s < 60) return 'الآن'; const m = s / 60 | 0; if (m < 60) return `منذ ${m} د`; const h = m / 60 | 0; if (h < 24) return `منذ ${h} س`; return `منذ ${h / 24 | 0} يوم`; };
-  let ME = null, tab = 'msgs', view = 'pending', sum = {}, items = [], open = {}, threads = {}, timer = null;
+  let ME = null, tab = 'exams', view = 'pending', sum = {}, items = [], open = {}, threads = {}, timer = null;
   const isOwner = () => ME && ME.role === 'owner';
   const call = async (p, b) => { try { return await E.api(p, b); } catch (e) { if (e.code === 'auth') return E.goLogin('admin.html'); throw e; } };
 
@@ -88,7 +88,8 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
     timer = setInterval(() => { if (document.visibilityState === 'visible' && !document.activeElement.matches('textarea,input')) refresh(true); }, 30000);
   }
   function shell() {
-    const T = [['msgs', '📥 الرسائل', (sum.pending || 0) + (sum.priv || 0) + (sum.reported || 0)], ['users', '👥 الأعضاء', 0], ['exams', '🗓️ الامتحانات', 0], ['push', '📣 الإشعارات', 0], ['drive', '📁 الدرايف', 0], ['admins', '🛡️ المشرفين', 0], ['status', '⚙️ الحالة', 0]];
+    const T = [['exams', '🗓️ الامتحانات', 0], ['msgs', '📥 الرسائل', (sum.pending || 0) + (sum.priv || 0) + (sum.reported || 0)], ['appeals', '🧾 التظلمات', 0], ['dmreports', '🔒 بلاغات الخاص', 0], ['id-disputes', '🎓 بلاغات أرقام الجامعة', 0], ['users', '👥 الأعضاء', 0], ['push', '📣 الإشعارات', 0], ['drive', '📁 الدرايف', 0], ['admins', '🛡️ المشرفين', 0], ['status', '⚙️ الحالة', 0]];
+    if (isOwner()) T.push(['security', '🛡️ مركز الأمان', 0]);
     $('app').innerHTML = `<div class="tabs" id="tabs">${T.map(([k, l, n]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<b>${n}</b>` : ''}</button>`).join('')}</div><div id="pane"></div>`;
     $('tabs').onclick = e => { const b = e.target.closest('[data-t]'); if (b) { tab = b.dataset.t; open = {}; shell(); refresh(); } };
   }
@@ -96,8 +97,155 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
     try {
       sum = await call('/api/admin/summary');
       const old = $('tabs'); const keep = old ? old.scrollLeft : 0; shell(); $('tabs').scrollLeft = keep;
-      await ({ msgs: tMsgs, users: tUsers, exams: tExams, push: tPush, drive: tDrive, admins: tAdmins, status: tStatus })[tab]();
+      const renderers = { msgs: tMsgs, appeals: tAppeals, dmreports: tDmReports, 'id-disputes': tUniIdDisputes, users: tUsers, exams: tExams, push: tPush, drive: tDrive, admins: tAdmins, status: tStatus, security: tSecurity };
+      if (!renderers[tab] || (tab === 'security' && !isOwner())) tab = 'msgs';
+      await renderers[tab]();
     } catch (e) { if (!quiet) bad(e); }
+  }
+
+
+  /* ================= account suspension appeals ================= */
+  async function tAppeals() {
+    $('pane').innerHTML = '<div class="card2"><div class="row"><b>🧾 طلبات مراجعة إيقاف الحساب</b><button class="e-btn sm" id="appeals-refresh">تحديث</button></div><p class="meta">الطلبات لا تُقبل إلا بعد تأكيد البريد الإلكتروني برمز تحقق. الموافقة ترفع إيقاف الحساب فقط إذا لم يوجد حظر هوية مستقل سارٍ؛ والقرار يُسجل في سجل التدقيق.</p><div id="appeals-list"><div class="empty">جارٍ تحميل الطلبات…</div></div></div>';
+    const load = async () => {
+      const result = await call('/api/admin/appeals', { limit: 50 });
+      const rows = result.appeals || [];
+      const labels = { pending:'قيد المراجعة', approved:'تمت الموافقة', rejected:'مرفوض' };
+      $('appeals-list').innerHTML = rows.length ? rows.map(r => {
+        const opts = '<option value="" selected>اختار القرار</option>' + [['approved','موافقة ورفع الإيقاف'],['rejected','رفض الطلب']]
+          .map(([v,l]) => '<option value="' + v + '">' + l + '</option>').join('');
+        return '<article class="card2"><div class="row"><b>طلب #' + Number(r.id) + '</b><span class="chip">' + (labels[r.status] || esc(r.status)) + '</span><span class="meta">' + ago(r.created_at) + '</span></div>' +
+          '<div class="meta">الحساب: #' + Number(r.user_id || 0) + ' · البريد: <span class="mono">' + esc(r.email || '') + '</span></div>' +
+          '<div class="body">' + esc(r.reason) + '</div>' +
+          (r.admin_note ? '<div class="meta">ملاحظة الإدارة: ' + esc(r.admin_note) + '</div>' : '') +
+          '<div class="box"><textarea data-appeal-note="' + Number(r.id) + '" maxlength="500" placeholder="ملاحظة إدارية اختيارية…">' + esc(r.admin_note || '') + '</textarea><div class="row"><select data-appeal-status="' + Number(r.id) + '">' + opts + '</select><button class="e-btn sm" data-appeal-save="' + Number(r.id) + '">حفظ القرار</button></div></div></article>';
+      }).join('') : '<div class="empty">لا توجد طلبات مراجعة.</div>';
+      $('appeals-list').querySelectorAll('[data-appeal-save]').forEach(btn => btn.onclick = async () => {
+        const id = Number(btn.dataset.appealSave), card = btn.closest('article');
+        const status = card.querySelector('[data-appeal-status]').value;
+        if (!status) { E.toast('اختار القرار الأول.', true); return; }
+        const adminNote = card.querySelector('[data-appeal-note]').value.trim();
+        if (status === 'approved' && !confirm('الموافقة ستلغي إيقاف الحساب. هل تريد المتابعة؟')) return;
+        btn.disabled = true;
+        try {
+          const decision = await call('/api/admin/appeals/review', { appealId: id, status, adminNote });
+          E.toast(status !== 'approved' ? 'تم رفض الطلب.' :
+            decision.accountRestored === false ? 'تمت الموافقة على الاستئناف، لكن الحساب ما زال موقوفًا بسبب حظر هوية مستقل. راجع قيد الهوية.' :
+            decision.accountRestored === true ? 'تمت الموافقة ورفع إيقاف الحساب ✅' : 'تمت الموافقة على الاستئناف.');
+          await load();
+        } catch (e) { bad(e); }
+        finally { btn.disabled = false; }
+      });
+    };
+    $('appeals-refresh').onclick = () => load().catch(bad);
+    await load();
+  }
+
+  /* ================= university ID ownership disputes ================= */
+  async function tUniIdDisputes() {
+    $('pane').innerHTML = '<div class="card2"><div class="row"><b>🎓 بلاغات ملكية رقم الجامعة</b><button class="e-btn sm" id="uni-disputes-refresh">تحديث</button></div><p class="meta">الطالب أكد بريده الإلكتروني قبل الإرسال. بيانات رقم الجامعة والبريد الكامل متاحة للـ Owner فقط؛ المشرفون العاديون يرون بيانات مخفية جزئيًا.</p><div id="uni-disputes-list"><div class="empty">جارٍ تحميل البلاغات…</div></div></div>';
+    const load=async()=>{
+      const result=await call('/api/admin/uni-id/disputes',{limit:50}),rows=result.disputes||[];
+      const labels={pending:'جديد',reviewing:'قيد المراجعة',resolved:'تمت المعالجة',dismissed:'مرفوض'};
+      $('uni-disputes-list').innerHTML=rows.length?rows.map(r=>{
+        const open=['pending','reviewing'].includes(r.status);
+        const choices=r.status==='pending'?[['reviewing','بدء المراجعة'],['resolved','تمت المعالجة'],['dismissed','رفض البلاغ']]:r.status==='reviewing'?[['resolved','تمت المعالجة'],['dismissed','رفض البلاغ']]:[];
+        const opts=choices.map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('');
+        return '<article class="card2"><div class="row"><b>بلاغ #'+Number(r.id)+'</b><span class="chip">'+(labels[r.status]||esc(r.status))+'</span><span class="meta">'+ago(r.created_at)+'</span></div>'+
+          '<div class="meta">رقم الجامعة: <b class="mono">'+esc(r.uniId||'—')+'</b> · بريد التواصل: <span class="mono">'+esc(r.email||'')+'</span></div>'+
+          '<div class="meta">مقدم البلاغ: '+esc(r.reporter_name||'')+'</div><p class="body">'+esc(r.reason||'')+'</p>'+
+          (r.admin_note?'<div class="meta">ملاحظة الإدارة: '+esc(r.admin_note)+'</div>':'')+
+          (open?'<div class="box"><textarea data-uni-note="'+Number(r.id)+'" maxlength="500" placeholder="ملاحظة إدارية اختيارية...">'+esc(r.admin_note||'')+'</textarea><div class="row"><select data-uni-status="'+Number(r.id)+'"><option value="">اختار الإجراء</option>'+opts+'</select><button class="e-btn sm" data-uni-save="'+Number(r.id)+'">حفظ</button></div></div>':'')+'</article>';
+      }).join(''):'<div class="empty">لا توجد بلاغات أرقام جامعة.</div>';
+      $('uni-disputes-list').querySelectorAll('[data-uni-save]').forEach(btn=>btn.onclick=async()=>{
+        const card=btn.closest('article'),id=Number(btn.dataset.uniSave),status=card.querySelector('[data-uni-status]').value;
+        if(!status){E.toast('اختار الإجراء الأول.',true);return;}
+        const adminNote=card.querySelector('[data-uni-note]').value.trim();btn.disabled=true;
+        try{await call('/api/admin/uni-id/dispute/review',{disputeId:id,status,adminNote});E.toast('تم تحديث البلاغ.');await load();}
+        catch(e){bad(e);}finally{btn.disabled=false;}
+      });
+    };
+    $('uni-disputes-refresh').onclick=()=>load().catch(bad);await load();
+  }
+
+  /* ================= private message reports ================= */
+  async function tDmReports() {
+    $('pane').innerHTML = '<div class="card2"><div class="row"><b>🔒 بلاغات الرسائل الخاصة</b><button class="e-btn sm" id="dm-reports-refresh">تحديث</button></div><p class="meta">لا يتم عرض أي محادثة هنا إلا إذا قام أحد أطرافها بإرسال بلاغ صريح. السياق المعروض محدود بالرسائل المحفوظة داخل البلاغ.</p><div id="dm-report-list"><div class="empty">جارٍ تحميل البلاغات…</div></div></div>';
+    const load = async () => {
+      const result = await call('/api/admin/dm/reports', { limit: 50 });
+      const rows = result.reports || [];
+      const labels = { open:'مفتوح', reviewing:'قيد المراجعة', resolved:'تمت المعالجة', dismissed:'مرفوض' };
+      $('dm-report-list').innerHTML = rows.length ? rows.map(r => {
+        const transitions = r.status === 'open'
+          ? [['reviewing','قيد المراجعة'],['resolved','تمت المعالجة'],['dismissed','مرفوض']]
+          : r.status === 'reviewing'
+            ? [['resolved','تمت المعالجة'],['dismissed','مرفوض']]
+            : [];
+        const opts = transitions.map(([v,l]) => '<option value="' + v + '">' + l + '</option>').join('');
+        const canReview = transitions.length > 0;
+        return '<article class="card2"><div class="row"><b>بلاغ #' + Number(r.id) + '</b><span class="chip">' + (labels[r.status] || esc(r.status)) + '</span><span class="meta">' + ago(r.created_at) + '</span></div>' +
+          '<p class="body"><b>السبب:</b> ' + esc(r.reason) + '</p><div class="meta">' + (r.has_message ? 'يتضمن رسالة محددة أرفقها صاحب البلاغ' : 'بلاغ دون إرفاق رسالة محددة') + '</div>' +
+          '<div class="acts">' + (isOwner() ? '<button class="e-btn sm" data-dm-view="' + Number(r.id) + '">عرض السياق المحدود</button>' : '<span class="meta">عرض محتوى البلاغ متاح للمالك فقط</span>') + (canReview ? '<select data-dm-status="' + Number(r.id) + '">' + opts + '</select><button class="e-btn sm" data-dm-save="' + Number(r.id) + '">حفظ الحالة</button>' : '<span class="meta">تم إغلاق البلاغ ولا يمكن تغيير حالته</span>') + '</div>' +
+          '<div id="dm-context-' + Number(r.id) + '" hidden></div></article>';
+      }).join('') : '<div class="empty">لا توجد بلاغات رسائل خاصة.</div>';
+      $('dm-report-list').querySelectorAll('[data-dm-view]').forEach(btn => btn.onclick = async () => {
+        const id = Number(btn.dataset.dmView), box = $('dm-context-' + id);
+        if (!box.hidden) { box.hidden = true; box.innerHTML = ''; return; }
+        btn.disabled = true;
+        try {
+          const detail = await call('/api/admin/dm/report', { reportId: id });
+          const messages = detail.report && detail.report.snapshot && detail.report.snapshot.messages || [];
+          box.innerHTML = '<div class="card2 rep"><b>السياق الذي أُرفق بالبلاغ</b>' +
+            (messages.length ? messages.map(m => '<div class="card2 rep"><div class="meta">عضو #' + Number(m.senderId) + ' · ' + ago(m.createdAt) + '</div><div class="body">' + esc(m.body || '') + '</div></div>').join('') : '<p class="meta">لا توجد رسائل محفوظة في اللقطة.</p>') + '</div>';
+          box.hidden = false;
+        } catch (e) { bad(e); }
+        finally { btn.disabled = false; }
+      });
+      $('dm-report-list').querySelectorAll('[data-dm-save]').forEach(btn => btn.onclick = async () => {
+        const id = Number(btn.dataset.dmSave), card = btn.closest('article'), status = card.querySelector('[data-dm-status]').value;
+        btn.disabled = true;
+        try { await call('/api/admin/dm/report/review', { reportId: id, status }); E.toast('تم تحديث حالة البلاغ ✅'); await load(); }
+        catch (e) { bad(e); }
+        finally { btn.disabled = false; }
+      });
+    };
+    $('dm-reports-refresh').onclick = () => load().catch(bad);
+    await load();
+  }
+
+  /* ================= owner security sentinel ================= */
+  async function tSecurity() {
+    if (!isOwner()) { $('pane').innerHTML = '<div class="card2 empty">🔒 القسم ده متاح للمالك فقط.</div>'; return; }
+    $('pane').innerHTML = '<div class="card2"><div class="row"><b>🛡️ مركز الأمان</b><span class="meta">سجل محاولات وأحداث الأمان</span></div><div class="meta" style="margin-top:8px">بيتم عرض الأحداث المحددة فقط. عناوين IP وبيانات المتصفح الخام ومحتوى الرسائل الخاصة مش بتظهر هنا.</div><div id="sec-stats" class="grid2"></div><div class="row" style="margin-top:12px"><label for="sec-filter">مستوى الخطورة</label><select id="sec-filter"><option value="all">الكل</option><option value="low">منخفض</option><option value="medium">متوسط</option><option value="high">مرتفع</option><option value="critical">حرج</option></select><button class="e-btn sm" id="sec-reload">تحديث</button></div><div id="sec-list"><div class="empty">جارٍ تحميل سجل الأمان…</div></div></div>';
+    const filter = $('sec-filter');
+    filter.value = window._eruSecFilter || 'all';
+    const load = async () => {
+      const result = await call('/api/admin/security/events', { limit: 50, severity: filter.value === 'all' ? undefined : filter.value });
+      const s = result.stats || {};
+      $('sec-stats').innerHTML = [['إجمالي آخر 7 أيام', s.total || 0], ['غير مُراجع', s.unreviewed || 0], ['مرتفع/حرج غير مُراجع', s.urgent || 0]].map(([k,v]) => `<div class="stat"><b>${Number(v).toLocaleString('ar-EG')}</b><span>${k}</span></div>`).join('');
+      const labels = { login_failed:'فشل تسجيل الدخول', login_rate_limited:'تجاوز حد محاولات الدخول', new_device_challenge:'طلب تحقق جهاز جديد', device_verify_failed:'فشل تحقق الجهاز', otp_rate_limited:'تجاوز حد رموز التحقق', captcha_failed:'فشل التحقق الآلي', permission_denied:'رفض صلاحية', session_reuse_suspected:'اشتباه في إعادة استخدام جلسة', honeypot_hit:'طلب غير طبيعي', admin_action_denied:'رفض إجراء إداري', csrf_rejected:'رفض طلب CSRF', upload_rejected:'رفض ملف مرفوع' };
+      const rows = result.events || [];
+      $('sec-list').innerHTML = rows.length ? rows.map(ev => {
+        let detail = {};
+        try { detail = JSON.parse(ev.details_json || '{}'); } catch (_) {}
+        const severity = ({low:'منخفض',medium:'متوسط',high:'مرتفع',critical:'حرج'})[ev.severity] || '—';
+        const sevClass = ev.severity === 'critical' || ev.severity === 'high' ? 'r' : ev.severity === 'low' ? 'g' : 'w';
+        const place = [ev.country, ev.region].filter(Boolean).map(esc).join(' · ');
+        const path = ev.path ? `<span class="mono">${esc(ev.path)}</span>` : '';
+        const details = Object.entries(detail).map(([k,v]) => `<span class="chip">${esc(k)}: ${esc(v)}</span>`).join(' ');
+        return `<div class="card2"><div class="row"><b>${esc(labels[ev.event_type] || ev.event_type)}</b><span class="chip ${sevClass}">${severity}</span><span class="meta">#${ev.id} · ${ago(ev.created_at)}</span></div><div class="meta" style="margin-top:6px">${place} ${path}</div><div class="row" style="margin-top:8px">${details}</div><div class="acts">${ev.reviewed_at ? '<span class="chip g">تمت المراجعة</span>' : `<button class="e-btn sm" data-sec-review="${ev.id}">✔ تعليم كمُراجع</button>`}</div></div>`;
+      }).join('') : '<div class="empty">مفيش أحداث مسجلة في الفلتر ده.</div>';
+    };
+    filter.onchange = () => { window._eruSecFilter = filter.value; load().catch(bad); };
+    $('sec-reload').onclick = () => load().catch(bad);
+    $('sec-list').onclick = async e => {
+      const b = e.target.closest('[data-sec-review]');
+      if (!b) return;
+      b.disabled = true;
+      try { await call('/api/admin/security/review', { eventId: Number(b.dataset.secReview) }); await load(); }
+      catch (err) { b.disabled = false; bad(err); }
+    };
+    await load();
   }
 
   /* ================= messages ================= */
@@ -150,7 +298,7 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
       return `<div class="card2"><div class="row">${E.avatar(u, 44)}<div style="flex:1;min-width:0"><span class="nm">${esc(u.name)}</span> ${role} ${u.banned ? '<span class="chip r">🚫 موقوف</span>' : ''} ${u.verified ? '' : '<span class="chip w">بريد غير مؤكد</span>'}
         <div class="meta mono">@${esc(u.username)} · ${esc(u.email)}</div></div></div>
         <div class="row" style="margin-top:8px"><span class="chip b">🎓 ${esc(u.uniId || '—')}</span>${u.dupUni ? '<span class="chip w">⚠️ رقم جامعة مكرر</span>' : ''}<span class="chip">انضم ${ago(u.created)}</span><span class="chip">آخر دخول ${ago(u.lastLogin)}</span></div>
-        <div class="acts">${u.role === 'owner' ? '' : (u.banned ? btn('unban', '✅ فك الحظر') : btn('ban', '🚫 حظر', 'danger')) + (isOwner() ? (u.role === 'admin' ? btn('demote', '⬇️ شيل الإشراف', 'ghost') : btn('promote', '🛡️ خليه مشرف', 'ghost')) : '')}</div></div>`;
+        <div class="acts">${u.role === 'owner' ? '' : (u.banned ? btn('unban', '✅ فك الحظر') : btn('ban', '🚫 حظر', 'danger')) + (isOwner() ? (u.role === 'admin' ? btn('demote', '⬇️ شيل الإشراف', 'ghost') : btn('promote', '🛡️ خليه مشرف', 'ghost')) + btn('delete', '🗑️ حذف الحساب', 'danger') : '')}</div></div>`;
     }).join('') : '<div class="empty">مفيش نتايج.</div>';
   }
 
@@ -185,13 +333,7 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
       <div class="acts"><button class="e-btn" id="dc" ${r.configured ? '' : 'disabled'}>🔄 افحص الدرايف دلوقتي</button></div>
       ${r.configured ? '<p class="meta" style="margin-top:8px">الفحص التلقائي بيحصل كل دقيقة أو اتنين (Cron). أي ملف أو فولدر جديد جوه الفولدر المراقَب بيتبعت عنه إشعار لكل المشتركين.</p>' : '<p class="meta" style="margin-top:8px">فعّلها من SETUP-AR.md (خطوة الدرايف): Service Account + مشاركة الفولدر + المتغيرات.</p>'}</div>
       ${r.recent.length ? '<h3 style="margin:16px 4px 0">آخر اللي اتلقط</h3>' + r.recent.map(f => `<div class="card2"><div class="row"><span>${f.folder ? '📂' : '📄'}</span><b>${esc(f.name)}</b><span class="meta">${ago(f.ts)}</span></div><div class="meta">${esc(f.path || '')}</div>${f.link ? `<div class="acts"><a class="e-btn sm ghost" href="${esc(f.link)}" target="_blank" rel="noopener">فتح في الدرايف</a></div>` : ''}</div>`).join('') : ''}
-      <div class="card2"><div class="row"><b>🤖 ربط Instinct (اختياري)</b><span class="chip ${r.hook ? 'g' : 'w'}">${r.hook ? 'Webhook جاهز' : 'محتاج HOOK_SECRET'}</span></div>
-        <p class="meta">لو عايز Instinct يبلّغ الناس فوراً أول ما يرفع ملف (من غير ما تستنى الفحص)، خليه يعمل الطلب ده بعد الرفع:</p>
-        <pre class="code">POST ${esc(api)}/api/hooks/drive
-X-Hook-Secret: &lt;HOOK_SECRET&gt;
-Content-Type: application/json
-
-{"name":"ورقة عمل 3.pdf","folder":"الإحصاء","url":"https://drive.google.com/file/d/…/view"}</pre></div>`;
+`;
     const dc = $('dc'); if (dc) dc.onclick = async () => { dc.disabled = true; dc.classList.add('load'); try { const x = await call('/api/admin/drive-check'); E.toast(x.result.init ? 'تمام، بدأنا نراقب من دلوقتي' : `لقينا ${x.result.found || 0} جديد`); refresh(); } catch (e) { dc.disabled = false; dc.classList.remove('load'); bad(e); } };
   }
 
@@ -266,7 +408,7 @@ Content-Type: application/json
       return;
     }
     const ub = e.target.closest('button[data-ua]');
-    if (ub) { const a = ub.dataset.ua; if (a === 'ban' && !confirm('تحظر العضو ده؟')) return; try { await call('/api/admin/user-act', { id: +ub.dataset.id, action: a }); E.toast('تمام ✅'); refresh(true); } catch (er) { bad(er); } return; }
+    if (ub) { const a = ub.dataset.ua; if (a === 'ban' && !confirm('تحظر العضو ده؟')) return; if (a === 'delete' && !confirm('حذف الحساب نهائيًا؟ سيتم حذف بيانات الحساب الخاصة وقد تُحوّل المنشورات العامة إلى حساب محذوف.')) return; try { if (a === 'delete') await call('/api/admin/user-delete', { id: +ub.dataset.id }); else await call('/api/admin/user-act', { id: +ub.dataset.id, action: a }); E.toast('تمام ✅'); refresh(true); } catch (er) { bad(er); } return; }
     const ad = e.target.closest('[data-ad]'); if (ad) { try { await call('/api/admin/announce-delete', { id: +ad.dataset.ad }); refresh(true); } catch (er) { bad(er); } return; }
     const inv = e.target.closest('[data-inv]'); if (inv) { try { await call('/api/admin/remove-invite', { email: inv.dataset.inv }); refresh(true); } catch (er) { bad(er); } }
   });

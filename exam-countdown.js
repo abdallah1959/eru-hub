@@ -72,7 +72,7 @@
       section.id = 'exam-countdown';
       section.className = 'exam-countdown';
       section.setAttribute('aria-labelledby', 'exam-title');
-      host.appendChild(section);
+      host.prepend(section);
     }
     if (!exams.length) {
       section.innerHTML = '<p class="exam-note">' + esc(tr().loadError) + '</p>';

@@ -1,0 +1,3661 @@
+const EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+const TAGS = ['idea', 'complaint', 'question', 'opinion'];
+const TAG_LABEL = { idea: '💡 اقتراح', complaint: '⚠️ شكوى', question: '❓ سؤال', opinion: '💬 رأي' };
+const ANON_AVATARS = ['🦊', '🐼', '🦁', '🐯', '🐨', '🐸', '🦉', '🐙', '🦄', '🐬', '🦋', '🐧', '🦅', '🐢', '🐝', '🦔'];
+const REASONS = ['abuse', 'spam', 'personal', 'other'];
+const REASON_LABEL = { abuse: 'إساءة', spam: 'سبام', personal: 'بيانات شخصية', other: 'سبب تاني' };
+const PROGRESS = ['studying', 'done', 'declined'];
+const TOPICS = ['news', 'drive', 'replies', 'dm'];
+
+const LIM = {
+  body: 600, name: 40, bio: 160, page: 15,
+  postsPer10m: 4, postsPerDay: 20, repliesPer10m: 12, repliesPerDay: 80,
+  reportsPerDay: 30, autoHide: 3, reactPerMin: 60,
+  otpTtl: 10 * 60e3, otpTries: 5, sessionDays: 45,
+  avatarBytes: 90 * 1024
+};
+
+/* words / patterns that send a reply to manual review (they never block anything by themselves) */
+const BAD = /(fuck|shit|bitch|asshole|bastard|slut|whore|dick|pussy|كلب|كلاب|حمار|حمير|غبي|غبية|زبالة|حقير|حقيرة|وسخ|وسخة|منيك|متناك|شرموط|عرص|خول|ابن ال[كمق]|ياابن|يا ابن)/i;
+const LINK = /(https?:\/\/|www\.|t\.me\/|wa\.me\/|chat\.whatsapp|instagram\.com|\b[a-z0-9-]{2,}\.(com|net|org|io|me|co|xyz|info|eg|edu\.eg)\b)/i;
+const RESERVED_NAME = /(إدار|ادار|مشرف|مدير|admin|moderator|support|official|عميد)/i;
+const COMMON_PW = new Set(['12345678', '123456789', '1234567890', 'password', 'password1', 'qwertyui', 'qwerty123', '11111111', '00000000', 'iloveyou', 'abc12345', '987654321', 'admin123', '12341234']);
+
+class HttpError extends Error {
+  constructor(status, code, extra) { super(code); this.status = status; this.code = code; this.extra = extra; }
+}
+
+/* ---------- small helpers ---------- */
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+const toInt = v => { const n = Number(v); return Number.isInteger(n) && n > 0 ? n : 0; };
+const now = () => Date.now();
+function hex(buf) { return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join(''); }
+function b64u(buf) {
+  const a = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  let s = ''; for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000));
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function unb64u(s) {
+  s = String(s).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '=';
+  const bin = atob(s), a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return a;
+}
+const b64 = buf => { const a = new Uint8Array(buf); let s = ''; for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = s => { const bin = atob(s), a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return a; };
+async function sha(s) { return hex(await crypto.subtle.digest('SHA-256', enc.encode(s))).slice(0, 32); }
+async function sha256hex(s) { return hex(await crypto.subtle.digest('SHA-256', enc.encode(s))); }
+async function hmacHex(key, msg) {
+  const k = await crypto.subtle.importKey('raw', enc.encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return hex(await crypto.subtle.sign('HMAC', k, enc.encode(msg)));
+}
+function randomToken(bytes = 32) { return b64u(crypto.getRandomValues(new Uint8Array(bytes))); }
+function randomCode() { const n = crypto.getRandomValues(new Uint32Array(1))[0] % 1000000; return String(n).padStart(6, '0'); }
+function safeEq(a, b) {
+  a = String(a); b = String(b);
+  if (a.length !== b.length) return false;
+  let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i); return r === 0;
+}
+function clean(s) {
+  return String(s == null ? '' : s)
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '')
+    .replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+const oneLine = s => clean(s).replace(/\s+/g, ' ');
+function safeJson(t) { try { return JSON.parse(t) || {}; } catch (_) { return {}; } }
+const normDigits = s => s.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+function needsReview(body) {
+  const n = normDigits(body);
+  return BAD.test(body) || LINK.test(body) || /(?:\d[\s.\-]?){9,}/.test(n);
+}
+const isEmail = s => /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/.test(s) && s.length <= 254;
+function maskEmail(email) {
+  const value=String(email||''),at=value.indexOf('@');
+  if(at<1) return '***';
+  const local=value.slice(0,1)+'***',domain=value.slice(at+1),dot=domain.lastIndexOf('.');
+  const host=dot>0?domain.slice(0,1)+'***'+domain.slice(dot):domain.slice(0,1)+'***';
+  return local+'@'+host;
+}
+function slug(s) { return String(s).toLowerCase().normalize('NFKD').replace(/[^a-z0-9_.]+/g, '').replace(/^[._]+|[._]+$/g, ''); }
+const isAdminRole = r => r === 'admin' || r === 'owner';
+const escHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/* per-isolate limiter (extra layer, cheap) */
+const bucket = new Map();
+function memLimit(key, max, ms) {
+  const t = Date.now(), b = bucket.get(key);
+  if (!b || t - b.t > ms) { bucket.set(key, { t, n: 1 }); if (bucket.size > 5000) bucket.clear(); return true; }
+  b.n++; return b.n <= max;
+}
+
+/* ---------- request context ---------- */
+function corsHeaders(req, env) {
+  const origin = req.headers.get('Origin') || '';
+  const allowed = (env.ALLOWED_ORIGINS || 'https://abdallah1959.github.io').split(',').map(s => s.trim()).filter(Boolean);
+  const h = { 'Vary': 'Origin', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization', 'Access-Control-Max-Age': '86400' };
+  if (origin && (allowed.includes('*') || allowed.includes(origin))) h['Access-Control-Allow-Origin'] = origin;
+  return h;
+}
+async function bodyOf(c) {
+  if (c._body) return c._body;
+  if (c.req.method === 'GET' || c.req.method === 'HEAD') return (c._body = {});
+  const t = await c.req.text();
+  if (t.length > 160000) throw new HttpError(413, 'big');
+  try { c._body = JSON.parse(t || '{}') || {}; } catch (_) { throw new HttpError(400, 'bad'); }
+  return c._body;
+}
+const siteUrl = env => (env.SITE_URL || 'https://abdallah1959.github.io/eru-hub/').replace(/\/?$/, '/');
+const clientIp = c => c.req.headers.get('CF-Connecting-IP') || '0.0.0.0';
+async function ipHash(c) { return sha('i:' + clientIp(c) + (c.env.HASH_SALT || 'eru-default-salt')); }
+
+/* ---------- rate limit (D1 backed, cheap) ---------- */
+async function rate(c, key, max, windowMs, code = 'slow') {
+  const t = Date.now();
+  // Count + insert in one atomic SQLite statement. A separate SELECT followed
+  // by INSERT lets concurrent requests all observe the same remaining quota.
+  const result = await c.env.DB.prepare(`
+    INSERT INTO rl (k, ts)
+    SELECT ?, ?
+    WHERE (SELECT COUNT(*) FROM rl WHERE k=? AND ts>?) < ?
+  `).bind(key, t, key, t - windowMs, max).run();
+
+  if (!result.meta || result.meta.changes !== 1) {
+    const path = new URL(c.req.url).pathname;
+    if (path === '/api/auth/login') await sentinelEvent(c, 'login_rate_limited', 'high', null, { route: path });
+    else if (path === '/api/auth/verify' || path === '/api/auth/resend') await sentinelEvent(c, 'otp_rate_limited', 'medium', null, { route: path });
+    throw new HttpError(429, code);
+  }
+  if (Math.random() < 0.02) await c.env.DB.prepare('DELETE FROM rl WHERE ts<?').bind(t - 86400000).run();
+}
+
+/* ---------- Turnstile ---------- */
+async function captcha(c, token) {
+  const secret = c.env.TURNSTILE_SECRET;
+  // Protected routes must fail closed when Turnstile is not configured.
+  // This prevents an incomplete staging/prod configuration from silently disabling CAPTCHA.
+  if (!secret) throw new HttpError(503, 'captcha_unconfigured');
+  let ok = false;
+  try {
+    if (token && typeof token === 'string') {
+      const fd = new FormData(); fd.append('secret', secret); fd.append('response', token); fd.append('remoteip', clientIp(c));
+      const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: fd });
+      ok = !!(await r.json()).success;
+    }
+  } catch (_) { ok = false; }
+  if (!ok) {
+    await sentinelEvent(c, 'captcha_failed', 'medium', null, { route: new URL(c.req.url).pathname });
+    throw new HttpError(400, 'captcha');
+  }
+}
+
+/* ---------- Telegram (optional alerts to the owner) ---------- */
+function tg(c, text) {
+  const { BOT_TOKEN, CHAT_ID } = c.env;
+  if (!BOT_TOKEN || !CHAT_ID) return;
+  c.ctx.waitUntil(fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chat_id: CHAT_ID, text, disable_web_page_preview: true })
+  }).catch(() => {}));
+}
+const adminLink = c => (c.env.ADMIN_URL ? '\n\n' + c.env.ADMIN_URL : (siteUrl(c.env) + 'admin.html'));
+
+/* ---------- e-mail (OTP codes) ---------- */
+function mailHtml(title, lead, code, foot) {
+  return `<!doctype html><html lang="ar" dir="rtl"><body style="margin:0;background:#0b1535;padding:24px;font-family:Tahoma,Arial,sans-serif">
+  <div style="max-width:460px;margin:0 auto;background:#16275a;border-radius:20px;padding:28px;color:#fff;text-align:center;border:1px solid #2c418a">
+    <div style="font-size:34px">⭐</div>
+    <h2 style="margin:6px 0 4px;font-size:20px">${escHtml(title)}</h2>
+    <p style="color:#cbd6f3;line-height:1.7;margin:0 0 18px">${escHtml(lead)}</p>
+    <div style="font-size:36px;letter-spacing:10px;font-weight:800;background:#0b1535;border-radius:14px;padding:14px 8px;direction:ltr;color:#fff">${escHtml(code)}</div>
+    <p style="color:#9fb0dd;font-size:13px;margin:18px 0 0;line-height:1.7">${escHtml(foot)}</p>
+  </div><p style="text-align:center;color:#8fa0d0;font-size:12px;margin-top:14px">ERU Student Hub</p></body></html>`;
+}
+function gasMailUrl(env) {
+  let url;
+  try { url = new URL(String(env.MAIL_URL || '')); }
+  catch (_) { throw new HttpError(503, 'mail_unconfigured'); }
+  // The mail secret is sent in the request body: only allow the expected HTTPS
+  // Google Apps Script web-app deployment URL, never an arbitrary host.
+  if (url.protocol !== 'https:' || url.hostname !== 'script.google.com' ||
+      url.username || url.password || url.port || url.search || url.hash ||
+      !/^\/macros\/s\/[A-Za-z0-9_-]+\/exec\/?$/.test(url.pathname)) {
+    throw new HttpError(503, 'mail_unconfigured');
+  }
+  return url.href;
+}
+async function sendMail(c, to, subject, html, text) {
+  const e = c.env, provider = (e.MAIL_PROVIDER || '').toLowerCase();
+  if (provider === 'log') { (globalThis.__mailbox = globalThis.__mailbox || []).push({ to, subject, html, text }); return; }
+  let res;
+  try {
+    if (provider === 'gas') {
+      const mailUrl = gasMailUrl(e);
+      res = await fetch(mailUrl, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+        body: JSON.stringify({ secret: e.MAIL_SECRET, to, subject, html, text, name: 'ERU Hub' }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || j.ok === false) throw new Error('gas ' + (j.error || res.status));
+      return;
+    }
+    if (provider === 'brevo') {
+      res = await fetch('https://api.brevo.com/v3/smtp/email', { method: 'POST', headers: { 'api-key': e.MAIL_API_KEY, 'Content-Type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ sender: { name: 'ERU Hub', email: e.MAIL_FROM }, to: [{ email: to }], subject, htmlContent: html, textContent: text }) });
+    } else if (provider === 'resend') {
+      res = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + e.MAIL_API_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ from: e.MAIL_FROM, to: [to], subject, html, text }) });
+    } else throw new HttpError(503, 'mail_unconfigured');
+    if (!res.ok) throw new Error('mail http ' + res.status);
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    console.error('mail failed', String(err && err.message || err));
+    throw new HttpError(502, 'mail');
+  }
+}
+
+/* ---------- passwords (PBKDF2 + pepper; Workers cap iterations at 100,000) ---------- */
+function pwIterations(env) { const n = parseInt(env.PBKDF2_ITER, 10); return Math.min(100000, Math.max(10000, n || 50000)); }
+async function pwKey(password, env) {
+  const pepper = env.PASSWORD_PEPPER || env.HASH_SALT || 'eru-default-pepper';
+  const k = await crypto.subtle.importKey('raw', enc.encode(pepper), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const peppered = await crypto.subtle.sign('HMAC', k, enc.encode(password));
+  return crypto.subtle.importKey('raw', peppered, 'PBKDF2', false, ['deriveBits']);
+}
+async function hashPassword(password, env, iter = pwIterations(env)) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, await pwKey(password, env), 256);
+  return `p1$${iter}$${b64(salt)}$${b64(bits)}`;
+}
+async function verifyPassword(password, stored, env) {
+  const p = String(stored || '').split(String.fromCharCode(36));
+  if (p.length !== 4 || p[0] !== 'p1' || !/^[0-9]+$/.test(p[1])) return { ok: false };
+  const iter = Number(p[1]);
+  // Reject malformed or excessive work factors before invoking PBKDF2.
+  if (!Number.isSafeInteger(iter) || iter < 10000 || iter > 100000) return { ok: false };
+  let salt, expected;
+  try {
+    salt = unb64(p[2]);
+    expected = unb64(p[3]);
+  } catch (_) {
+    return { ok: false };
+  }
+  if (salt.length !== 16 || expected.length !== 32) return { ok: false };
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, await pwKey(password, env), 256);
+  return { ok: safeEq(b64(bits), p[3]), iter };
+}
+
+function checkPasswordPolicy(pw, email) {
+  if (typeof pw !== 'string' || pw.length < 8) throw new HttpError(400, 'pw_short');
+  if (pw.length > 128) throw new HttpError(400, 'pw_long');
+  if (COMMON_PW.has(pw.toLowerCase()) || (email && pw.toLowerCase() === String(email).toLowerCase())) throw new HttpError(400, 'pw_weak');
+  if (/^(.)\1+$/.test(pw)) throw new HttpError(400, 'pw_weak');
+}
+
+/* ---------- sessions ---------- */
+async function tokenOf(c) {
+  const h = (c.req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+  if (h) return h;
+  const b = await bodyOf(c);
+  return typeof b.t === 'string' ? b.t : '';
+}
+/* returns the logged-in user row (or null / throws when required) */
+async function authUser(c, required = true) {
+  if (c._user !== undefined) { if (!c._user && required) throw new HttpError(401, 'auth'); return c._user; }
+  const tok = await tokenOf(c);
+  let u = null;
+  if (tok && tok.length >= 32 && tok.length <= 80) {
+    const hash = await sha256hex(tok), now = Date.now();
+    const row = await c.env.DB.prepare(
+      `SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?`).bind(hash, now).first();
+    const identityRestricted = !!(row && !row.banned &&
+      (await identityBanned(c, 'email', row.email) ||
+       await identityBanned(c, 'university_id', row.uni_id)));
+    if (row && !row.banned && !identityRestricted) {
+      u = row;
+    } else {
+      if (identityRestricted) {
+        // A newly restricted identity must not regain an old session/device after
+        // the restriction expires or is reviewed. Force a fresh authentication.
+        await c.env.DB.batch([
+          c.env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(row.id),
+          c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(now, row.id),
+          c.env.DB.prepare('DELETE FROM push_subs WHERE user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)').bind(row.id, row.id),
+          c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL").bind(now, row.id),
+          c.env.DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(row.id)
+        ]);
+      }
+      // Expired sessions must not leave their last device's private push route active.
+      const expired = await c.env.DB.prepare(`SELECT s.user_id,l.device_id FROM sessions s
+        LEFT JOIN session_device_links l ON l.session_hash=s.token_hash
+        WHERE s.token_hash=? AND s.expires_at<=?`).bind(hash, now).first();
+      if (expired) {
+        const statements = [];
+        if (expired.device_id != null) statements.push(c.env.DB.prepare(`DELETE FROM push_subs
+          WHERE user_id=? AND endpoint IN (SELECT endpoint FROM push_device_links WHERE device_id=?)
+          AND NOT EXISTS (SELECT 1 FROM sessions s JOIN session_device_links l ON l.session_hash=s.token_hash
+            WHERE l.device_id=? AND s.expires_at>?)`).bind(expired.user_id, expired.device_id, expired.device_id, now));
+        statements.push(c.env.DB.prepare('DELETE FROM sessions WHERE token_hash=? AND expires_at<=?').bind(hash, now));
+        await c.env.DB.batch(statements);
+      }
+    }
+  }
+  c._user = u;
+  if (!u && required) throw new HttpError(401, 'auth');
+  return u;
+}
+/* Admin APIs are cross-origin by design, so allow only the exact configured
+ * frontend Origin. Requests from non-browser clients without Origin remain
+ * supported; a browser request explicitly marked cross-site without Origin
+ * is rejected. Never treat CORS '*' as an authenticated admin trust origin. */
+async function assertTrustedAdminOrigin(c) {
+  const origin = c.req.headers.get('Origin');
+  const fetchSite = (c.req.headers.get('Sec-Fetch-Site') || '').toLowerCase();
+  const allowed = (c.env.ALLOWED_ORIGINS || 'https://abdallah1959.github.io')
+    .split(',').map(value => value.trim()).filter(value => value && value !== '*');
+  let rejected = false;
+  if (origin !== null) {
+    try {
+      rejected = origin === 'null' || new URL(origin).origin !== origin || !allowed.includes(origin);
+    } catch (_) {
+      rejected = true;
+    }
+  } else if (fetchSite === 'cross-site') {
+    rejected = true;
+  }
+  if (!rejected) return;
+  await sentinelEvent(c, 'csrf_rejected', 'high', null, {
+    method: c.req.method, route: new URL(c.req.url).pathname
+  });
+  throw new HttpError(403, 'origin');
+}
+async function requireAdmin(c) {
+  await assertTrustedAdminOrigin(c);
+  const u = await authUser(c);
+  if (!isAdminRole(u.role)) {
+    await sentinelEvent(c, 'permission_denied', 'high', u.id, {
+      method: c.req.method, route: new URL(c.req.url).pathname
+    });
+    throw new HttpError(403, 'forbidden');
+  }
+  return u;
+}
+/* ===================== security sentinel ===================== */
+const SENTINEL_TYPES = new Set([
+  'login_failed', 'login_rate_limited', 'otp_rate_limited', 'captcha_failed',
+  'permission_denied', 'new_device_challenge', 'device_verify_failed',
+  'admin_action_denied', 'upload_rejected', 'csrf_rejected'
+]);
+const SENTINEL_SEVERITY = new Set(['low', 'medium', 'high', 'critical']);
+
+function sentinelSafeDetails(input) {
+  const allowed = ['reason', 'method', 'route', 'provider', 'resource', 'count'];
+  const out = {};
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return out;
+  for (const k of allowed) {
+    const v = input[k];
+    if (typeof v === 'string') out[k] = v.replace(/[\r\n\0]/g, ' ').slice(0, 100);
+    else if (typeof v === 'number' && Number.isFinite(v)) out[k] = Math.max(0, Math.min(v, 1000000));
+  }
+  return out;
+}
+
+async function sentinelEvent(c, type, severity = 'medium', actorUserId = null, details = {}) {
+  try {
+    if (!SENTINEL_TYPES.has(type)) return;
+    if (!SENTINEL_SEVERITY.has(severity)) severity = 'medium';
+    const salt = c.env.HASH_SALT || c.env.OTP_SECRET;
+    if (!salt) return;
+    const ip = String(clientIp(c) || '').slice(0, 100);
+    const ua = String(c.req.headers.get('User-Agent') || '').slice(0, 500);
+    const ipHash = ip ? await hmacHex(salt, 'sentinel-ip|' + ip) : null;
+    const uaHash = ua ? await hmacHex(salt, 'sentinel-ua|' + ua) : null;
+    const path = String(new URL(c.req.url).pathname || '').slice(0, 180);
+    const requestId = randomToken(12);
+    const cleanDetails = JSON.stringify(sentinelSafeDetails(details));
+    const actor = Number.isSafeInteger(Number(actorUserId)) && Number(actorUserId) > 0
+      ? Number(actorUserId) : null;
+    const now = Date.now();
+    const prior = await c.env.DB.prepare(`SELECT id FROM security_events
+      WHERE event_type=? AND ip_hash IS ? AND path=? AND actor_user_id IS ? AND created_at>?
+      ORDER BY created_at DESC LIMIT 1`)
+      .bind(type, ipHash, path, actor, now - 30000).first();
+    if (prior) return;
+    await c.env.DB.prepare(`INSERT INTO security_events
+      (event_type,severity,actor_user_id,ip_hash,country,region,ua_hash,path,request_id,details_json,created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(type, severity, actor, ipHash,
+        String(c.req.raw.cf?.country || '').slice(0, 8) || null,
+        String(c.req.raw.cf?.region || '').slice(0, 80) || null,
+        uaHash, path, requestId, cleanDetails, now).run();
+  } catch (_) {
+    // Telemetry is best-effort and must never break the request.
+  }
+}
+
+async function sentinelRequireOwner(c) {
+  await assertTrustedAdminOrigin(c);
+  const u = await authUser(c);
+  if (!u || u.role !== 'owner') {
+    await sentinelEvent(c, 'admin_action_denied', 'high', u ? u.id : null, {
+      method: c.req.method, route: new URL(c.req.url).pathname
+    });
+    throw new HttpError(403, 'forbidden');
+  }
+  return u;
+}
+
+async function sentinelList(c) {
+  await sentinelRequireOwner(c);
+  const b = await bodyOf(c);
+  const limit = Math.max(1, Math.min(Number(b.limit) || 30, 100));
+  const before = Number.isSafeInteger(Number(b.before)) && Number(b.before) > 0 ? Number(b.before) : null;
+  const severity = SENTINEL_SEVERITY.has(b.severity) ? b.severity : null;
+  const type = SENTINEL_TYPES.has(b.type) ? b.type : null;
+  const where = ['1=1'], args = [];
+  if (before) { where.push('id < ?'); args.push(before); }
+  if (severity) { where.push('severity = ?'); args.push(severity); }
+  if (type) { where.push('event_type = ?'); args.push(type); }
+  args.push(limit);
+  // Return only fields rendered by the Owner security panel; keep internal actor/request IDs server-side.
+  const rows = await c.env.DB.prepare(`SELECT id,event_type,severity,country,region,path,
+    details_json,created_at,reviewed_at FROM security_events
+    WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT ?`).bind(...args).all();
+  const stats = await c.env.DB.prepare(`SELECT COUNT(*) AS total,
+    SUM(CASE WHEN reviewed_at IS NULL THEN 1 ELSE 0 END) AS unreviewed,
+    SUM(CASE WHEN severity IN ('high','critical') AND reviewed_at IS NULL THEN 1 ELSE 0 END) AS urgent
+    FROM security_events WHERE created_at > ?`).bind(Date.now() - 7 * 86400000).first();
+  return c.send({ ok: true, events: rows.results || [], stats: stats || {} });
+}
+
+async function sentinelReview(c) {
+  const owner = await sentinelRequireOwner(c);
+  const b = await bodyOf(c);
+  const id = Number(b.eventId);
+  if (!Number.isSafeInteger(id) || id < 1) throw new HttpError(400, 'bad');
+  const t=Date.now();
+  const results = await c.env.DB.batch([
+    c.env.DB.prepare(`UPDATE security_events SET reviewed_at=?, reviewed_by=?
+      WHERE id=? AND reviewed_at IS NULL
+        AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)`).bind(t, owner.id, id, owner.id),
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM security_events WHERE id=? AND reviewed_at=? AND reviewed_by=?) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)")
+      .bind(owner.id,'security.event.review',String(id),null,t,id,t,owner.id,owner.id)
+  ]);
+  const reviewed=!!(results[0]?.meta?.changes);
+  if(reviewed&&!results[1]?.meta?.changes) throw new HttpError(500,'audit_failed');
+  return c.send({ ok: true, reviewed });
+}
+
+async function audit(c, u, action, target, meta) {
+  try { await c.env.DB.prepare('INSERT INTO audit (user_id,action,target,meta,created_at) VALUES (?,?,?,?,?)').bind(u ? u.id : null, action, target == null ? null : String(target), meta ? JSON.stringify(meta).slice(0, 500) : null, Date.now()).run(); } catch (_) {}
+}
+
+// Unlike general best-effort audit telemetry, sensitive report-content access fails closed:
+// do not return private message text unless its access event was persisted successfully.
+async function auditRequired(c, u, action, target, meta) {
+  await c.env.DB.prepare('INSERT INTO audit (user_id,action,target,meta,created_at) VALUES (?,?,?,?,?)')
+    .bind(u ? u.id : null, action, target == null ? null : String(target),
+      meta ? JSON.stringify(meta).slice(0, 500) : null, Date.now()).run();
+}
+
+/* ===================== accounts (email + password) ===================== */
+
+const ownerEmails = env => String(env.OWNER_EMAIL || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
+
+function avatarUrl(c, u) {
+  if (u.avatar_ver > 0) return `${new URL(c.req.url).origin}/api/avatar?u=${u.id}&v=${u.avatar_ver}`;
+  return u.avatar_ext || null;
+}
+function selfUser(c, u) {
+  return {
+    id: u.id, email: u.email, name: u.name, username: u.username, role: u.role, bio: u.bio || '',
+    avatar: avatarUrl(c, u), uniId: u.uni_id || '', profileDone: !!u.profile_done, verified: !!u.email_verified,
+    hasPassword: !!u.pass_hash, joined: u.created_at
+  };
+}
+function pubUser(c, u, extra) {
+  return { id: u.id, name: u.name, username: u.username, role: u.role, bio: u.bio || '', avatar: avatarUrl(c, u), joined: u.created_at, ...extra };
+}
+const byEmail = (c, email) => c.env.DB.prepare('SELECT * FROM users WHERE email=?').bind(email).first();
+
+/* Apply owner/invitation roles without racing invite revocation or newer role changes. */
+async function applyRole(c, u) {
+  const DB = c.env.DB;
+  const email = String(u.email || '').toLowerCase();
+  if (!u.email_verified) return u;
+  if (ownerEmails(c.env).map(x => String(x).toLowerCase()).includes(email)) {
+    const promotedAt=Date.now();
+    const results=await DB.batch([
+      DB.prepare("UPDATE users SET role='owner' WHERE id=? AND lower(email)=? AND role!='owner' AND email_verified=1 AND banned=0").bind(u.id, email),
+      DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT NULL,'owner.bootstrap',?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)")
+        .bind(String(u.id),JSON.stringify({source:'owner_email'}),promotedAt,u.id)
+    ]);
+    if(Number(results[0]?.meta?.changes)===1&&Number(results[1]?.meta?.changes)!==1)
+      throw new HttpError(500,'audit_failed');
+  } else {
+    const acceptedAt=Date.now();
+    const results=await DB.batch([
+      DB.prepare(`UPDATE users SET role='admin'
+        WHERE id=? AND lower(email)=? AND role='user' AND email_verified=1 AND banned=0
+          AND EXISTS (SELECT 1 FROM admin_invites WHERE lower(email)=?)`).bind(u.id, email, email),
+      DB.prepare(`INSERT INTO audit (user_id,action,target,meta,created_at)
+        SELECT (SELECT invited_by FROM admin_invites WHERE lower(email=?)), 'admin.invite.accept', ?, ?, ?
+        WHERE changes()=1
+          AND EXISTS (SELECT 1 FROM users WHERE id=? AND lower(email)=? AND role='admin' AND banned=0)
+          AND EXISTS (SELECT 1 FROM admin_invites WHERE lower(email=?))`)
+        .bind(email,String(u.id),JSON.stringify({source:'admin_invite'}),acceptedAt,u.id,email,email),
+      DB.prepare(`DELETE FROM admin_invites
+        WHERE lower(email)=? AND EXISTS (
+          SELECT 1 FROM users WHERE id=? AND lower(email)=? AND role='admin'
+        )`).bind(email, u.id, email)
+    ]);
+    if(Number(results[0]?.meta?.changes)===1&&Number(results[1]?.meta?.changes)!==1)
+      throw new HttpError(500,'audit_failed');
+  }
+  const current = await DB.prepare('SELECT role FROM users WHERE id=?').bind(u.id).first();
+  if (current) u.role = current.role;
+  return u;
+}
+async function uniqueUsername(c, base) {
+  base = slug(base).slice(0, 16) || 'student';
+  if (base.length < 3) base += 'user';
+  for (let i = 0; i < 8; i++) {
+    const cand = i === 0 ? base : base + String(Math.floor(100 + Math.random() * 9000));
+    const hit = await c.env.DB.prepare('SELECT 1 FROM users WHERE username=?').bind(cand).first();
+    if (!hit) return cand;
+  }
+  return base + randomToken(3).toLowerCase().replace(/[^a-z0-9]/g, 'x');
+}
+function validUni(v) {
+  const s = oneLine(v);
+  if (!/^[0-9]{6}$/.test(s)) throw new HttpError(400, 'uni');
+  return s;
+}
+function validName(c, v, u) {
+  const n = oneLine(v).slice(0, LIM.name);
+  if (n.length < 2) throw new HttpError(400, 'name');
+  if (RESERVED_NAME.test(n) && !(u && isAdminRole(u.role))) throw new HttpError(400, 'name_reserved');
+  return n;
+}
+
+/* ---------- one-time codes ---------- */
+async function sendOtp(c, email, purpose, name) {
+  const ip = clientIp(c);
+  await rate(c, `otp:${purpose}:${email}`, 5, 3600e3, 'otp_slow');
+  await rate(c, `otpip:${ip}`, 25, 3600e3, 'otp_slow');
+  const code = randomCode();
+  const key = c.env.OTP_SECRET || c.env.HASH_SALT || 'eru-otp';
+  const hash = await hmacHex(key, `${email}|${purpose}|${code}`);
+  const sentAt = Date.now();
+  const expiresAt = sentAt + LIM.otpTtl;
+  // Atomic cooldown enforcement: concurrent resend requests cannot both replace the OTP.
+  const stored = await c.env.DB.prepare(`INSERT INTO otps
+    (email,purpose,code_hash,expires_at,attempts,created_at)
+    VALUES (?,?,?,?,0,?)
+    ON CONFLICT(email,purpose) DO UPDATE SET
+      code_hash=excluded.code_hash, expires_at=excluded.expires_at,
+      attempts=0, created_at=excluded.created_at
+    WHERE otps.created_at <= ?
+    RETURNING created_at`)
+    .bind(email, purpose, hash, expiresAt, sentAt, sentAt - 45000).first();
+  if (!stored) {
+    const prev = await c.env.DB.prepare('SELECT created_at FROM otps WHERE email=? AND purpose=?').bind(email, purpose).first();
+    const wait = prev ? Math.max(1, Math.ceil((45000 - (Date.now() - prev.created_at)) / 1000)) : 45;
+    throw new HttpError(429, 'otp_wait', { wait });
+  }
+  const copy = purpose === 'verify'
+    ? { subject: 'تأكيد البريد الإلكتروني — ERU Hub', title: 'أكّد بريدك الإلكتروني', body: `أهلاً ${name || ''}، اكتب الرمز ده في الموقع عشان نأكد إن البريد بتاعك.` }
+    : purpose.startsWith('new_device:')
+      ? { subject: 'تسجيل دخول من جهاز جديد — ERU Hub', title: 'تأكيد جهاز جديد', body: `أهلاً ${name || ''}، فيه محاولة تسجيل دخول لحسابك من متصفح أو جهاز جديد. استخدم الرمز داخل ERU Hub لو إنت صاحب المحاولة.` }
+      : purpose === 'appeal'
+        ? { subject: 'طلب مراجعة إيقاف الحساب — ERU Hub', title: 'تأكيد طلب المراجعة', body: 'استخدم الرمز ده لتأكيد ملكيتك للبريد وإرسال طلب مراجعة إيقاف الحساب.' }
+        : purpose.startsWith('uni_dispute:')
+          ? { subject: 'بلاغ رقم الجامعة — ERU Hub', title: 'تأكيد البريد لإرسال البلاغ', body: 'استخدم الرمز ده لتأكيد بريد التواصل وإرسال بلاغ مراجعة رقم الجامعة.' }
+          : purpose.startsWith('oauth_facebook:')
+            ? { subject: 'تأكيد البريد لتسجيل الدخول عبر Facebook — ERU Hub', title: 'أكّد بريدك لإكمال تسجيل الدخول', body: 'استخدم الرمز ده لتأكيد ملكيتك للبريد وإكمال تسجيل الدخول عبر Facebook.' }
+            : { subject: 'استعادة كلمة المرور — ERU Hub', title: 'استعادة كلمة المرور', body: 'اكتب الرمز ده في الموقع عشان تختار كلمة مرور جديدة.' };
+  try {
+    await sendMail(c, email, copy.subject, mailHtml(copy.title, copy.body, code, 'الرمز صالح 10 دقايق. لا تشاركه مع أي شخص، حتى لو ادّعى إنه من إدارة ERU Hub.'), `${code}\\nالرمز صالح 10 دقايق.`);
+  } catch (e) {
+    await c.env.DB.prepare('DELETE FROM otps WHERE email=? AND purpose=? AND code_hash=?').bind(email, purpose, hash).run();
+    throw e;
+  }
+  return { hash, expiresAt };
+}
+
+async function checkOtp(c, email, purpose, code, consume = true) {
+  const row = await c.env.DB.prepare('SELECT * FROM otps WHERE email=? AND purpose=?').bind(email, purpose).first();
+  if (!row || row.expires_at <= Date.now()) throw new HttpError(400, 'otp');
+  if (row.attempts >= LIM.otpTries) throw new HttpError(429, 'otp_locked');
+  const key = c.env.OTP_SECRET || c.env.HASH_SALT || 'eru-otp';
+  const want = await hmacHex(key, `${email}|${purpose}|${String(code || '').replace(/\D/g, '')}`);
+  if (!safeEq(want, row.code_hash)) {
+    await c.env.DB.prepare('UPDATE otps SET attempts=attempts+1 WHERE email=? AND purpose=? AND code_hash=? AND expires_at>? AND attempts<?')
+      .bind(email, purpose, row.code_hash, Date.now(), LIM.otpTries).run();
+    throw new HttpError(400, 'otp');
+  }
+  if (consume) {
+    // Compare-and-delete prevents two concurrent reset requests from accepting one OTP.
+    const deleted = await c.env.DB.prepare('DELETE FROM otps WHERE email=? AND purpose=? AND code_hash=? AND expires_at>?')
+      .bind(email, purpose, row.code_hash, Date.now()).run();
+    if (!deleted.meta || deleted.meta.changes !== 1) throw new HttpError(400, 'otp');
+  }
+  return row.code_hash;
+}
+
+async function sessionReply(c, u, extra, trustedToken, trustedDeviceId) {
+  if (!u || u.banned || await identityBanned(c, 'email', u.email) || await identityBanned(c, 'university_id', u.uni_id))
+    throw new HttpError(403, 'banned');
+  const emailHash = await identityHash(c, 'email', u.email);
+  const uniHash = u.uni_id ? await identityHash(c, 'university_id', u.uni_id) : null;
+  await applyRole(c, u);
+  const token = randomToken(32), t = Date.now(), sessionHash = await sha256hex(token);
+  const expires = t + LIM.sessionDays * 86400000;
+  const ua = (c.req.headers.get('User-Agent') || '').slice(0, 120);
+  const statements = trustedDeviceId ? [
+    c.env.DB.prepare(`INSERT INTO sessions (token_hash,user_id,created_at,expires_at,ua) SELECT ?,?,?,?,?
+      WHERE EXISTS (SELECT 1 FROM trusted_devices WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>?)
+      AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))
+      AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?)))`)
+      .bind(sessionHash, u.id, t, expires, ua, trustedDeviceId, u.id, t, u.id, emailHash, t, uniHash, uniHash, t),
+    c.env.DB.prepare('INSERT INTO session_device_links (session_hash,device_id,created_at) SELECT ?,id,? FROM trusted_devices WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>? AND EXISTS (SELECT 1 FROM sessions WHERE token_hash=? AND user_id=?)').bind(sessionHash, t, trustedDeviceId, u.id, t, sessionHash, u.id),
+    c.env.DB.prepare('UPDATE users SET last_login=? WHERE id=?').bind(t, u.id)
+  ] : [
+    c.env.DB.prepare(`INSERT INTO sessions (token_hash,user_id,created_at,expires_at,ua) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))
+      AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?)))`)
+      .bind(sessionHash, u.id, t, expires, ua, u.id, emailHash, t, uniHash, uniHash, t),
+    c.env.DB.prepare('UPDATE users SET last_login=? WHERE id=?').bind(t, u.id)
+  ];
+  const saved = await c.env.DB.batch(statements);
+  if (!saved[0]?.meta || saved[0].meta.changes !== 1 || (trustedDeviceId && (!saved[1]?.meta || saved[1].meta.changes !== 1))) throw new HttpError(409, 'device_retry');
+  if (Math.random() < 0.05) await c.env.DB.prepare('DELETE FROM sessions WHERE expires_at<?').bind(t).run();
+  const result = { ok: true, token, user: selfUser(c, u), ...extra };
+  if (trustedToken) result.trustedDeviceToken = trustedToken;
+  return c.send(result);
+}
+async function identityHash(c,type,value) {
+  const normalized=type==='email'?String(value||'').trim().toLowerCase():oneLine(value||'').toLowerCase();
+  if(!normalized) return null;
+  const key=c.env.HASH_SALT||c.env.OTP_SECRET;
+  if(!key) throw new HttpError(503,'server');
+  return hmacHex(key,type+':'+normalized);
+}
+async function identityBanned(c,type,value) {
+  const hash=await identityHash(c,type,value);
+  if(!hash) return false;
+  const row=await c.env.DB.prepare("SELECT id FROM identity_bans WHERE identifier_type=? AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?) LIMIT 1")
+    .bind(type,hash,Date.now()).first();
+  return !!row;
+}
+async function identityBanSetStatements(c,u,actor,guard=null) {
+  const entries=[];
+  if(u.email) entries.push(['email',u.email]);
+  if(u.uni_id) {
+    const dup=await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE lower(uni_id)=lower(?)").bind(u.uni_id).first();
+    if(dup&&dup.n===1) entries.push(['university_id',u.uni_id]);
+  }
+  const t=Date.now(),st=[];
+  for(const [type,value] of entries) {
+    const hash=await identityHash(c,type,value);
+    if(guard) {
+      st.push(c.env.DB.prepare(`INSERT OR IGNORE INTO identity_bans
+        (identifier_type,identifier_hash,reason,active,created_by,created_at)
+        SELECT ?,?, 'account_ban',1,?,? WHERE ${guard.sql}`)
+        .bind(type,hash,actor.id,t,...guard.values));
+    } else {
+      st.push(c.env.DB.prepare("INSERT OR IGNORE INTO identity_bans (identifier_type,identifier_hash,reason,active,created_by,created_at) VALUES (?,?, 'account_ban',1,?,?)")
+        .bind(type,hash,actor.id,t));
+    }
+  }
+  return st;
+}
+async function identityBanClearStatements(c,u,guard=null) {
+  const entries=[];
+  if(u.email) entries.push(['email',u.email]);
+  if(u.uni_id) {
+    const dup=await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE lower(uni_id)=lower(?)").bind(u.uni_id).first();
+    if(dup&&dup.n===1) entries.push(['university_id',u.uni_id]);
+  }
+  const t=Date.now(),st=[];
+  for(const [type,value] of entries) {
+    const hash=await identityHash(c,type,value);
+    const suffix=guard ? ` AND ${guard.sql}` : '';
+    const values=guard ? [t,type,hash,...guard.values] : [t,type,hash];
+    st.push(c.env.DB.prepare(`UPDATE identity_bans SET active=0,revoked_at=? WHERE identifier_type=? AND identifier_hash=? AND active=1 AND reason='account_ban'${suffix}`)
+      .bind(...values));
+  }
+  return st;
+}
+
+/* ---------- endpoints ---------- */
+async function authRegister(c) {
+  const b = await bodyOf(c);
+  await captcha(c, b.cf);
+  const email = oneLine(b.email).toLowerCase();
+  if (!isEmail(email)) throw new HttpError(400, 'email');
+  const name = validName(c, b.name, null);
+  const uni = validUni(b.uniId);
+  checkPasswordPolicy(b.password, email);
+  await rate(c, 'reg:' + clientIp(c), 8, 3600e3);
+
+  // Expired pending registrations must not reserve a university ID forever.
+  // Remove their verification OTPs and rows before checking uniqueness.
+  const registrationNow = Date.now();
+  await c.env.DB.batch([
+    c.env.DB.prepare(`DELETE FROM otps WHERE purpose='verify' AND email IN
+      (SELECT email FROM pending_registrations WHERE expires_at<=?)`).bind(registrationNow),
+    c.env.DB.prepare('DELETE FROM pending_registrations WHERE expires_at<=?').bind(registrationNow)
+  ]);
+
+  if (await identityBanned(c, 'email', email) || await identityBanned(c, 'university_id', uni)) throw new HttpError(403, 'banned');
+  const duplicateUni = await c.env.DB.prepare(`SELECT 1 FROM users WHERE uni_id=? AND email<>? UNION ALL SELECT 1 FROM pending_registrations WHERE uni_id=? AND email<>? LIMIT 1`).bind(uni, email, uni, email).first();
+  if (duplicateUni) throw new HttpError(409, 'uni_id_taken');
+  const existingUser = await byEmail(c, email);
+  if (existingUser && existingUser.email_verified) throw new HttpError(409, 'exists');
+  if (existingUser && existingUser.banned) throw new HttpError(403, 'banned');
+  const previous = await c.env.DB.prepare('SELECT username FROM pending_registrations WHERE email=?').bind(email).first();
+  const passHash = await hashPassword(b.password, c.env);
+  let username = (existingUser && existingUser.username) || (previous && previous.username) || await uniqueUsername(c, email.split('@')[0]);
+  for (let i = 0; i < 12; i++) {
+    const collision = await c.env.DB.prepare('SELECT 1 FROM pending_registrations WHERE username=? AND email<>?').bind(username, email).first();
+    if (!collision) break;
+    if (i === 11) throw new HttpError(409, 'exists');
+    username = await uniqueUsername(c, email.split('@')[0] + randomToken(3));
+  }
+
+  // No users row is created or modified until the email OTP is verified.
+  const otp = await sendOtp(c, email, 'verify', name);
+  const t = Date.now();
+  try {
+    await c.env.DB.prepare(`INSERT INTO pending_registrations
+      (email,username,name,pass_hash,uni_id,otp_hash,attempts,expires_at,resend_after,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,0,?,?,?,?)
+      ON CONFLICT(email) DO UPDATE SET username=excluded.username,name=excluded.name,
+      pass_hash=excluded.pass_hash,uni_id=excluded.uni_id,otp_hash=excluded.otp_hash,
+      attempts=0,expires_at=excluded.expires_at,resend_after=excluded.resend_after,updated_at=excluded.updated_at`)
+      .bind(email, username, name, passHash, uni, otp.hash, otp.expiresAt, t + 45000, t, t).run();
+  } catch (e) {
+    await c.env.DB.prepare('DELETE FROM otps WHERE email=? AND purpose=? AND code_hash=?').bind(email, 'verify', otp.hash).run();
+    const duplicateUni = await c.env.DB.prepare(`SELECT 1 FROM users WHERE uni_id=? AND email<>?
+      UNION ALL SELECT 1 FROM pending_registrations WHERE uni_id=? AND email<>? LIMIT 1`)
+      .bind(uni, email, uni, email).first();
+    if (duplicateUni) throw new HttpError(409, 'uni_id_taken');
+    console.error('pending registration save failed', String(e && e.message || e));
+    throw new HttpError(503, 'server');
+  }
+  return c.send({ ok: true, step: 'verify', email }, 201);
+}
+
+async function authVerify(c) {
+  const b = await bodyOf(c);
+  const email = oneLine(b.email).toLowerCase();
+  if (!isEmail(email)) throw new HttpError(400, 'email');
+  await rate(c, 'verifyip:' + clientIp(c), 30, 3600e3);
+  const verifiedOtpHash = await checkOtp(c, email, 'verify', b.code, false);
+  const pending = await c.env.DB.prepare('SELECT * FROM pending_registrations WHERE email=?').bind(email).first();
+  let u = await byEmail(c, email);
+  if (pending) {
+    if (!safeEq(pending.otp_hash, verifiedOtpHash)) throw new HttpError(400, 'otp');
+    if (pending.expires_at < Date.now()) {
+      await c.env.DB.prepare('DELETE FROM pending_registrations WHERE email=?').bind(email).run();
+      throw new HttpError(400, 'otp');
+    }
+    if (u && (u.banned || u.email_verified)) throw new HttpError(u.banned ? 403 : 409, u.banned ? 'banned' : 'exists');
+    const t = Date.now();
+    const emailHash = await identityHash(c, 'email', email);
+    const uniHash = await identityHash(c, 'university_id', pending.uni_id);
+    const emailAllowed = `NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email'
+      AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))`;
+    const uniAllowed = `NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id'
+      AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))`;
+    const claim = c.env.DB.prepare(`UPDATE pending_registrations SET otp_hash='consumed'
+      WHERE email=? AND otp_hash=? AND expires_at>?`).bind(email, verifiedOtpHash, t);
+    const stmts = [claim];
+    if (u) {
+      stmts.push(c.env.DB.prepare(`UPDATE users SET name=?,pass_hash=?,uni_id=?,profile_done=1,email_verified=1
+        WHERE id=? AND email_verified=0 AND banned=0
+          AND EXISTS (SELECT 1 FROM pending_registrations WHERE email=? AND otp_hash='consumed')
+          AND ${emailAllowed} AND ${uniAllowed}`)
+        .bind(pending.name, pending.pass_hash, pending.uni_id, u.id, email, emailHash, t, uniHash, t));
+    } else {
+      stmts.push(c.env.DB.prepare(`INSERT INTO users (email,email_verified,username,name,pass_hash,uni_id,role,profile_done,created_at)
+        SELECT ?,1,?,?,?,?,'user',1,? WHERE EXISTS (SELECT 1 FROM pending_registrations WHERE email=? AND otp_hash='consumed')
+        AND NOT EXISTS (SELECT 1 FROM users WHERE email=?)
+        AND ${emailAllowed} AND ${uniAllowed}`)
+        .bind(email, pending.username, pending.name, pending.pass_hash, pending.uni_id, t, email, email, emailHash, t, uniHash, t));
+    }
+    stmts.push(c.env.DB.prepare(`DELETE FROM otps WHERE email=? AND purpose='verify'
+      AND EXISTS (SELECT 1 FROM pending_registrations WHERE email=? AND otp_hash='consumed')`).bind(email, email));
+    stmts.push(c.env.DB.prepare(`DELETE FROM pending_registrations WHERE email=? AND otp_hash='consumed'`).bind(email));
+    let results;
+    try { results = await c.env.DB.batch(stmts); }
+    catch (e) {
+      const owner = await c.env.DB.prepare('SELECT id FROM users WHERE uni_id=? AND email<>? LIMIT 1').bind(pending.uni_id, email).first();
+      if (owner) throw new HttpError(409, 'uni_id_taken');
+      throw e;
+    }
+    if (!results[0] || !results[0].meta || results[0].meta.changes !== 1) throw new HttpError(400, 'otp');
+    if (!results[1] || !results[1].meta || results[1].meta.changes !== 1) {
+      const latest = await byEmail(c, email);
+      if ((latest && latest.banned) || await identityBanned(c, 'email', email) || await identityBanned(c, 'university_id', pending.uni_id)) throw new HttpError(403, 'banned');
+      throw new HttpError(409, 'verify_retry');
+    }
+    u = await byEmail(c, email);
+  } else {
+    // Backward compatibility for unverified accounts created before this migration.
+    if (!u) throw new HttpError(404, 'notfound');
+    if (u.banned || await identityBanned(c, 'email', u.email) || await identityBanned(c, 'university_id', u.uni_id)) throw new HttpError(403, 'banned');
+    if (u.email_verified) throw new HttpError(409, 'exists');
+    const emailHash = await identityHash(c, 'email', u.email);
+    const uniHash = await identityHash(c, 'university_id', u.uni_id);
+    const result = await c.env.DB.prepare(`UPDATE users SET email_verified=1 WHERE id=? AND email_verified=0 AND banned=0
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))`)
+      .bind(u.id, emailHash, Date.now(), uniHash, Date.now()).run();
+    if (!result.meta || result.meta.changes !== 1) {
+      if (await identityBanned(c, 'email', u.email) || await identityBanned(c, 'university_id', u.uni_id)) throw new HttpError(403, 'banned');
+      throw new HttpError(409, 'exists');
+    }
+    await c.env.DB.prepare('DELETE FROM otps WHERE email=? AND purpose=?').bind(email, 'verify').run();
+    u.email_verified = 1;
+  }
+  if (!u || !u.email_verified) throw new HttpError(409, 'verify_retry');
+  u.email_verified = 1;
+  return sessionReply(c, u);
+}
+
+async function authResend(c) {
+  const b = await bodyOf(c);
+  const email = oneLine(b.email).toLowerCase();
+  const purpose = b.purpose === 'reset' ? 'reset' : 'verify';
+  if (!isEmail(email)) throw new HttpError(400, 'email');
+  // Apply identical quotas before account lookup, including unknown addresses.
+  await rate(c, 'resendip:' + clientIp(c), 20, 3600e3, 'otp_slow');
+  await rate(c, 'resend-target:' + await identityHash(c, 'email', email), 5, 3600e3, 'otp_slow');
+  const u = await byEmail(c, email);
+  if (purpose === 'reset') {
+    if (u && !u.banned && !await identityBanned(c, 'email', u.email) && !await identityBanned(c, 'university_id', u.uni_id)) {
+      try { await sendOtp(c, email, purpose, u.name); }
+      catch (_) {}
+    }
+  } else if (u && !u.banned && !u.email_verified &&
+      !await identityBanned(c, 'email', u.email) && !await identityBanned(c, 'university_id', u.uni_id)) {
+    try { await sendOtp(c, email, 'verify', u.name); }
+    catch (_) {}
+  } else if (!u) {
+    const pending = await c.env.DB.prepare('SELECT name FROM pending_registrations WHERE email=? AND expires_at>?').bind(email, Date.now()).first();
+    if (pending) {
+      try {
+        const otp = await sendOtp(c, email, 'verify', pending.name);
+        await c.env.DB.prepare('UPDATE pending_registrations SET otp_hash=?,attempts=0,expires_at=?,resend_after=?,updated_at=? WHERE email=? AND expires_at>?')
+          .bind(otp.hash, otp.expiresAt, Date.now() + 45000, Date.now(), email, Date.now()).run();
+      } catch (_) {}
+    }
+  }
+  return c.send({ ok: true });
+}
+
+async function deviceHash(c, value) {
+  return sha256hex(String(value || ''));
+}
+async function clientSignalHashes(c) {
+  const ua = (c.req.headers.get('User-Agent') || '').slice(0, 500);
+  const ip = clientIp(c);
+  const salt = c.env.HASH_SALT || c.env.OTP_SECRET || 'eru-signal';
+  return {
+    uaHash: await hmacHex(salt, 'ua|' + ua),
+    ipHash: await hmacHex(salt, 'ip|' + ip)
+  };
+}
+async function trustedDevice(c, userId, rawToken) {
+  if (typeof rawToken !== 'string' || rawToken.length < 32 || rawToken.length > 100) return null;
+  const hash = await deviceHash(c, rawToken);
+  const row = await c.env.DB.prepare(`SELECT * FROM trusted_devices
+    WHERE user_id=? AND token_hash=? AND revoked_at IS NULL AND expires_at>?`)
+    .bind(userId, hash, Date.now()).first();
+  if (!row) return null;
+  const signals = await clientSignalHashes(c);
+  if (!row.ua_hash || !safeEq(row.ua_hash, signals.uaHash)) return null;
+  await c.env.DB.prepare('UPDATE trusted_devices SET last_seen=?,last_ip_hash=?,ua_hash=? WHERE id=?')
+    .bind(Date.now(), signals.ipHash, signals.uaHash, row.id).run();
+  return row;
+}
+
+
+let DUMMY_HASH = null;
+async function authLogin(c) {
+  const b = await bodyOf(c);
+  const id = oneLine(b.id).toLowerCase();
+  const pw = typeof b.password === 'string' ? b.password : '';
+  if (!id || !pw || pw.length > 128) throw new HttpError(400, 'bad');
+  await rate(c, 'login:' + clientIp(c), 40, 600e3, 'login_slow');
+  await rate(c, 'loginid:' + id, 10, 600e3, 'login_slow');
+  const u = id.includes('@') ? await byEmail(c, id) : await c.env.DB.prepare('SELECT * FROM users WHERE username=?').bind(id).first();
+  if (!u || !u.pass_hash) {
+    DUMMY_HASH = DUMMY_HASH || await hashPassword('dummy-password-for-timing', c.env);
+    await verifyPassword(pw, DUMMY_HASH, c.env);
+    await sentinelEvent(c, 'login_failed', 'medium', null, { reason: 'invalid_credentials' });
+    // Keep unknown usernames/emails and OAuth-only accounts indistinguishable
+    // until the user proves account control through a separate recovery flow.
+    throw new HttpError(401, 'bad');
+  }
+  const v = await verifyPassword(pw, u.pass_hash, c.env);
+  if (!v.ok) {
+    await sentinelEvent(c, 'login_failed', 'medium', null, { reason: 'invalid_credentials' });
+    throw new HttpError(401, 'bad');
+  }
+  if (u.banned || await identityBanned(c, 'email', u.email) || await identityBanned(c, 'university_id', u.uni_id))
+    throw new HttpError(403, 'banned');
+  if (!u.email_verified) {
+    try { await sendOtp(c, u.email, 'verify', u.name); }
+    catch (e) { if (!(e instanceof HttpError)) throw e; }
+    throw new HttpError(403, 'unverified', { email: u.email });
+  }
+
+  const known = await trustedDevice(c, u.id, b.deviceToken);
+  if (known) return sessionReply(c, u, { deviceTrusted: true }, null, known.id);
+  return beginDeviceChallenge(c, u);
+}
+async function beginDeviceChallenge(c, u) {
+  await rate(c, 'newdevice:' + u.id, 8, 3600e3, 'login_slow');
+  const challengeId = randomToken(24);
+  const deviceTicket = randomToken(32);
+  const challengeHash = await sha256hex(challengeId);
+  const ticketHash = await sha256hex(deviceTicket);
+  const signals = await clientSignalHashes(c);
+  const t = Date.now();
+  const challengeSaved=await c.env.DB.prepare(`INSERT INTO auth_challenges
+    (challenge_hash,user_id,device_token_hash,ip_hash,ua_hash,purpose,attempts,expires_at,created_at)
+    SELECT ?,?,?,?,?, 'new_device',0,?,?
+    WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)`)
+    .bind(challengeHash, u.id, ticketHash, signals.ipHash, signals.uaHash, t + 10 * 60e3, t, u.id).run();
+  if(Number(challengeSaved.meta&&challengeSaved.meta.changes)!==1) throw new HttpError(403,'banned');
+  await sentinelEvent(c, 'new_device_challenge', 'medium', u.id, { reason: 'untrusted_device' });
+  try {
+    await sendOtp(c, u.email, 'new_device:' + challengeHash, u.name);
+  } catch (e) {
+    await c.env.DB.prepare('DELETE FROM auth_challenges WHERE challenge_hash=?').bind(challengeHash).run();
+    throw e;
+  }
+  const at = u.email.indexOf('@');
+  const emailHint = at > 1 ? u.email.slice(0, 2) + '***' + u.email.slice(at) : '***';
+  return c.send({ ok: true, step: 'device_verification', challengeId, deviceTicket, emailHint }, 202);
+}
+
+async function authForgot(c) {
+  const b = await bodyOf(c);
+  await captcha(c, b.cf);
+  const email = oneLine(b.email).toLowerCase();
+  if (!isEmail(email)) throw new HttpError(400, 'email');
+  // Quotas are charged before lookup so unknown and registered addresses behave alike.
+  await rate(c, 'forgotip:' + clientIp(c), 10, 3600e3, 'otp_slow');
+  await rate(c, 'forgot-target:' + await identityHash(c, 'email', email), 5, 3600e3, 'otp_slow');
+  const u = await byEmail(c, email);
+  if (u && !u.banned && !await identityBanned(c, 'email', u.email) && !await identityBanned(c, 'university_id', u.uni_id)) {
+    try { await sendOtp(c, email, 'reset', u.name); }
+    catch (_) {}
+  }
+  return c.send({ ok: true });   // same answer whether or not the account exists
+}
+async function uniIdDisputeRequest(c) {
+  const b=await bodyOf(c),email=oneLine(b.email).toLowerCase(),uni=validUni(b.uniId);
+  await captcha(c,b.cf);
+  if(!isEmail(email)) throw new HttpError(400,'email');
+  const key=await identityHash(c,'university_id',uni);
+  await rate(c,'uni-dispute-ip:'+clientIp(c),5,3600000,'slow');
+  await rate(c,'uni-dispute-id:'+key,3,86400000,'slow');
+  await rate(c,'uni-dispute-email:'+await hmacHex(c.env.HASH_SALT||c.env.OTP_SECRET,email),3,3600000,'slow');
+  await sendOtp(c,email,'uni_dispute:'+key);
+  return c.send({ok:true});
+}
+async function uniIdDisputeSubmit(c) {
+  const b=await bodyOf(c),email=oneLine(b.email).toLowerCase(),uni=validUni(b.uniId),code=String(b.code||'').replace(/\D/g,'');
+  const name=oneLine(b.name).slice(0,40),reason=clean(b.reason||'');
+  if(!isEmail(email)||!/^[0-9]{6}$/.test(code)||name.length<2||reason.length<20||reason.length>1000)
+    throw new HttpError(400,'dispute_data');
+  await rate(c,'uni-dispute-submit-ip:'+clientIp(c),5,3600000,'slow');
+  const hash=await identityHash(c,'university_id',uni),t=Date.now();
+  await checkOtp(c,email,'uni_dispute:'+hash,code);
+  const existing=await c.env.DB.prepare("SELECT id FROM uni_id_disputes WHERE uni_id_hash=? AND status IN ('pending','reviewing') LIMIT 1").bind(hash).first();
+  if(existing) return c.send({ok:true,duplicate:true});
+  try {
+    const result=await c.env.DB.prepare("INSERT INTO uni_id_disputes (uni_id,uni_id_hash,reporter_email,reporter_name,reason,status,created_at,updated_at) VALUES (?,?,?,?,?,'pending',?,?)")
+      .bind(uni,hash,email,name,reason,t,t).run();
+    return c.send({ok:true,reportId:result.meta.last_row_id});
+  } catch(e) {
+    const raced=await c.env.DB.prepare("SELECT id FROM uni_id_disputes WHERE uni_id_hash=? AND status IN ('pending','reviewing') LIMIT 1").bind(hash).first();
+    if(raced) return c.send({ok:true,duplicate:true});
+    throw e;
+  }
+}
+async function adminUniIdDisputes(c) {
+  const me=await requireAdmin(c),b=await bodyOf(c),limit=Math.max(1,Math.min(toInt(b.limit)||50,100)),before=toInt(b.before);
+  const rows=await c.env.DB.prepare("SELECT id,uni_id,reporter_email,reporter_name,reason,status,admin_note,created_at FROM uni_id_disputes WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT ?")
+    .bind(before,before,limit).all();
+  const owner=me.role==='owner';
+  return c.send({ok:true,disputes:(rows.results||[]).map(r=>{const {uni_id,reporter_email,...safe}=r;return {...safe,uniId:owner?uni_id:'••••'+uni_id.slice(-2),email:owner?reporter_email:maskEmail(reporter_email)};})});
+}
+async function adminUniIdDisputeReview(c) {
+  const me=await requireAdmin(c),b=await bodyOf(c),id=toInt(b.disputeId),status=String(b.status||''),note=clean(b.adminNote||'');
+  if(!id||!['reviewing','resolved','dismissed'].includes(status)||note.length>500) throw new HttpError(400,'dispute_review');
+  const actorRole=me.role==='owner'?"role='owner'":"role='admin'";
+  const from=status==='reviewing'?"status='pending'":"status IN ('pending','reviewing')";
+  const t=Date.now();
+  const results=await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE uni_id_disputes SET status=?,admin_note=?,updated_at=?,reviewed_by=?,reviewed_at=? WHERE id=? AND "+from+" AND EXISTS (SELECT 1 FROM users WHERE id=? AND "+actorRole+" AND banned=0)")
+      .bind(status,note,t,me.id,t,id,me.id),
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM uni_id_disputes WHERE id=? AND status=? AND reviewed_by=? AND reviewed_at=? AND updated_at=?) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(me.id,'uni_id.dispute.review',String(id),JSON.stringify({status}).slice(0,500),t,id,status,me.id,t,t,me.id)
+  ]);
+  if(!results[0]||!results[0].meta||results[0].meta.changes!==1) {
+    const row=await c.env.DB.prepare("SELECT status FROM uni_id_disputes WHERE id=?").bind(id).first();
+    if(!row) throw new HttpError(404,'dispute_not_found');
+    throw new HttpError(409,'dispute_already_updated');
+  }
+  if(!results[1]||!results[1].meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+  return c.send({ok:true,status});
+}
+
+async function authForgotByUni(c) {
+  const b=await bodyOf(c);
+  await captcha(c,b.cf);
+  const uni=validUni(b.uniId),key=await identityHash(c,'university_id',uni);
+  await rate(c,'forgot-uni-ip:'+clientIp(c),5,3600000);
+  await rate(c,'forgot-uni:'+key,3,3600000);
+  const u=await c.env.DB.prepare("SELECT id,email,name,banned,email_verified FROM users WHERE uni_id=? LIMIT 1").bind(uni).first();
+  const eligible = !!(u && !u.banned && u.email_verified &&
+    !await identityBanned(c, 'email', u.email) && !await identityBanned(c, 'university_id', uni));
+  if(eligible) {
+    try { await sendOtp(c,u.email,'uni_reset',u.name); }
+    catch(_) {}
+  }
+  // Never reveal whether a university ID exists or disclose its registered email.
+  return c.send({ok:true});
+}
+async function authResetByUni(c) {
+  const b=await bodyOf(c),uni=validUni(b.uniId),key=await identityHash(c,'university_id',uni);
+  await rate(c,'reset-uni-ip:'+clientIp(c),20,3600000);
+  await rate(c,'reset-uni:'+key,5,3600000);
+  const u=await c.env.DB.prepare("SELECT * FROM users WHERE uni_id=? LIMIT 1").bind(uni).first();
+  if(!u||u.banned||!u.email_verified) throw new HttpError(400,'otp');
+  checkPasswordPolicy(b.password,u.email);
+  await checkOtp(c,u.email,'uni_reset',b.code);
+  const current=await c.env.DB.prepare("SELECT * FROM users WHERE id=? AND uni_id=?").bind(u.id,uni).first();
+  if(!current||current.banned || await identityBanned(c,'email',current.email) || await identityBanned(c,'university_id',uni))
+    throw new HttpError(403,'banned');
+  const emailHash=await identityHash(c,'email',current.email);
+  const uniHash=await identityHash(c,'university_id',uni);
+  const hash=await hashPassword(b.password,c.env),resetAt=Date.now();
+  const results=await c.env.DB.batch([
+    c.env.DB.prepare(`UPDATE users SET pass_hash=? WHERE id=? AND uni_id=? AND banned=0
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=?
+        AND active=1 AND (expires_at IS NULL OR expires_at>?))
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id' AND identifier_hash=?
+        AND active=1 AND (expires_at IS NULL OR expires_at>?))`)
+      .bind(hash,u.id,uni,emailHash,resetAt,uniHash,resetAt),
+    c.env.DB.prepare('DELETE FROM sessions WHERE user_id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(u.id,u.id,hash),
+    c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(resetAt,u.id,u.id,hash),
+    c.env.DB.prepare('DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(u.id,u.id,u.id,hash),
+    c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)").bind(resetAt,u.id,u.id,hash),
+    c.env.DB.prepare('DELETE FROM login_codes WHERE user_id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(u.id,u.id,hash),
+    c.env.DB.prepare('DELETE FROM otps WHERE email=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(current.email,u.id,hash),
+    c.env.DB.prepare('DELETE FROM oauth_pending WHERE email=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(current.email,u.id,hash)
+  ]);
+  if(!results[0]?.meta || results[0].meta.changes!==1) throw new HttpError(403,'banned');
+  const updated=await c.env.DB.prepare('SELECT * FROM users WHERE id=? AND uni_id=? AND banned=0').bind(u.id,uni).first();
+  if(!updated) throw new HttpError(403,'banned');
+  return sessionReply(c,updated);
+}
+async function authReset(c) {
+  const b = await bodyOf(c);
+  const email = oneLine(b.email).toLowerCase();
+  const emailKey = await identityHash(c, 'email', email);
+  await rate(c, 'resetip:' + clientIp(c), 30, 3600e3);
+  await rate(c, 'reset-email:' + emailKey, 5, 3600e3);
+  checkPasswordPolicy(b.password, email);
+  await checkOtp(c, email, 'reset', b.code);
+  const u = await byEmail(c, email);
+  if (!u) throw new HttpError(404, 'notfound');
+  if (u.banned || await identityBanned(c, 'email', u.email) || await identityBanned(c, 'university_id', u.uni_id))
+    throw new HttpError(403, 'banned');
+  const uniHash = u.uni_id ? await identityHash(c, 'university_id', u.uni_id) : null;
+  const hash = await hashPassword(b.password, c.env);
+  const resetAt = Date.now();
+  const resetResults = await c.env.DB.batch([
+    c.env.DB.prepare(`UPDATE users SET pass_hash=?, email_verified=1 WHERE id=? AND banned=0
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=?
+        AND active=1 AND (expires_at IS NULL OR expires_at>?))
+      AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id'
+        AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?)))`)
+      .bind(hash, u.id, emailKey, resetAt, uniHash, uniHash, resetAt),
+    c.env.DB.prepare('DELETE FROM sessions WHERE user_id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(u.id,u.id,hash),
+    c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(resetAt,u.id,u.id,hash),
+    c.env.DB.prepare('DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(u.id,u.id,u.id,hash),
+    c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND purpose='new_device' AND consumed_at IS NULL AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)").bind(resetAt,u.id,u.id,hash),
+    c.env.DB.prepare('DELETE FROM login_codes WHERE user_id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(u.id,u.id,hash),
+    c.env.DB.prepare('DELETE FROM otps WHERE email=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(u.email,u.id,hash),
+    c.env.DB.prepare('DELETE FROM oauth_pending WHERE email=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(u.email,u.id,hash)
+  ]);
+  if (!resetResults[0]?.meta || resetResults[0].meta.changes !== 1) throw new HttpError(400, 'otp');
+  u.email_verified = 1;
+  return sessionReply(c, u);
+}
+async function authLogout(c) {
+  const tok = await tokenOf(c), b = await bodyOf(c);
+  if (tok && tok.length >= 32 && tok.length <= 80) {
+    const hash = await sha256hex(tok);
+    const session = await c.env.DB.prepare('SELECT user_id FROM sessions WHERE token_hash=?').bind(hash).first();
+    if (session) {
+      const statements = [
+        c.env.DB.prepare(`DELETE FROM push_subs WHERE user_id=? AND endpoint IN (
+          SELECT endpoint FROM push_device_links WHERE device_id IN (
+            SELECT device_id FROM session_device_links WHERE session_hash=?
+          )
+        ) AND NOT EXISTS (
+          SELECT 1 FROM sessions active JOIN session_device_links active_link ON active_link.session_hash=active.token_hash
+          WHERE active_link.device_id IN (SELECT device_id FROM session_device_links WHERE session_hash=?)
+            AND active.token_hash<>? AND active.expires_at>?
+        )`).bind(session.user_id, hash, hash, hash, Date.now())
+      ];
+      // Supports sessions created immediately after password reset, before this browser is trusted again.
+      if (typeof b.endpoint === 'string' && validPushEndpoint(b.endpoint))
+        statements.push(c.env.DB.prepare('DELETE FROM push_subs WHERE endpoint=? AND user_id=?').bind(b.endpoint, session.user_id));
+      statements.push(c.env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(hash));
+      await c.env.DB.batch(statements);
+    } else {
+      await c.env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(hash).run();
+    }
+  }
+  return c.send({ ok: true });
+}
+async function authLogoutAll(c) {
+  const u = await authUser(c);
+  const revokedAt = Date.now();
+  await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id),
+    c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(revokedAt, u.id),
+    // A global sign-out also invalidates in-flight sign-ins, so an older OTP/device
+    // challenge or one-time OAuth exchange cannot silently create a fresh session.
+    c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL").bind(revokedAt, u.id),
+    c.env.DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(u.id),
+    // Stop server-side delivery to every browser after a global sign-out.
+    // The browser may retain its native push subscription; it can be claimed
+    // again by the next authenticated sign-in through pushSubscribe().
+    c.env.DB.prepare('DELETE FROM push_subs WHERE user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)').bind(u.id,u.id)
+  ]);
+  return c.send({ ok: true });
+}
+
+async function authExchange(c) {
+  const b = await bodyOf(c);
+  const code = typeof b.code === 'string' ? b.code : '';
+  if (code.length < 20 || code.length > 80) throw new HttpError(400, 'bad');
+  const h = await sha256hex(code);
+  // Consume the short-lived OAuth code and retrieve its owner atomically.
+  const row = await c.env.DB.prepare('DELETE FROM login_codes WHERE code_hash=? AND expires_at>? RETURNING user_id').bind(h, Date.now()).first();
+  if (!row) throw new HttpError(400, 'bad');
+  const u = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(row.user_id).first();
+  if (!u || u.banned || !u.email_verified || await identityBanned(c, 'email', u.email) || await identityBanned(c, 'university_id', u.uni_id)) throw new HttpError(403, 'banned');
+  const known = await trustedDevice(c, u.id, b.deviceToken);
+  if (known) return sessionReply(c, u, { deviceTrusted: true }, null, known.id);
+  return beginDeviceChallenge(c, u);
+}
+
+
+
+/* first login with Google / GitHub: ask for the university id */
+async function authDeviceVerify(c) {
+  const b = await bodyOf(c);
+  const challengeId = typeof b.challengeId === 'string' ? b.challengeId : '';
+  if (challengeId.length < 20 || challengeId.length > 100) throw new HttpError(400, 'bad');
+  await rate(c, 'deviceverify:' + clientIp(c), 30, 3600e3, 'otp_slow');
+  const challengeHash = await sha256hex(challengeId);
+  const ch = await c.env.DB.prepare(`SELECT * FROM auth_challenges
+    WHERE challenge_hash=? AND purpose='new_device' AND consumed_at IS NULL AND expires_at>?`)
+    .bind(challengeHash, Date.now()).first();
+  if (!ch || !ch.device_token_hash) {
+    await sentinelEvent(c, 'device_verify_failed', 'medium', ch ? ch.user_id : null, { reason: 'challenge_expired' });
+    throw new HttpError(400, 'challenge_expired');
+  }
+  const ticket = typeof b.deviceTicket === 'string' ? b.deviceTicket : '';
+  if (ticket.length < 32 || !safeEq(await sha256hex(ticket), ch.device_token_hash)) {
+    await sentinelEvent(c, 'device_verify_failed', 'high', ch.user_id, { reason: 'ticket_mismatch' });
+    throw new HttpError(400, 'challenge_expired');
+  }
+  const signals = await clientSignalHashes(c);
+  if (!ch.ua_hash || !safeEq(ch.ua_hash, signals.uaHash)) {
+    await sentinelEvent(c, 'device_verify_failed', 'medium', ch.user_id, { reason: 'user_agent_changed' });
+    throw new HttpError(400, 'challenge_expired');
+  }
+  const u = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(ch.user_id).first();
+  if (!u || u.banned || !u.email_verified ||
+      await identityBanned(c, 'email', u.email) ||
+      await identityBanned(c, 'university_id', u.uni_id)) throw new HttpError(403, 'auth');
+  const emailHash = await identityHash(c, 'email', u.email);
+  const uniHash = u.uni_id ? await identityHash(c, 'university_id', u.uni_id) : null;
+  let otpHash;
+  const otpPurpose = 'new_device:' + challengeHash;
+  try { otpHash = await checkOtp(c, u.email, otpPurpose, b.code, false); }
+  catch (e) {
+    await sentinelEvent(c, 'device_verify_failed', 'medium', u.id, { reason: e.code === 'otp_locked' ? 'otp_locked' : 'invalid_otp' });
+    throw e;
+  }
+  const t = Date.now();
+  const claim = c.env.DB.prepare(`UPDATE auth_challenges SET consumed_at=?
+    WHERE id=? AND consumed_at IS NULL AND expires_at>? AND ua_hash=?
+    AND EXISTS (SELECT 1 FROM otps WHERE email=? AND purpose=? AND code_hash=? AND expires_at>?)
+    AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)
+    AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))
+    AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?)))`)
+    .bind(t, ch.id, t, signals.uaHash, u.email, otpPurpose, otpHash, t, u.id, emailHash, t, uniHash, uniHash, t);
+  const consumeOtp = c.env.DB.prepare(`DELETE FROM otps WHERE email=? AND purpose=? AND code_hash=?`).bind(u.email, otpPurpose, otpHash);
+  const insertDevice = c.env.DB.prepare(`INSERT INTO trusted_devices
+    (user_id,token_hash,label,ua_hash,first_ip_hash,last_ip_hash,first_seen,last_seen,expires_at,revoked_at)
+    SELECT ?,?,?, ?,?,?, ?,?,?,NULL
+    WHERE EXISTS (SELECT 1 FROM auth_challenges WHERE id=? AND consumed_at=?)
+      AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))
+      AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?)))`)
+    .bind(u.id, ch.device_token_hash, 'متصفح موثوق', signals.uaHash, signals.ipHash, signals.ipHash, t, t, t + 90 * 86400000, ch.id, t, u.id, emailHash, t, uniHash, uniHash, t);
+  const results = await c.env.DB.batch([claim, consumeOtp, insertDevice]);
+  if (!results[0]?.meta || results[0].meta.changes !== 1) throw new HttpError(400, 'challenge_expired');
+  // A ticket is returned only to the browser that initiated this challenge.
+  const trusted = await c.env.DB.prepare('SELECT id FROM trusted_devices WHERE token_hash=? AND user_id=? AND revoked_at IS NULL').bind(ch.device_token_hash, u.id).first();
+  if (!trusted) throw new HttpError(409, 'device_retry');
+  const result = await sessionReply(c, u, { deviceTrusted: true }, ticket, trusted.id);
+  try {
+    await sendMail(c, u.email, 'تم التحقق من جهاز جديد — ERU Hub',
+      mailHtml('تم تأكيد جهاز جديد', 'تم تأكيد تسجيل الدخول من متصفح جديد إلى حسابك. لو مش إنت، غيّر كلمة المرور وسجّل الخروج من كل الأجهزة.', '', 'يمكنك مراجعة الأجهزة الموثوقة وإلغاء أي جهاز لا تعرفه من إعدادات الأمان.'),
+      'تم تأكيد جهاز جديد على حسابك في ERU Hub. لو مش إنت، غيّر كلمة المرور وسجّل الخروج من كل الأجهزة.');
+  } catch (_) {}
+  return result;
+}
+
+async function authDeviceResend(c) {
+  const b = await bodyOf(c);
+  const challengeId = typeof b.challengeId === 'string' ? b.challengeId : '';
+  if (challengeId.length < 20 || challengeId.length > 100) throw new HttpError(400, 'bad');
+  await rate(c, 'deviceresend:' + clientIp(c), 10, 3600e3, 'otp_slow');
+  const ch = await c.env.DB.prepare(`SELECT id,user_id,challenge_hash FROM auth_challenges
+    WHERE challenge_hash=? AND purpose='new_device' AND consumed_at IS NULL AND expires_at>?`)
+    .bind(await sha256hex(challengeId), Date.now()).first();
+  if (!ch) throw new HttpError(400, 'challenge_expired');
+  const u = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(ch.user_id).first();
+  if (!u || u.banned || !u.email_verified ||
+      await identityBanned(c, 'email', u.email) ||
+      await identityBanned(c, 'university_id', u.uni_id)) throw new HttpError(403, 'auth');
+  await sendOtp(c, u.email, 'new_device:' + ch.challenge_hash, u.name);
+  await c.env.DB.prepare('UPDATE auth_challenges SET expires_at=? WHERE id=? AND user_id=? AND consumed_at IS NULL')
+    .bind(Date.now() + 10 * 60e3, ch.id, u.id).run();
+  return c.send({ ok: true });
+}
+
+// Authenticated device inventory: never expose device tokens or raw IP/UA.
+async function authDevices(c) {
+  const u = await authUser(c);
+  const rows = await c.env.DB.prepare(`SELECT id,label,first_seen,last_seen,expires_at,revoked_at,
+    CASE WHEN last_ip_hash IS NULL THEN 0 ELSE 1 END AS has_recent_network
+    FROM trusted_devices WHERE user_id=? ORDER BY revoked_at IS NULL DESC,last_seen DESC LIMIT 30`).bind(u.id).all();
+  return c.send({ ok: true, devices: rows.results || [] });
+}
+async function authDeviceRevoke(c) {
+  const u = await authUser(c);
+  const b = await bodyOf(c);
+  const id = Number(b.deviceId);
+  if (!Number.isSafeInteger(id) || id < 1) throw new HttpError(400, 'bad');
+  const t = Date.now();
+  const results = await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE id=? AND user_id=? AND revoked_at IS NULL').bind(t, id, u.id),
+    c.env.DB.prepare('DELETE FROM sessions WHERE token_hash IN (SELECT session_hash FROM session_device_links WHERE device_id=?) AND EXISTS (SELECT 1 FROM trusted_devices WHERE id=? AND user_id=? AND revoked_at=?)').bind(id, id, u.id, t),
+    // A trusted device owns only its own push endpoint(s); revoke those too.
+    c.env.DB.prepare('DELETE FROM push_subs WHERE endpoint IN (SELECT endpoint FROM push_device_links WHERE device_id=?) AND EXISTS (SELECT 1 FROM trusted_devices WHERE id=? AND user_id=? AND revoked_at=?)').bind(id, id, u.id, t)
+  ]);
+  const revoked = !!(results[0]?.meta && results[0].meta.changes);
+  return c.send({ ok: true, revoked, sessionsRevoked: revoked, pushSubscriptionsRevoked: revoked ? (results[2]?.meta?.changes || 0) : 0 });
+}
+
+async function authComplete(c) {
+  const u = await authUser(c);
+  const b = await bodyOf(c);
+  const uni = validUni(b.uniId);
+  const uniHash = await identityHash(c, 'university_id', uni);
+  if (await identityBanned(c, 'university_id', uni)) throw new HttpError(403, 'banned');
+  const name = b.name ? validName(c, b.name, u) : u.name;
+  // Identity-ban and duplicate checks are repeated inside the write to close
+  // the race between the preflight check and assigning this recovery identity.
+  const updated = await c.env.DB.prepare(`UPDATE users SET uni_id=?, name=?, profile_done=1
+    WHERE id=? AND banned=0
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id'
+        AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))
+      AND NOT EXISTS (
+        SELECT 1 FROM users AS other WHERE lower(other.uni_id)=lower(?) AND other.id<>?
+      )
+      AND NOT EXISTS (SELECT 1 FROM pending_registrations pr WHERE lower(pr.uni_id)=lower(?) AND pr.email<>? AND pr.expires_at>?)`).bind(uni, name, u.id, uniHash, Date.now(), uni, u.id, uni, u.email, Date.now()).run();
+  if (!updated.meta || updated.meta.changes !== 1) {
+    const owner = await c.env.DB.prepare('SELECT id FROM users WHERE lower(uni_id)=lower(?) AND id<>? LIMIT 1').bind(uni, u.id).first();
+    if (owner) throw new HttpError(409, 'uni_exists');
+    const current = await c.env.DB.prepare('SELECT banned FROM users WHERE id=?').bind(u.id).first();
+    if (!current || current.banned || await identityBanned(c, 'university_id', uni)) throw new HttpError(403, 'banned');
+    throw new HttpError(409, 'profile_retry');
+  }
+  const nu = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(u.id).first();
+  return c.send({ ok: true, user: selfUser(c, nu) });
+}
+
+/* ===================== Google / GitHub sign-in ===================== */
+
+const OAUTH = {
+  google: { auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', scope: 'openid email profile', id: 'GOOGLE_CLIENT_ID', secret: 'GOOGLE_CLIENT_SECRET' },
+  facebook: { auth: 'https://www.facebook.com/v27.0/dialog/oauth', token: 'https://graph.facebook.com/v27.0/oauth/access_token', scope: 'email,public_profile', id: 'FACEBOOK_CLIENT_ID', secret: 'FACEBOOK_CLIENT_SECRET' },
+  github: { auth: 'https://github.com/login/oauth/authorize', token: 'https://github.com/login/oauth/access_token', scope: 'read:user user:email', id: 'GITHUB_CLIENT_ID', secret: 'GITHUB_CLIENT_SECRET' }
+};
+const safeNext = n => (typeof n === 'string' && /^[A-Za-z0-9_\-./?=&%]{0,200}$/.test(n) && !n.startsWith('//') && !n.includes('..')) ? n : '';
+const oauthCookieName = provider => 'eru_oauth_state_' + provider;
+const oauthCookieValue = (c, provider) => {
+  const name = oauthCookieName(provider) + '=';
+  const part = (c.req.headers.get('Cookie') || '').split(';').map(x => x.trim()).find(x => x.startsWith(name));
+  return part ? part.slice(name.length) : '';
+};
+const oauthClearCookie = provider => oauthCookieName(provider) + '=; Path=/api/auth/' + provider + '/callback; Max-Age=0; HttpOnly; Secure; SameSite=Lax';
+const backToSite = (c, hash, clearProvider) => {
+  const headers = { Location: siteUrl(c.env) + 'account.html#' + hash, 'Cache-Control': 'no-store' };
+  if (clearProvider) headers['Set-Cookie'] = oauthClearCookie(clearProvider);
+  return new Response(null, { status: 302, headers });
+};
+
+async function oauthStart(c, provider) {
+  const cfg = OAUTH[provider];
+  if (!cfg || !c.env[cfg.id] || !c.env[cfg.secret]) return backToSite(c, 'error=oauth_off');
+  await rate(c, 'oauth:' + clientIp(c), 40, 600e3);
+  const state = randomToken(24), next = safeNext(c.url.searchParams.get('next'));
+  await c.env.DB.prepare('INSERT INTO oauth_states (state,provider,next,created_at) VALUES (?,?,?,?)').bind(state, provider, next, Date.now()).run();
+  await c.env.DB.prepare('DELETE FROM oauth_states WHERE created_at<?').bind(Date.now() - 3600e3).run();
+  const q = new URLSearchParams({ client_id: c.env[cfg.id], redirect_uri: c.url.origin + '/api/auth/' + provider + '/callback', response_type: 'code', scope: cfg.scope, state });
+  if (provider === 'google') { q.set('prompt', 'select_account'); q.set('access_type', 'online'); }
+  return new Response(null, { status: 302, headers: {
+    Location: cfg.auth + '?' + q,
+    'Cache-Control': 'no-store',
+    'Set-Cookie': oauthCookieName(provider) + '=' + state + '; Path=/api/auth/' + provider + '/callback; Max-Age=600; HttpOnly; Secure; SameSite=Lax'
+  } });
+}
+function trustedAvatarUrl(provider, value) {
+  try {
+    const url = new URL(String(value || ''));
+    if (url.protocol !== 'https:' || url.username || url.password || url.port) return false;
+    const host = url.hostname.toLowerCase();
+    const allowed = provider === 'google'
+      ? ['googleusercontent.com']
+      : provider === 'facebook'
+        ? ['fbcdn.net', 'fbsbx.com']
+        : provider === 'github'
+          ? ['avatars.githubusercontent.com']
+          : [];
+    return allowed.some(domain => host === domain || host.endsWith('.' + domain));
+  } catch (_) { return false; }
+}
+
+async function importAvatar(c, userId, provider, url) {
+  try {
+    if (!trustedAvatarUrl(provider, url)) return false;
+    // Never follow a trusted host's redirect to an arbitrary destination.
+    const r = await fetch(url, { redirect: 'manual' });
+    const mime = (r.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+    if (!r.ok || !/^image\/(jpeg|png|webp)$/.test(mime)) return false;
+    const buf = await r.arrayBuffer();
+    if (buf.byteLength < 100 || buf.byteLength > 120 * 1024) return false;
+    await c.env.DB.prepare('INSERT INTO avatars (user_id,mime,data,ver) VALUES (?,?,?,1) ON CONFLICT(user_id) DO UPDATE SET mime=excluded.mime, data=excluded.data, ver=ver+1')
+      .bind(userId, mime, b64(buf)).run();
+    return true;
+  } catch (_) { return false; }
+}
+
+async function oauthProfile(provider, access) {
+  if (provider === 'facebook') {
+    const q = new URLSearchParams({ fields: 'id,name,email,picture.type(large)', access_token: access });
+    const r = await fetch('https://graph.facebook.com/v27.0/me?' + q.toString());
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.id || typeof j.email !== 'string' || !isEmail(j.email.trim())) return null;
+    return { id: String(j.id), email: j.email.trim().toLowerCase(), emailVerified: false, name: j.name || '', login: '', picture: j.picture && j.picture.data && !j.picture.data.is_silhouette ? j.picture.data.url : '' };
+  }
+  if (provider === 'google') {
+    const r = await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { Authorization: 'Bearer ' + access } });
+    const j = await r.json();
+    if (!j.sub || typeof j.email !== 'string' || !j.email.trim() || j.email_verified !== true) return null;
+    return { id: String(j.sub), email: String(j.email).trim().toLowerCase(), emailVerified: true, name: j.name || '', login: '', picture: j.picture ? String(j.picture).replace(/=s\d+(-c)?$/, '=s256-c') : '' };
+  }
+  const h = { Authorization: 'Bearer ' + access, 'User-Agent': 'eru-hub', Accept: 'application/vnd.github+json' };
+  const [ur, er] = await Promise.all([fetch('https://api.github.com/user', { headers: h }), fetch('https://api.github.com/user/emails', { headers: h })]);
+  const u = await ur.json(), emails = await er.json().catch(() => []);
+  const primary = Array.isArray(emails) ? (emails.find(e => e.primary && e.verified) || emails.find(e => e.verified)) : null;
+  if (!u.id || !primary) return null;
+  return { id: String(u.id), email: String(primary.email).trim().toLowerCase(), emailVerified: true, name: u.name || u.login || '', login: u.login || '', picture: u.avatar_url ? u.avatar_url + (u.avatar_url.includes('?') ? '&' : '?') + 's=256' : '' };
+}
+
+async function oauthUser(c, provider, p) {
+  // Never auto-link an existing account unless the provider explicitly verified this email.
+  if (!p || p.emailVerified !== true || typeof p.email !== 'string' || !p.email.trim()) throw new HttpError(403, 'noemail');
+  const DB = c.env.DB;
+  const emailHash = await identityHash(c, 'email', p.email);
+  if (await identityBanned(c, 'email', p.email)) throw new HttpError(403, 'banned');
+  const ident = await DB.prepare('SELECT user_id FROM identities WHERE provider=? AND provider_id=?').bind(provider, p.id).first();
+  let u = ident ? await DB.prepare('SELECT * FROM users WHERE id=?').bind(ident.user_id).first() : await byEmail(c, p.email);
+  // A stale identity mapping must never fall through to email-based account linking.
+  if (ident && !u) throw new HttpError(403, 'noemail');
+  if (u && u.banned) throw new HttpError(403, 'banned');
+  if (provider === 'facebook' && ident && u && String(u.email || '').toLowerCase() !== String(p.email || '').toLowerCase()) throw new HttpError(409, 'identity_email_mismatch');
+  if (u) {
+    const uniHash = u.uni_id ? await identityHash(c, 'university_id', u.uni_id) : null;
+    if (uniHash && await identityBanned(c, 'university_id', u.uni_id)) throw new HttpError(403, 'banned');
+    if (!u.email_verified) {
+      const verified = await DB.prepare(`UPDATE users SET email_verified=1 WHERE id=? AND banned=0
+        AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=?
+          AND active=1 AND (expires_at IS NULL OR expires_at>?))
+        AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id'
+          AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?)))`)
+        .bind(u.id, emailHash, Date.now(), uniHash, uniHash, Date.now()).run();
+      if (!verified.meta || verified.meta.changes !== 1) throw new HttpError(403, 'banned');
+      u.email_verified = 1;
+    }
+    if (!ident) {
+      await DB.prepare(`INSERT OR IGNORE INTO identities (provider,provider_id,user_id,created_at)
+        SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)
+        AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=?
+          AND active=1 AND (expires_at IS NULL OR expires_at>?))
+        AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id'
+          AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?)))`)
+        .bind(provider, p.id, u.id, Date.now(), u.id, emailHash, Date.now(), uniHash, uniHash, Date.now()).run();
+      const linked = await DB.prepare('SELECT user_id FROM identities WHERE provider=? AND provider_id=?').bind(provider, p.id).first();
+      // INSERT OR IGNORE can lose a uniqueness race; only continue if this provider ID
+      // is actually linked to the account selected by the verified email.
+      if (!linked || linked.user_id !== u.id) throw new HttpError(409, 'identity_conflict');
+    }
+    if (!u.avatar_ver && !u.avatar_ext && trustedAvatarUrl(provider, p.picture)) {
+      if (await importAvatar(c, u.id, provider, p.picture)) u.avatar_ver = 1;
+      else { await DB.prepare('UPDATE users SET avatar_ext=? WHERE id=?').bind(p.picture, u.id).run(); u.avatar_ext = p.picture; }
+      if (u.avatar_ver) await DB.prepare('UPDATE users SET avatar_ver=1 WHERE id=?').bind(u.id).run();
+    }
+    return u;
+  }
+  const name = (oneLine(p.name) || p.email.split('@')[0]).slice(0, LIM.name);
+  const safeName = RESERVED_NAME.test(name) ? 'طالب' : name;
+  u = null;
+  let linked = null;
+  // Create the OAuth-only account and claim its provider identity in one D1 batch.
+  // Conditional inserts plus the users.email UNIQUE constraint make simultaneous
+  // callbacks for the same verified email converge on one account.
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const username = await uniqueUsername(c, p.login || p.email.split('@')[0]);
+    const now = Date.now();
+    try {
+      await DB.batch([
+        DB.prepare(`INSERT OR IGNORE INTO users
+          (email,email_verified,username,name,role,profile_done,created_at)
+          SELECT ?,1,?,?,?,0,?
+          WHERE NOT EXISTS (SELECT 1 FROM identities WHERE provider=? AND provider_id=?)
+            AND NOT EXISTS (SELECT 1 FROM users WHERE email=?)
+            AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=?
+              AND active=1 AND (expires_at IS NULL OR expires_at>?))`)
+          .bind(p.email, username, safeName, 'user', now, provider, p.id, p.email, emailHash, now),
+        DB.prepare(`INSERT OR IGNORE INTO identities (provider,provider_id,user_id,created_at)
+          SELECT ?,?,id,? FROM users WHERE email=? AND banned=0
+            AND NOT EXISTS (SELECT 1 FROM identities WHERE provider=? AND provider_id=?)
+            AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=?
+              AND active=1 AND (expires_at IS NULL OR expires_at>?))`)
+          .bind(provider, p.id, now, p.email, provider, p.id, emailHash, now)
+      ]);
+    } catch (e) {
+      // A uniqueness race may be recoverable if the winning request has committed.
+      const winner = await DB.prepare('SELECT user_id FROM identities WHERE provider=? AND provider_id=?').bind(provider, p.id).first();
+      if (!winner && attempt === 7) throw e;
+    }
+    linked = await DB.prepare('SELECT user_id FROM identities WHERE provider=? AND provider_id=?').bind(provider, p.id).first();
+    if (linked) {
+      u = await DB.prepare('SELECT * FROM users WHERE id=?').bind(linked.user_id).first();
+      if (!u || u.email.toLowerCase() !== p.email) throw new HttpError(409, 'identity_conflict');
+      break;
+    }
+    // If another verified provider identity created the same email first, retry
+    // the identity claim against that account rather than creating a duplicate.
+    u = await byEmail(c, p.email);
+    if (u) continue;
+  }
+  if (!u || !linked || linked.user_id !== u.id) throw new HttpError(409, 'identity_conflict');
+  if (trustedAvatarUrl(provider, p.picture)) {
+    if (await importAvatar(c, u.id, provider, p.picture)) await DB.prepare('UPDATE users SET avatar_ver=1 WHERE id=?').bind(u.id).run();
+    else await DB.prepare('UPDATE users SET avatar_ext=? WHERE id=?').bind(p.picture, u.id).run();
+  }
+  return DB.prepare('SELECT * FROM users WHERE id=?').bind(u.id).first();
+}
+
+async function oauthFacebookResend(c) {
+  const b = await bodyOf(c), token = typeof b.token === 'string' ? b.token : '';
+  if (token.length < 32 || token.length > 80) throw new HttpError(400, 'oauth_pending_expired');
+  await rate(c, 'oauth-facebook-resend:' + clientIp(c), 5, 3600000);
+  const tokenHash = await sha256hex(token);
+  const pending = await c.env.DB.prepare("SELECT email,name FROM oauth_pending WHERE token_hash=? AND provider='facebook' AND expires_at>?")
+    .bind(tokenHash, Date.now()).first();
+  if (!pending) throw new HttpError(400, 'oauth_pending_expired');
+  if (await identityBanned(c, 'email', pending.email)) throw new HttpError(403, 'banned');
+  const emailKey = await identityHash(c, 'email', pending.email);
+  await rate(c, 'oauth-facebook-email:' + emailKey, 3, 3600000, 'otp_slow');
+  await sendOtp(c, pending.email, 'oauth_facebook:' + tokenHash, pending.name);
+  return c.send({ ok: true });
+}
+
+async function oauthFacebookVerify(c) {
+  const b = await bodyOf(c), token = typeof b.token === 'string' ? b.token : '';
+  const code = String(b.code || '').replace(/\D/g, '');
+  if (token.length < 32 || token.length > 80 || !/^[0-9]{6}$/.test(code)) throw new HttpError(400, 'oauth_pending');
+  await rate(c, 'oauth-facebook-verify:' + clientIp(c), 10, 3600000);
+  const tokenHash = await sha256hex(token), now = Date.now();
+  const pending = await c.env.DB.prepare("SELECT * FROM oauth_pending WHERE token_hash=? AND provider='facebook' AND expires_at>?").bind(tokenHash, now).first();
+  if (!pending) throw new HttpError(400, 'oauth_pending_expired');
+  await checkOtp(c, pending.email, 'oauth_facebook:' + tokenHash, code);
+  const claimed = await c.env.DB.prepare("DELETE FROM oauth_pending WHERE token_hash=? AND provider='facebook' AND expires_at>? RETURNING provider_id,email,name,picture,next")
+    .bind(tokenHash, Date.now()).first();
+  if (!claimed) throw new HttpError(409, 'oauth_pending_expired');
+  if (await identityBanned(c, 'email', claimed.email)) throw new HttpError(403, 'banned');
+  const profile = { id: claimed.provider_id, email: claimed.email, emailVerified: true, name: claimed.name, picture: claimed.picture, login: '' };
+  const u = await oauthUser(c, 'facebook', profile);
+  if (u.banned || await identityBanned(c, 'university_id', u.uni_id)) throw new HttpError(403, 'banned');
+  await applyRole(c, u);
+  const loginCode = randomToken(32);
+  await c.env.DB.prepare('INSERT INTO login_codes (code_hash,user_id,expires_at) VALUES (?,?,?)')
+    .bind(await sha256hex(loginCode), u.id, Date.now() + 120000).run();
+  return c.send({ ok: true, code: loginCode, next: claimed.next || '' });
+}
+
+async function oauthCallback(c, provider) {
+  const cfg = OAUTH[provider], q = c.url.searchParams;
+  const fail = reason => backToSite(c, 'error=' + reason, provider);
+  if (!cfg || !c.env[cfg.id]) return fail('oauth_off');
+  if (q.get('error')) return fail('denied');
+  const state = q.get('state') || '', code = q.get('code') || '';
+  // Bind the authorization response to the browser that initiated this flow.
+  if (!state || !code || !safeEq(state, oauthCookieValue(c, provider))) return fail('state');
+  // Claim the state in one statement so parallel/replayed callbacks cannot both proceed.
+  const st = await c.env.DB.prepare(`DELETE FROM oauth_states
+    WHERE state=? AND provider=? AND created_at>? RETURNING next,created_at`)
+    .bind(state, provider, Date.now() - 10 * 60e3).first();
+  if (!st) return fail('state');
+  try {
+    const tokenParams = new URLSearchParams({ client_id: c.env[cfg.id], client_secret: c.env[cfg.secret], code, redirect_uri: c.url.origin + '/api/auth/' + provider + '/callback', grant_type: 'authorization_code' });
+    const tr = provider === 'facebook'
+      ? await fetch(cfg.token + '?' + tokenParams.toString())
+      : await fetch(cfg.token, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body: tokenParams });
+    const tj = await tr.json();
+    if (!tr.ok || !tj.access_token) return fail('token');
+    const p = await oauthProfile(provider, tj.access_token);
+    if (!p) return fail('noemail');
+    if (await identityBanned(c, 'email', p.email)) return fail('banned');
+    if (provider === 'facebook') {
+      // Meta's Graph API exposes the profile email field but does not return an
+      // explicit email_verified claim. Verify mailbox ownership through ERU OTP
+      // before linking the provider identity or creating an account.
+      const pendingToken = randomToken(32), pendingHash = await sha256hex(pendingToken);
+      const purpose = 'oauth_facebook:' + pendingHash, now = Date.now();
+      const emailKey = await identityHash(c, 'email', p.email);
+      await rate(c, 'oauth-facebook-email:' + emailKey, 3, 3600000, 'otp_slow');
+      await c.env.DB.prepare('INSERT INTO oauth_pending (token_hash,provider,provider_id,email,name,picture,next,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?)')
+        .bind(pendingHash, 'facebook', p.id, p.email, String(p.name || '').slice(0, 120), String(p.picture || '').slice(0, 2048), st.next || '', now, now + 10 * 60e3).run();
+      try { await sendOtp(c, p.email, purpose, p.name); }
+      catch (e) {
+        await c.env.DB.prepare('DELETE FROM oauth_pending WHERE token_hash=?').bind(pendingHash).run();
+        return fail('mail');
+      }
+      return backToSite(c, 'facebook_verify=' + pendingToken + '&emailHint=' + encodeURIComponent(maskEmail(p.email)) + '&next=' + encodeURIComponent(st.next || ''), provider);
+    }
+    const u = await oauthUser(c, provider, p);
+    if (u.banned || await identityBanned(c, 'university_id', u.uni_id)) return fail('banned');
+    await applyRole(c, u);
+    const loginCode = randomToken(32);
+    await c.env.DB.prepare('INSERT INTO login_codes (code_hash,user_id,expires_at) VALUES (?,?,?)').bind(await sha256hex(loginCode), u.id, Date.now() + 120000).run();
+    return backToSite(c, 'code=' + loginCode + '&next=' + encodeURIComponent(st.next || ''), provider);
+  } catch (e) {
+    console.error('oauth failed', String(e && e.message || e));
+    return fail('oauth');
+  }
+}
+/* ===================== profile, avatars, public cards ===================== */
+
+async function meGet(c) {
+  const u = await authUser(c);
+  return c.send({ ok: true, user: selfUser(c, u) });
+}
+async function meUpdate(c) {
+  const u = await authUser(c);
+  const b = await bodyOf(c);
+  const sets = [], vals = [];
+  let newUniHash = null;
+  let newUsername = null;
+  if (b.name !== undefined) { sets.push('name=?'); vals.push(validName(c, b.name, u)); }
+  if (b.bio !== undefined) { const bio = clean(b.bio).replace(/\n{2,}/g, '\n').slice(0, LIM.bio); sets.push('bio=?'); vals.push(bio); }
+  if (b.uniId !== undefined) {
+    const nextUni = validUni(b.uniId);
+    const currentUni = oneLine(u.uni_id || '');
+    if (currentUni && currentUni.toLowerCase() !== nextUni.toLowerCase()) {
+      // University identity is a security/recovery attribute, not a freely editable profile field.
+      throw new HttpError(409, 'uni_id_locked');
+    }
+    if (!currentUni) {
+      newUniHash = await identityHash(c, 'university_id', nextUni);
+      if (await identityBanned(c, 'university_id', nextUni)) throw new HttpError(403, 'banned');
+      const existingUni = await c.env.DB.prepare('SELECT id FROM users WHERE lower(uni_id)=lower(?) AND id<>? UNION ALL SELECT 1 AS id FROM pending_registrations WHERE lower(uni_id)=lower(?) AND email<>? AND expires_at>? LIMIT 1')
+        .bind(nextUni, u.id, nextUni, u.email, Date.now()).first();
+      if (existingUni) throw new HttpError(409, 'uni_id_taken');
+      sets.push('uni_id=?', 'profile_done=1'); vals.push(nextUni);
+    }
+  }
+  if (b.username !== undefined) {
+    const un = String(b.username).toLowerCase().trim();
+    if (!/^[a-z0-9_.]{3,20}$/.test(un) || /^[._]|[._]$/.test(un)) throw new HttpError(400, 'username');
+    if (un !== u.username) {
+      const hit = await c.env.DB.prepare('SELECT 1 FROM users WHERE username=? AND id<>?').bind(un, u.id).first();
+      if (hit) throw new HttpError(409, 'username_taken');
+      sets.push('username=?'); vals.push(un); newUsername = un;
+    }
+  }
+  if (sets.length) {
+    const identityGuard = newUniHash
+      ? ` AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id'
+          AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?) )
+          AND NOT EXISTS (SELECT 1 FROM pending_registrations WHERE lower(uni_id)=lower(?) AND email<>? AND expires_at>?)
+          AND NOT EXISTS (SELECT 1 FROM users other WHERE lower(other.uni_id)=lower(?) AND other.id<>?)`
+      : '';
+    const usernameGuard = newUsername !== null ? ' AND NOT EXISTS (SELECT 1 FROM users other WHERE other.username=? AND other.id<>?)' : '';
+    const writeVals = [
+      ...vals, u.id,
+      ...(newUniHash ? [newUniHash, Date.now(), oneLine(b.uniId), u.email, Date.now(), oneLine(b.uniId), u.id] : []),
+      ...(newUsername !== null ? [newUsername, u.id] : [])
+    ];
+    const saved = await c.env.DB.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id=? AND banned=0${identityGuard}${usernameGuard}`).bind(...writeVals).run();
+    if (!saved.meta || saved.meta.changes !== 1) {
+      if (newUniHash && await identityBanned(c, 'university_id', oneLine(b.uniId))) throw new HttpError(403, 'banned');
+      throw new HttpError(409, 'profile_retry');
+    }
+  }
+  const nu = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(u.id).first();
+  return c.send({ ok: true, user: selfUser(c, nu) });
+}
+function sniffImage(a) {
+  if (a.length > 12 && a[0] === 0xFF && a[1] === 0xD8 && a[2] === 0xFF) return 'image/jpeg';
+  if (a.length > 12 && a[0] === 0x89 && a[1] === 0x50 && a[2] === 0x4E && a[3] === 0x47) return 'image/png';
+  if (a.length > 12 && a[0] === 0x52 && a[1] === 0x49 && a[2] === 0x46 && a[3] === 0x46 && a[8] === 0x57 && a[9] === 0x45 && a[10] === 0x42 && a[11] === 0x50) return 'image/webp';
+  return '';
+}
+async function meAvatar(c) {
+  const u = await authUser(c);
+  const b = await bodyOf(c);
+  const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(b.data || ''));
+  if (!m) throw new HttpError(400, 'image');
+  let bytes;
+  try { bytes = unb64(m[2]); } catch (_) { throw new HttpError(400, 'image'); }
+  if (bytes.length > LIM.avatarBytes) throw new HttpError(413, 'image_big');
+  const mime = sniffImage(bytes);
+  if (!mime) throw new HttpError(400, 'image');
+  await rate(c, 'avatar:' + u.id, 12, 3600e3);
+  const ver = (u.avatar_ver || 0) + 1;
+  const saved = await c.env.DB.batch([
+    c.env.DB.prepare('INSERT INTO avatars (user_id,mime,data,ver) SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0) ON CONFLICT(user_id) DO UPDATE SET mime=excluded.mime, data=excluded.data, ver=excluded.ver')
+      .bind(u.id, mime, b64(bytes), ver, u.id),
+    c.env.DB.prepare('UPDATE users SET avatar_ver=?, avatar_ext=NULL WHERE id=? AND banned=0 AND changes()=1').bind(ver, u.id)
+  ]);
+  if (!saved[0]?.meta || saved[0].meta.changes !== 1 || !saved[1]?.meta || saved[1].meta.changes !== 1)
+    throw new HttpError(409, 'profile_retry');
+  const nu = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(u.id).first();
+  return c.send({ ok: true, user: selfUser(c, nu) });
+}
+async function meAvatarRemove(c) {
+  const u = await authUser(c);
+  const results = await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM avatars WHERE user_id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)').bind(u.id, u.id),
+    c.env.DB.prepare('UPDATE users SET avatar_ver=0, avatar_ext=NULL WHERE id=? AND banned=0').bind(u.id)
+  ]);
+  if (!results[1]?.meta || results[1].meta.changes !== 1) throw new HttpError(409, 'profile_retry');
+  const nu = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(u.id).first();
+  return c.send({ ok: true, user: selfUser(c, nu) });
+}
+async function avatarGet(c) {
+  const id = toInt(c.url.searchParams.get('u'));
+  if (!id) return new Response('', { status: 404, headers: { ...c.cors, 'Cache-Control': 'private, no-store' } });
+  const owner = await c.env.DB.prepare('SELECT id,banned FROM users WHERE id=?').bind(id).first();
+  if (!owner || owner.banned) return new Response('', { status: 404, headers: { ...c.cors, 'Cache-Control': 'private, no-store' } });
+  const privacy = await c.env.DB.prepare('SELECT profile_visibility FROM user_privacy_settings WHERE user_id=?').bind(id).first();
+  if (privacy && privacy.profile_visibility === 'private') {
+    const viewer = await authUser(c, false);
+    if (!viewer || (viewer.id !== id && !isAdminRole(viewer.role)))
+      return new Response('', { status: 404, headers: { ...c.cors, 'Cache-Control': 'private, no-store' } });
+  }
+  const row = await c.env.DB.prepare('SELECT mime,data FROM avatars WHERE user_id=?').bind(id).first();
+  if (!row) return new Response('', { status: 404, headers: { ...c.cors, 'Cache-Control': 'private, no-store' } });
+  // Do not let a shared cache retain an avatar after its owner switches the profile to private.
+  return new Response(unb64(row.data), { headers: { ...c.cors, 'Content-Type': row.mime, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'cross-origin' } });
+}
+async function meDelete(c) {
+  const u = await authUser(c);
+  const b = await bodyOf(c);
+  if (u.role === 'owner') throw new HttpError(400, 'owner_cannot_delete');
+  if (u.pass_hash) { const v = await verifyPassword(String(b.password || ''), u.pass_hash, c.env); if (!v.ok) throw new HttpError(401, 'bad'); }
+  else if (b.confirm !== 'DELETE') throw new HttpError(400, 'confirm');
+  const dh = 'u' + u.id, DB = c.env.DB, eligible="EXISTS (SELECT 1 FROM users WHERE id=? AND role<>'owner' AND banned=0)";
+  const results=await DB.batch([
+    DB.prepare(`DELETE FROM messages WHERE user_id=? AND visibility='private' AND ${eligible}`).bind(u.id,u.id),
+    DB.prepare(`UPDATE messages SET user_id=NULL, anon=1, nick='حساب محذوف', avatar='👤', device_hash='deleted' WHERE user_id=? AND ${eligible}`).bind(u.id,u.id),
+    DB.prepare('DELETE FROM reactions WHERE device_hash=? AND '+eligible).bind(dh,u.id),
+    DB.prepare('DELETE FROM reports WHERE device_hash=? AND '+eligible).bind(dh,u.id),
+    // Remove surviving participants' DM alerts before account deletion cascades conversations.
+    DB.prepare("DELETE FROM notifications WHERE kind IN ('dm_request','dm_accepted','dm_rejected','dm_message') AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.conversationId') END IN (SELECT id FROM dm_conversations WHERE user_low_id=? OR user_high_id=?) AND "+eligible).bind(u.id,u.id,u.id),
+    DB.prepare('DELETE FROM sessions WHERE user_id=? AND '+eligible).bind(u.id,u.id),
+    DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND '+eligible).bind(Date.now(),u.id,u.id),
+    DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND '+eligible).bind(Date.now(),u.id,u.id),
+    DB.prepare('DELETE FROM login_codes WHERE user_id=? AND '+eligible).bind(u.id,u.id),
+    // A deleted account must not leave an in-flight Facebook mailbox verification or registration OTP.
+    DB.prepare('DELETE FROM otps WHERE (email=? OR email IN (SELECT email FROM pending_registrations WHERE uni_id=?)) AND '+eligible).bind(u.email,u.uni_id||'',u.id),
+    DB.prepare('DELETE FROM oauth_pending WHERE email=? AND '+eligible).bind(u.email,u.id),
+    DB.prepare('DELETE FROM pending_registrations WHERE (email=? OR uni_id=?) AND '+eligible).bind(u.email,u.uni_id||'',u.id),
+    DB.prepare('DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND '+eligible).bind(u.id,u.id,u.id),
+    DB.prepare('DELETE FROM avatars WHERE user_id=? AND '+eligible).bind(u.id,u.id),
+    DB.prepare('DELETE FROM identities WHERE user_id=? AND '+eligible).bind(u.id,u.id),
+    // Re-check the protected role and account state in every cleanup statement and at deletion.
+    DB.prepare("DELETE FROM users WHERE id=? AND role<>'owner' AND banned=0").bind(u.id),
+    // The audit table deliberately has no user FK: retain a minimal self-deletion event after the account row is gone.
+    DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.delete.self',?,NULL,? WHERE changes()=1")
+      .bind(u.id,String(u.id),Date.now())
+  ]);
+  const deleted=results[results.length-2],auditResult=results[results.length-1];
+  if(!deleted||!deleted.meta||deleted.meta.changes!==1) throw new HttpError(409,'account_changed');
+  if(!auditResult||!auditResult.meta||auditResult.meta.changes!==1) throw new HttpError(500,'audit_failed');
+  return c.send({ ok: true });
+}
+async function userCard(c) {
+  const b = await bodyOf(c);
+  const id = toInt(b.id) || toInt(c.url.searchParams.get('id'));
+  const u = id && await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(id).first();
+  if (!u || u.banned) throw new HttpError(404, 'notfound');
+  const viewer = await authUser(c, false);
+  const privacy = await c.env.DB.prepare('SELECT profile_visibility,show_uni_id FROM user_privacy_settings WHERE user_id=?').bind(u.id).first();
+  if (privacy && privacy.profile_visibility === 'private' && (!viewer || (viewer.id !== u.id && !isAdminRole(viewer.role))))
+    throw new HttpError(404, 'notfound');
+  const n = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM messages WHERE user_id=? AND status='approved' AND visibility='public' AND anon=0`).bind(u.id).first();
+  return c.send({ ok: true, user: pubUser(c, u, { posts: n.n, uniId: privacy && privacy.show_uni_id ? (u.uni_id || '') : '' }) });
+}
+
+/* ===================== the wall: صوت طلاب ERU ===================== */
+
+const ANON_ANIMALS = [['🦊', 'ثعلب', 0], ['🐼', 'باندا', 0], ['🦁', 'أسد', 0], ['🐯', 'نمر', 0], ['🐨', 'كوالا', 0], ['🐸', 'ضفدع', 0], ['🦉', 'بومة', 1], ['🐙', 'أخطبوط', 0],
+  ['🦄', 'يونيكورن', 0], ['🐬', 'دولفين', 0], ['🦋', 'فراشة', 1], ['🐧', 'بطريق', 0], ['🦅', 'نسر', 0], ['🐢', 'سلحفاة', 1], ['🐝', 'نحلة', 1], ['🦔', 'قنفذ', 0]];
+const ANON_ADJ = ['هادي', 'شاطر', 'رايق', 'مبدع', 'طموح', 'ذكي', 'فضولي', 'مرح', 'شجاع', 'متفائل', 'نشيط', 'أصيل'];
+function anonIdentity() {
+  const r = crypto.getRandomValues(new Uint32Array(3));
+  const a = ANON_ANIMALS[r[0] % ANON_ANIMALS.length], adj = ANON_ADJ[r[1] % ANON_ADJ.length];
+  return { nick: `${a[1]} ${a[2] ? adj + 'ة' : adj}`, avatar: a[0], hue: r[2] % 360 };
+}
+
+/* one SELECT used everywhere: the message + its author + the quoted message */
+const MSG_SQL = `SELECT m.*, u.name AS un, u.username AS uu, u.role AS ur, u.avatar_ver AS uv, u.avatar_ext AS ue,
+    COALESCE(up.profile_visibility,'public') AS profile_visibility,
+    q.id AS qid, COALESCE(CASE WHEN q.anon=0 AND COALESCE(qp.profile_visibility,'public')<>'private' THEN qu.name END, q.nick, CASE WHEN qp.profile_visibility='private' THEN 'طالب' END) AS qn, substr(q.body,1,90) AS qb
+  FROM messages m
+  LEFT JOIN users u ON u.id=m.user_id
+  LEFT JOIN user_privacy_settings up ON up.user_id=u.id
+  LEFT JOIN messages q ON q.id=m.quote_id AND q.status='approved' AND q.visibility='public'
+  LEFT JOIN users qu ON qu.id=q.user_id
+  LEFT JOIN user_privacy_settings qp ON qp.user_id=qu.id`;
+
+function pub(c, m, me, mineR) {
+  const privateProfile = m.profile_visibility === 'private' && !(me && (me.id === m.user_id || isAdminRole(me.role)));
+  const named = m.user_id && !m.anon && m.un != null && !privateProfile;
+  const admin = named ? isAdminRole(m.ur) : !!m.is_admin;
+  return {
+    id: m.id, parent: m.parent_id, tag: m.tag, body: m.body,
+    author: named ? { id: m.user_id, name: m.un, username: m.uu, role: m.ur, avatar: avatarUrl(c, { id: m.user_id, avatar_ver: m.uv, avatar_ext: m.ue }) } : null,
+    nick: named ? m.un : (m.is_admin && !m.user_id ? 'الإدارة' : (privateProfile ? 'طالب' : m.nick)), avatar: m.avatar, hue: m.hue,
+    admin, owner: named && m.ur === 'owner', anon: !named,
+    progress: m.progress || null, pinned: !!m.pinned, replies: m.reply_count,
+    reactions: safeJson(m.react_json), my: (mineR && mineR[m.id]) || null,
+    mine: !!(me && m.user_id === me.id), ts: m.created_at,
+    quote: m.quote_id && m.qn != null ? { id: m.quote_id, nick: m.qn, body: m.qb } : null
+  };
+}
+async function myReactions(c, me, ids) {
+  const out = {};
+  if (!me || !ids.length) return out;
+  const ph = ids.map(() => '?').join(',');
+  const r = await c.env.DB.prepare(`SELECT message_id, emoji FROM reactions WHERE device_hash=? AND message_id IN (${ph})`).bind('u' + me.id, ...ids).all();
+  for (const x of r.results) out[x.message_id] = x.emoji;
+  return out;
+}
+
+async function feed(c) {
+  const q = c.url.searchParams, b = await bodyOf(c);
+  const me = await authUser(c, false);
+  const get = k => (b[k] !== undefined ? b[k] : q.get(k));
+  const tag = TAGS.includes(get('tag')) ? get('tag') : null;
+  const sort = get('sort') === 'top' ? 'top' : 'new';
+  const cursor = get('cursor') ? String(get('cursor')) : '';
+  const cur = cursor.split('_').map(Number);
+  const hasCur = cur.length === 2 && cur.every(Number.isFinite);
+
+  let where = `m.parent_id IS NULL AND m.status='approved' AND m.visibility='public' AND m.pinned=0`;
+  const p = [];
+  if (tag) { where += ' AND m.tag=?'; p.push(tag); }
+  if (hasCur) {
+    if (sort === 'top') { where += ' AND (m.score<? OR (m.score=? AND m.id<?))'; p.push(cur[0], cur[0], cur[1]); }
+    else { where += ' AND (m.pub_at<? OR (m.pub_at=? AND m.id<?))'; p.push(cur[0], cur[0], cur[1]); }
+  }
+  const order = sort === 'top' ? 'm.score DESC, m.id DESC' : 'm.pub_at DESC, m.id DESC';
+  const rows = (await c.env.DB.prepare(`${MSG_SQL} WHERE ${where} ORDER BY ${order} LIMIT ?`).bind(...p, LIM.page + 1).all()).results;
+  const more = rows.length > LIM.page;
+  if (more) rows.pop();
+  let pinned = [];
+  if (!cursor) {
+    const pw = `m.parent_id IS NULL AND m.status='approved' AND m.visibility='public' AND m.pinned=1` + (tag ? ' AND m.tag=?' : '');
+    pinned = (await c.env.DB.prepare(`${MSG_SQL} WHERE ${pw} ORDER BY m.pub_at DESC LIMIT 5`).bind(...(tag ? [tag] : [])).all()).results;
+  }
+  const mineR = await myReactions(c, me, [...pinned, ...rows].map(r => r.id));
+  const last = rows[rows.length - 1];
+  return c.send({
+    pinned: pinned.map(r => pub(c, r, me, mineR)), items: rows.map(r => pub(c, r, me, mineR)),
+    next: more && last ? (sort === 'top' ? `${last.score}_${last.id}` : `${last.pub_at}_${last.id}`) : null, serverTime: Date.now()
+  });
+}
+async function repliesList(c) {
+  const b = await bodyOf(c);
+  const me = await authUser(c, false);
+  const parent = toInt(b.parent) || toInt(c.url.searchParams.get('parent'));
+  const par = parent && await c.env.DB.prepare('SELECT id,status,visibility,parent_id FROM messages WHERE id=?').bind(parent).first();
+  if (!par || par.parent_id !== null || par.status !== 'approved' || par.visibility !== 'public') throw new HttpError(404, 'notfound');
+  const rows = (await c.env.DB.prepare(`${MSG_SQL} WHERE m.parent_id=? AND m.status='approved' AND m.visibility='public' ORDER BY m.id ASC LIMIT 100`).bind(parent).all()).results;
+  const mineR = await myReactions(c, me, rows.map(r => r.id));
+  return c.send({ items: rows.map(r => pub(c, r, me, mineR)) });
+}
+async function whatsNew(c) {
+  const b = await bodyOf(c);
+  const since = Number(c.url.searchParams.get('since')) || Number(b.since) || 0;
+  const r = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM messages WHERE parent_id IS NULL AND status='approved' AND visibility='public' AND pub_at>?`).bind(since).first();
+  return c.send({ n: r.n, serverTime: Date.now() });
+}
+async function mineList(c) {
+  const me = await authUser(c);
+  const rows = (await c.env.DB.prepare('SELECT * FROM messages WHERE user_id=? AND parent_id IS NULL ORDER BY created_at DESC LIMIT 30').bind(me.id).all()).results;
+  let ar = [];
+  if (rows.length) {
+    const ph = rows.map(() => '?').join(',');
+    ar = (await c.env.DB.prepare(
+      `SELECT m.*, u.name AS un, u.username AS uu, u.role AS ur, u.avatar_ver AS uv, u.avatar_ext AS ue FROM messages m LEFT JOIN users u ON u.id=m.user_id
+       WHERE m.parent_id IN (${ph}) AND m.is_admin=1 AND m.status='approved' ORDER BY m.id ASC`).bind(...rows.map(r => r.id)).all()).results;
+  }
+  return c.send({
+    items: rows.map(r => ({
+      id: r.id, tag: r.tag, body: r.body, ts: r.created_at, visibility: r.visibility, status: r.status, anon: !!r.anon,
+      progress: r.progress || null, replies: r.reply_count, reactions: safeJson(r.react_json),
+      adminReplies: ar.filter(a => a.parent_id === r.id).map(a => ({ id: a.id, body: a.body, ts: a.created_at, by: a.un || 'الإدارة', avatar: a.user_id ? avatarUrl(c, { id: a.user_id, avatar_ver: a.uv, avatar_ext: a.ue }) : null }))
+    }))
+  });
+}
+
+async function createMessage(c, kind) {
+  const me = await authUser(c);
+  if (!me.profile_done) throw new HttpError(403, 'profile_incomplete');
+  const b = await bodyOf(c);
+  const body = clean(b.body);
+  if (body.length < 2) throw new HttpError(400, 'short');
+  if (body.length > LIM.body) throw new HttpError(400, 'long');
+  const isPost = kind === 'post';
+  const priv = isPost && b.private === true;
+  const admin = isAdminRole(me.role);
+  const ih = await ipHash(c), dh = 'u' + me.id;
+  const per10 = isPost ? LIM.postsPer10m : LIM.repliesPer10m, perDay = isPost ? LIM.postsPerDay : LIM.repliesPerDay;
+  if (!admin) {
+    const sql = `SELECT COALESCE(SUM(CASE WHEN created_at>? THEN 1 ELSE 0 END),0) AS s, COUNT(*) AS d FROM messages WHERE %COL%=? AND created_at>? AND is_admin=0 AND ((parent_id IS NULL)=?)`;
+    const [a, d] = await c.env.DB.batch([
+      c.env.DB.prepare(sql.replace('%COL%', 'ip_hash')).bind(Date.now() - 600000, ih, Date.now() - 864e5, isPost ? 1 : 0),
+      c.env.DB.prepare(sql.replace('%COL%', 'device_hash')).bind(Date.now() - 600000, dh, Date.now() - 864e5, isPost ? 1 : 0)
+    ]);
+    for (const r of [a.results[0], d.results[0]]) { if (r.s >= per10) throw new HttpError(429, 'slow'); if (r.d >= perDay) throw new HttpError(429, 'daily'); }
+  }
+  const dup = await c.env.DB.prepare('SELECT 1 FROM messages WHERE device_hash=? AND created_at>? AND body=? LIMIT 1').bind(dh, Date.now() - 3600000, body).first();
+  if (dup) throw new HttpError(429, 'dup');
+
+  const anon = !admin && b.anon === true;                      // admins always sign their messages (badge)
+  const ident = anon ? anonIdentity() : { nick: me.name, avatar: '👤', hue: 210 };
+  const tag = TAGS.includes(b.tag) ? b.tag : 'opinion';
+  const flagged = needsReview(body) ? 1 : 0;
+  let parentId = null, quoteId = null, quote = null, par = null;
+  const visibility = priv ? 'private' : 'public';
+  if (!isPost) {
+    parentId = toInt(b.parent);
+    par = parentId && await c.env.DB.prepare('SELECT id,status,visibility,parent_id,user_id,body FROM messages WHERE id=?').bind(parentId).first();
+    if (!par || par.parent_id !== null || par.status !== 'approved' || par.visibility !== 'public') throw new HttpError(404, 'notfound');
+    const qid = toInt(b.quote);
+    if (qid) {
+      const qm = await c.env.DB.prepare(`SELECT id,nick,body FROM messages WHERE id=? AND parent_id=? AND status='approved' AND visibility='public'`).bind(qid, parentId).first();
+      if (qm) { quoteId = qm.id; quote = { id: qm.id, nick: qm.nick, body: qm.body.slice(0, 90) }; }
+    }
+  }
+  /* posts wait for review (admins publish at once); private ones go to the inbox; clean replies appear at once */
+  const status = admin ? 'approved' : isPost ? 'pending' : (flagged ? 'pending' : 'approved');
+  const t = Date.now();
+  const pubAt = status === 'approved' && (!isPost || !priv) ? t : null;
+  const statements = [
+    c.env.DB.prepare(`INSERT INTO messages (parent_id,quote_id,tag,body,nick,avatar,hue,device_hash,ip_hash,is_admin,visibility,status,flagged,created_at,pub_at,user_id,anon)
+      SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
+      WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0 AND role=? AND profile_done=1)
+        AND (? IS NULL OR EXISTS (SELECT 1 FROM messages WHERE id=? AND parent_id IS NULL AND status='approved' AND visibility='public'))`)
+      .bind(parentId,quoteId,tag,body,ident.nick,ident.avatar,ident.hue,dh,ih,admin?1:0,visibility,status,flagged,t,pubAt,me.id,anon?1:0,me.id,me.role,parentId,parentId)
+  ];
+  if (!isPost && status === 'approved') {
+    statements.push(c.env.DB.prepare(`UPDATE messages SET reply_count=reply_count+1,score=score+2
+      WHERE id=? AND changes()=1 AND status='approved' AND visibility='public'`).bind(parentId));
+  }
+  const results = await c.env.DB.batch(statements);
+  if (!results[0]?.meta || Number(results[0].meta.changes)!==1) throw new HttpError(isPost?403:404,isPost?'forbidden':'notfound');
+  if (statements.length>1 && (!results[1]?.meta || Number(results[1].meta.changes)!==1)) throw new HttpError(409,'parent_changed');
+  const id = results[0].meta.last_row_id;
+
+  if (!isPost && status === 'approved') {
+    if (par.user_id && par.user_id !== me.id) {
+      await notifyUser(c, par.user_id, admin ? '🛡️ رد من الإدارة على رسالتك' : '💬 حد رد على رسالتك', `${anon ? 'طالب مجهول' : me.name}: ${body.slice(0, 80)}`, siteUrl(c.env) + '#vw', 'replies');
+    }
+  }
+  if ((isPost && !admin) || (flagged && !isPost)) {
+    tg(c, `${priv ? '🔒 رسالة خاصة' : isPost ? '📨 رسالة جديدة' : '🚩 رد محتاج مراجعة'} — ${TAG_LABEL[tag]}\n${me.name} (@${me.username})${anon ? ' [مجهول للناس]' : ''}\n\n${body.slice(0, 300)}\n\n${adminLink(c)}`);
+  }
+  const row = { id, parent_id: parentId, quote_id: quoteId, tag, body, nick: ident.nick, avatar: ident.avatar, hue: ident.hue, is_admin: admin ? 1 : 0, progress: null, pinned: 0, reply_count: 0, react_json: '{}',
+    created_at: t, user_id: me.id, anon: anon ? 1 : 0, un: me.name, uu: me.username, ur: me.role, uv: me.avatar_ver, ue: me.avatar_ext, qn: quote && quote.nick, qb: quote && quote.body };
+  return c.send({ ok: true, id, status, visibility, message: pub(c, row, me, {}) }, 201);
+}
+
+async function react(c) {
+  const me = await authUser(c);
+  if (!memLimit('r:' + me.id, LIM.reactPerMin, 60000)) throw new HttpError(429, 'slow');
+  const b = await bodyOf(c);
+  const id = toInt(b.id), want = b.emoji == null ? null : String(b.emoji), dh = 'u' + me.id;
+  if (want !== null && !EMOJIS.includes(want)) throw new HttpError(400, 'bad');
+  if (!id) throw new HttpError(404, 'notfound');
+  const statements = [];
+  if (want === null) {
+    statements.push(c.env.DB.prepare(`DELETE FROM reactions WHERE message_id=? AND device_hash=?
+      AND EXISTS (SELECT 1 FROM messages m LEFT JOIN messages p ON p.id=m.parent_id
+        WHERE m.id=? AND m.status='approved' AND m.visibility='public'
+          AND (m.parent_id IS NULL OR (p.status='approved' AND p.visibility='public')))`)
+      .bind(id, dh, id));
+  } else {
+    statements.push(c.env.DB.prepare(`INSERT INTO reactions (message_id,device_hash,emoji,created_at)
+      SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM messages m LEFT JOIN messages p ON p.id=m.parent_id
+        WHERE m.id=? AND m.status='approved' AND m.visibility='public'
+          AND (m.parent_id IS NULL OR (p.status='approved' AND p.visibility='public')))
+      ON CONFLICT(message_id,device_hash) DO UPDATE SET emoji=excluded.emoji,created_at=excluded.created_at
+      WHERE reactions.emoji<>excluded.emoji`)
+      .bind(id, dh, want, Date.now(), id));
+  }
+  // Rebuild the public counters from the authoritative reaction rows in the same
+  // D1 batch. This avoids lost increments when two requests race on the same post.
+  statements.push(c.env.DB.prepare(`UPDATE messages
+    SET react_json=COALESCE((SELECT json_group_object(emoji,n) FROM
+      (SELECT emoji,COUNT(*) AS n FROM reactions WHERE message_id=messages.id GROUP BY emoji)),'{}'),
+      score=MAX(0,score+CASE WHEN parent_id IS NULL THEN
+        (SELECT COUNT(*) FROM reactions WHERE message_id=messages.id)
+        - COALESCE((SELECT SUM(CAST(value AS INTEGER)) FROM json_each(messages.react_json)),0)
+        ELSE 0 END)
+    WHERE id=? AND status='approved' AND visibility='public'
+      AND (parent_id IS NULL OR EXISTS (SELECT 1 FROM messages p
+        WHERE p.id=messages.parent_id AND p.status='approved' AND p.visibility='public'))`).bind(id));
+  // D1 executes this batch transactionally: the reaction row and aggregate counters
+  // observe one serialized state, and hidden/deleted content fails both guarded writes.
+  const results = await c.env.DB.batch(statements);
+  if (!results[1]?.meta || Number(results[1].meta.changes) !== 1) throw new HttpError(404, 'notfound');
+  const row = await c.env.DB.prepare('SELECT react_json FROM messages WHERE id=?').bind(id).first();
+  if (!row) throw new HttpError(404, 'notfound');
+  return c.send({ ok: true, reactions: safeJson(row.react_json), my: want });
+}
+async function report(c) {
+  const me = await authUser(c);
+  const b = await bodyOf(c);
+  const id = toInt(b.id), dh = 'u' + me.id;
+  const reason = REASONS.includes(b.reason) ? b.reason : 'other';
+  if (!id) throw new HttpError(404, 'notfound');
+  await rate(c, 'report:' + me.id, LIM.reportsPerDay, 864e5, 'daily');
+  const now = Date.now();
+  const visible = `EXISTS (SELECT 1 FROM messages m
+    LEFT JOIN users u ON u.id=m.user_id
+    LEFT JOIN messages p ON p.id=m.parent_id
+    WHERE m.id=? AND m.status='approved' AND m.visibility='public'
+      AND m.is_admin=0 AND (u.role IS NULL OR u.role='user')
+      AND (m.parent_id IS NULL OR (p.status='approved' AND p.visibility='public')))`;
+  const results = await c.env.DB.batch([
+    c.env.DB.prepare(`INSERT OR IGNORE INTO reports (message_id,device_hash,reason,created_at)
+      SELECT ?,?,?,? WHERE ${visible} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)`).bind(id,dh,reason,now,id,me.id),
+    c.env.DB.prepare(`UPDATE messages SET report_count=report_count+1
+      WHERE id=? AND changes()=1 AND status='approved' AND visibility='public'
+        AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)`).bind(id,me.id),
+    c.env.DB.prepare(`UPDATE messages SET status='hidden'
+      WHERE id=? AND changes()=1 AND report_count>=? AND status='approved' AND visibility='public'`)
+      .bind(id,LIM.autoHide),
+    c.env.DB.prepare(`UPDATE messages SET reply_count=MAX(0,reply_count-1),score=MAX(0,score-2)
+      WHERE id=(SELECT parent_id FROM messages WHERE id=?) AND changes()=1`).bind(id)
+  ]);
+  const inserted = Number(results[0]?.meta?.changes||0);
+  if (!inserted) {
+    const current = await c.env.DB.prepare(`SELECT 1 FROM messages m
+      LEFT JOIN users u ON u.id=m.user_id LEFT JOIN messages p ON p.id=m.parent_id
+      WHERE m.id=? AND m.status='approved' AND m.visibility='public' AND m.is_admin=0
+        AND (u.role IS NULL OR u.role='user')
+        AND (m.parent_id IS NULL OR (p.status='approved' AND p.visibility='public'))`).bind(id).first();
+    if (!current) throw new HttpError(404,'notfound');
+    return c.send({ok:true,dup:true});
+  }
+  if (!results[1]?.meta || Number(results[1].meta.changes)!==1) throw new HttpError(409,'message_changed');
+  const cntRow = await c.env.DB.prepare('SELECT report_count FROM messages WHERE id=?').bind(id).first();
+  const hidden = Number(results[2]?.meta?.changes||0)===1;
+  if (cntRow && (cntRow.report_count===1 || hidden)) {
+    const m = await c.env.DB.prepare('SELECT nick,body FROM messages WHERE id=?').bind(id).first();
+    if (m) tg(c, `${hidden ? '🙈 اتخفت أوتوماتيك' : '⚑ بلاغ جديد'} (${cntRow.report_count}) — ${REASON_LABEL[reason]}\\n${m.nick}: ${m.body.slice(0,200)}\\n\\n${adminLink(c)}`);
+  }
+  return c.send({ok:true,hidden});
+}
+async function deleteOwn(c) {
+  const me = await authUser(c);
+  const b = await bodyOf(c);
+  const m = await c.env.DB.prepare('SELECT * FROM messages WHERE id=?').bind(toInt(b.id)).first();
+  if (!m || m.user_id !== me.id) throw new HttpError(404, 'notfound');
+  await deleteMessage(c, m);
+  return c.send({ ok: true });
+}
+
+/* ---------- moderation helpers ---------- */
+function adminAuditInsertStatement(DB, actor, action, target, meta) {
+  return DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+    .bind(actor.id,action,target==null?null:String(target),meta?JSON.stringify(meta).slice(0,500):null,Date.now(),actor.id);
+}
+async function setStatus(c, m, ns, auditInfo=null) {
+  const wasLive = m.status === 'approved' && m.visibility === 'public';
+  const nowLive = ns === 'approved' && m.visibility === 'public';
+  const DB=c.env.DB;
+  const st = [auditInfo
+    ? DB.prepare("UPDATE messages SET status=?, pub_at=? WHERE id=? AND status=? AND visibility=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(ns, nowLive && !wasLive ? Date.now() : m.pub_at, m.id,m.status,m.visibility,auditInfo.actor.id)
+    : DB.prepare('UPDATE messages SET status=?, pub_at=? WHERE id=? AND status=? AND visibility=?').bind(ns, nowLive && !wasLive ? Date.now() : m.pub_at, m.id,m.status,m.visibility)];
+  if(auditInfo) st.push(adminAuditInsertStatement(DB,auditInfo.actor,auditInfo.action,m.id,auditInfo.meta));
+  if (m.parent_id && wasLive !== nowLive) {
+    const d = nowLive ? 1 : -1;
+    st.push(DB.prepare('UPDATE messages SET reply_count=MAX(0,reply_count+?), score=MAX(0,score+?) WHERE id=? AND changes()=1 AND EXISTS (SELECT 1 FROM messages WHERE id=? AND status=?)').bind(d, 2 * d, m.parent_id,m.id,ns));
+  }
+  const results=await DB.batch(st);
+  if(!results[0]?.meta||Number(results[0].meta.changes)!==1) throw new HttpError(409,'message_changed');
+  if(auditInfo&&(!results[1]?.meta||results[1].meta.changes!==1)) throw new HttpError(500,'audit_failed');
+}
+async function deleteMessage(c, m, auditInfo=null) {
+  const wasLive = m.status === 'approved' && m.visibility === 'public';
+  const DB = c.env.DB;
+  const actorSql=auditInfo?" AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)":"";
+  const actorValues=auditInfo?[auditInfo.actor.id]:[];
+  const st = [
+    DB.prepare('DELETE FROM reactions WHERE message_id IN (SELECT id FROM messages WHERE id=? OR parent_id=?)'+actorSql).bind(m.id,m.id,...actorValues),
+    DB.prepare('DELETE FROM reports WHERE message_id IN (SELECT id FROM messages WHERE id=? OR parent_id=?)'+actorSql).bind(m.id,m.id,...actorValues),
+    DB.prepare('DELETE FROM messages WHERE (id=? OR parent_id=?)'+actorSql).bind(m.id,m.id,...actorValues)
+  ];
+  if(auditInfo) st.push(DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()>0 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+    .bind(auditInfo.actor.id,auditInfo.action,String(m.id),auditInfo.meta?JSON.stringify(auditInfo.meta).slice(0,500):null,Date.now(),auditInfo.actor.id));
+  if (m.parent_id && wasLive) st.push(auditInfo
+    ? DB.prepare('UPDATE messages SET reply_count=MAX(0,reply_count-1), score=MAX(0,score-2) WHERE id=? AND changes()=1').bind(m.parent_id)
+    : DB.prepare('UPDATE messages SET reply_count=MAX(0,reply_count-1), score=MAX(0,score-2) WHERE id=?').bind(m.parent_id));
+  const results=await DB.batch(st);
+  if(auditInfo&&(!results[3]?.meta||results[3].meta.changes!==1)) throw new HttpError(500,'audit_failed');
+}
+
+/* ===================== notifications: Web Push + news feed ===================== */
+
+const PUSH_CHUNK = env => Math.min(40, Math.max(1, parseInt(env.PUSH_CHUNK, 10) || 6));
+const pushReady = env => !!(env.VAPID_PUBLIC && env.VAPID_PRIVATE);
+
+/* ---- VAPID (RFC 8292) ---- */
+let vapidKeyCache = null;
+async function vapidSigningKey(env) {
+  const pub = unb64u(env.VAPID_PUBLIC);
+  if (vapidKeyCache && vapidKeyCache.pub === env.VAPID_PUBLIC) return vapidKeyCache.key;
+  const key = await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x: b64u(pub.slice(1, 33)), y: b64u(pub.slice(33, 65)), d: env.VAPID_PRIVATE, ext: true },
+    { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  vapidKeyCache = { pub: env.VAPID_PUBLIC, key };
+  return key;
+}
+const jwtCache = new Map();
+async function vapidAuth(env, endpoint) {
+  const aud = new URL(endpoint).origin, t = Math.floor(Date.now() / 1000);
+  const hit = jwtCache.get(aud);
+  if (hit && hit.exp - t > 3600) return hit.header;
+  const exp = t + 12 * 3600;
+  const head = b64u(enc.encode(JSON.stringify({ typ: 'JWT', alg: 'ES256' })));
+  const claims = b64u(enc.encode(JSON.stringify({ aud, exp, sub: env.VAPID_SUBJECT || 'mailto:admin@example.com' })));
+  const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, await vapidSigningKey(env), enc.encode(`${head}.${claims}`));
+  const header = `vapid t=${head}.${claims}.${b64u(sig)}, k=${env.VAPID_PUBLIC}`;
+  jwtCache.set(aud, { exp, header });
+  return header;
+}
+
+/* ---- payload encryption: RFC 8291 (aes128gcm) ---- */
+async function hkdf(salt, ikm, info, len) {
+  const k = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, k, len * 8));
+}
+async function newEphemeral() {
+  const kp = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  return { priv: kp.privateKey, pub: new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey)) };
+}
+/* eph / salt can be injected (used by the RFC test vector); in production they are random */
+async function encryptPayload(p256dh, authSecret, plaintext, eph, salt) {
+  const ua = unb64u(p256dh), auth = unb64u(authSecret);
+  salt = salt || crypto.getRandomValues(new Uint8Array(16));
+  eph = eph || await newEphemeral();
+  const uaKey = await crypto.subtle.importKey('raw', ua, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const ecdh = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: uaKey }, eph.priv, 256));
+  const keyInfo = new Uint8Array([...enc.encode('WebPush: info\0'), ...ua, ...eph.pub]);
+  const ikm = await hkdf(auth, ecdh, keyInfo, 32);
+  const cek = await hkdf(salt, ikm, enc.encode('Content-Encoding: aes128gcm\0'), 16);
+  const nonce = await hkdf(salt, ikm, enc.encode('Content-Encoding: nonce\0'), 12);
+  const data = new Uint8Array(plaintext.length + 1); data.set(plaintext); data[plaintext.length] = 2;   // 0x02 = last record
+  const aes = await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['encrypt']);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, aes, data));
+  const out = new Uint8Array(16 + 4 + 1 + eph.pub.length + ct.length);
+  out.set(salt, 0); new DataView(out.buffer).setUint32(16, 4096); out[20] = eph.pub.length; out.set(eph.pub, 21); out.set(ct, 21 + eph.pub.length);
+  return out;
+}
+
+function validPushEndpoint(value) {
+  try {
+    const url = new URL(String(value || ''));
+    if (url.protocol !== 'https:' || url.username || url.password || url.port || url.href.length > 600) return false;
+    const host = url.hostname.toLowerCase();
+    const exact = [
+      'fcm.googleapis.com',
+      'fcmregistrations.googleapis.com',
+      'updates.push.services.mozilla.com',
+      'push.services.mozilla.com',
+      'web.push.apple.com'
+    ];
+    return exact.includes(host) || host.endsWith('.notify.windows.com');
+  } catch (_) { return false; }
+}
+
+/* returns 'ok' | 'gone' (subscription is dead) | 'retry' */
+async function sendOnePush(env, sub, body, eph, opts = {}) {
+  if (!validPushEndpoint(sub && sub.endpoint)) return 'gone';
+  try {
+    const payload = await encryptPayload(sub.p256dh, sub.auth, body, eph);
+    const r = await fetch(sub.endpoint, {
+      method: 'POST',
+      headers: { 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: String(opts.ttl || 86400), Urgency: opts.urgency || 'normal', Authorization: await vapidAuth(env, sub.endpoint) },
+      body: payload
+    });
+    if (r.body) r.body.cancel();
+    if (r.status >= 200 && r.status < 300) return 'ok';
+    if (r.status === 404 || r.status === 410) return 'gone';
+    return 'retry';
+  } catch (_) { return 'retry'; }
+}
+
+/* ---- who gets a job ---- */
+function audienceSql(job) {
+  const topic = `(',' || topics || ',') LIKE ?`;
+  // Keep category preferences authoritative at both queue time and delivery time.
+  // These identifiers are selected only from this fixed allowlist, never from request data.
+  const preferenceColumn = job.topic === 'dm' ? 'dm_enabled'
+    : job.topic === 'replies' ? 'wall_enabled'
+    : 'news_drive_enabled';
+  const preference = ` AND NOT EXISTS (SELECT 1 FROM notification_preferences np WHERE np.user_id=push_subs.user_id AND np.${preferenceColumn}=0)`;
+  if (String(job.audience).startsWith('user:')) return { sql: `${topic} AND user_id=?${preference}`, params: [`%,${job.topic},%`, toInt(String(job.audience).slice(5))] };
+  return { sql: topic + preference, params: [`%,${job.topic},%`] };
+}
+async function processChunk(env, jobId, ids) {
+  const DB = env.DB;
+  const job = await DB.prepare('SELECT * FROM push_jobs WHERE id=?').bind(jobId).first();
+  if (!job || !ids.length) return { sent: 0, failed: 0 };
+  const ph = ids.map(() => '?').join(',');
+  // Revalidate the audience at delivery time, not only when the job was queued.
+  // User-targeted jobs must not reach subscriptions detached by logout or password reset.
+  const { sql, params } = audienceSql(job);
+  const subs = (await DB.prepare(`SELECT * FROM push_subs WHERE id IN (${ph}) AND ${sql}`).bind(...ids, ...params).all()).results;
+  const body = enc.encode(JSON.stringify({ title: job.title, body: job.body, url: job.url || siteUrl(env), tag: `${job.topic}-${job.id}`, ts: Date.now() })).slice(0, 3000);
+  const eph = await newEphemeral();              // one ephemeral key per chunk keeps CPU low
+  let sent = 0, failed = 0; const dead = [], bumped = [];
+  for (const s of subs) {
+    const r = await sendOnePush(env, s, body, eph, { urgency: job.topic === 'news' ? 'high' : 'normal' });
+    if (r === 'ok') { sent++; if (s.fails) bumped.push([s.id, 0]); }
+    else if (r === 'gone') { failed++; dead.push(s.id); }
+    else { failed++; if (s.fails + 1 >= 5) dead.push(s.id); else bumped.push([s.id, s.fails + 1]); }
+  }
+  failed += ids.length - subs.length;           // subscriptions that disappeared meanwhile
+  const st = [DB.prepare(`UPDATE push_jobs SET sent=sent+?, failed=failed+?, status=CASE WHEN sent+?+failed+?>=total THEN 'done' ELSE status END WHERE id=?`).bind(sent, failed, sent, failed, jobId)];
+  for (const id of dead) st.push(DB.prepare('DELETE FROM push_subs WHERE id=?').bind(id));
+  for (const [id, f] of bumped) st.push(DB.prepare('UPDATE push_subs SET fails=? WHERE id=?').bind(f, id));
+  await DB.batch(st);
+  return { sent, failed };
+}
+
+/* creates the job and fans it out through the Queue (or leaves it to the cron when there is no Queue) */
+async function enqueuePush(c, { title, body, url, topic, audience, by }) {
+  const env = c.env, DB = env.DB;
+  topic = TOPICS.includes(topic) ? topic : 'news'; audience = audience || 'all';
+  const job = { title: String(title).slice(0, 90), body: String(body).slice(0, 300), url: url || null, topic, audience };
+  const { sql, params } = audienceSql(job);
+  const ids = (await DB.prepare(`SELECT id FROM push_subs WHERE ${sql} ORDER BY id LIMIT 20000`).bind(...params).all()).results.map(r => r.id);
+  const ins = await DB.prepare('INSERT INTO push_jobs (title,body,url,topic,audience,total,status,created_at,created_by) VALUES (?,?,?,?,?,?,?,?,?)')
+    .bind(job.title, job.body, job.url, topic, audience, ids.length, ids.length ? (env.PUSH_QUEUE ? 'sending' : 'queued') : 'done', Date.now(), by || null).run();
+  const jobId = ins.meta.last_row_id;
+  if (ids.length && env.PUSH_QUEUE) {
+    const n = PUSH_CHUNK(env), msgs = [];
+    for (let i = 0; i < ids.length; i += n) msgs.push({ body: { jobId, ids: ids.slice(i, i + n) } });
+    for (let i = 0; i < msgs.length; i += 100) await env.PUSH_QUEUE.sendBatch(msgs.slice(i, i + 100));
+  }
+  return { jobId, total: ids.length };
+}
+async function notifyUser(c, userId, title, body, url, topic) {
+  if (!pushReady(c.env) || !userId) return;
+  try {
+    const key = `n:${userId}:${topic}`;
+    if (!memLimit(key, 3, 600000)) return;            // at most 3 per 10 min per user and topic (per isolate)
+    await enqueuePush(c, { title, body, url, topic, audience: 'user:' + userId });
+  } catch (e) { console.error('notifyUser', String(e && e.message || e)); }
+}
+async function announce(c, { kind, title, body, url, by, push }) {
+  const ann = await c.env.DB.prepare('INSERT INTO announcements (kind,title,body,url,created_at,created_by) VALUES (?,?,?,?,?,?)')
+    .bind(kind || 'news', String(title).slice(0, 90), String(body).slice(0, 300), url || null, Date.now(), by || null).run();
+  let job = null;
+  if (push !== false && pushReady(c.env)) job = await enqueuePush(c, { title, body, url, topic: kind === 'drive' ? 'drive' : 'news', by });
+  return { id: ann.meta.last_row_id, job };
+}
+
+/* ---- queue consumer + cron fallback ---- */
+async function pushQueue(batch, env) {
+  for (const msg of batch.messages) {
+    try { await processChunk(env, msg.body.jobId, msg.body.ids); msg.ack(); }
+    catch (e) { console.error('push chunk', String(e && e.message || e)); msg.retry({ delaySeconds: 30 }); }
+  }
+}
+async function pushCronTick(env) {
+  if (env.PUSH_QUEUE || !pushReady(env)) return;
+  const job = await env.DB.prepare(`SELECT * FROM push_jobs WHERE status='queued' ORDER BY id LIMIT 1`).first();
+  if (!job) return;
+  const { sql, params } = audienceSql(job);
+  const ids = (await env.DB.prepare(`SELECT id FROM push_subs WHERE id>? AND ${sql} ORDER BY id LIMIT ?`).bind(job.cursor, ...params, PUSH_CHUNK(env)).all()).results.map(r => r.id);
+  if (!ids.length) { await env.DB.prepare(`UPDATE push_jobs SET status='done' WHERE id=?`).bind(job.id).run(); return; }
+  await env.DB.prepare('UPDATE push_jobs SET cursor=? WHERE id=?').bind(ids[ids.length - 1], job.id).run();
+  await processChunk(env, job.id, ids);
+}
+
+/* ---- endpoints ---- */
+async function appConfig(c) {
+  const e = c.env;
+  return c.send({
+    ok: true, site: siteUrl(e), google: !!(e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET), github: !!(e.GITHUB_CLIENT_ID && e.GITHUB_CLIENT_SECRET), facebook: !!(e.FACEBOOK_CLIENT_ID && e.FACEBOOK_CLIENT_SECRET),
+    mail: ['gas', 'brevo', 'resend', 'log'].includes((e.MAIL_PROVIDER || '').toLowerCase()), captcha: e.TURNSTILE_SITEKEY || '', push: pushReady(e), vapid: e.VAPID_PUBLIC || ''
+  });
+}
+async function pushSubscribe(c) {
+  const b = await bodyOf(c), me = await authUser(c, false);
+  const s = b.sub || {};
+  if (!pushReady(c.env)) throw new HttpError(503, 'push_off');
+  if (!validPushEndpoint(s.endpoint) || !s.keys || typeof s.keys.p256dh !== 'string' || typeof s.keys.auth !== 'string') throw new HttpError(400, 'bad');
+  if (unb64u(s.keys.p256dh).length !== 65 || unb64u(s.keys.auth).length !== 16) throw new HttpError(400, 'bad');
+  await rate(c, 'sub:' + clientIp(c), 20, 3600e3);
+  const topicsProvided = Array.isArray(b.topics);
+  const topics = topicsProvided ? [...new Set(b.topics.filter(t => TOPICS.includes(t)))].join(',') : 'news,drive,replies,dm';
+  const now = Date.now();
+  const token = me ? await tokenOf(c) : null;
+  const sessionHash = token ? await sha256hex(token) : null;
+  const linked = me && sessionHash ? await c.env.DB.prepare(`SELECT td.id FROM sessions s
+    JOIN session_device_links l ON l.session_hash=s.token_hash
+    JOIN trusted_devices td ON td.id=l.device_id
+    WHERE s.token_hash=? AND s.user_id=? AND s.expires_at>? AND td.user_id=? AND td.revoked_at IS NULL AND td.expires_at>?`)
+    .bind(sessionHash, me.id, now, me.id, now).first() : null;
+  if (linked) {
+    const existingLink = await c.env.DB.prepare(`SELECT p.device_id,td.user_id,td.revoked_at,td.expires_at
+      FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE p.endpoint=?`).bind(s.endpoint).first();
+    if (existingLink && existingLink.user_id !== me.id) throw new HttpError(409, 'push_owner');
+    if (existingLink && existingLink.device_id !== linked.id && existingLink.revoked_at == null && existingLink.expires_at > now)
+      throw new HttpError(409, 'push_device_owner');
+  }
+  const saved = await c.env.DB.prepare(
+    `INSERT INTO push_subs (endpoint,p256dh,auth,user_id,topics,created_at,ua) VALUES (?,?,?,?,?,?,?)
+     ON CONFLICT(endpoint) DO UPDATE SET
+       p256dh=excluded.p256dh, auth=excluded.auth,
+       user_id=COALESCE(excluded.user_id,push_subs.user_id),
+       topics=CASE WHEN ?=1 THEN excluded.topics ELSE push_subs.topics END,
+       fails=0
+     WHERE push_subs.user_id IS NULL OR push_subs.user_id=excluded.user_id`
+  ).bind(s.endpoint, s.keys.p256dh, s.keys.auth, linked ? me.id : null, topics, now, (c.req.headers.get('User-Agent') || '').slice(0, 100), topicsProvided ? 1 : 0).run();
+  if (!saved.meta || saved.meta.changes !== 1) throw new HttpError(409, 'push_owner');
+  if (linked) {
+    await c.env.DB.prepare(`INSERT INTO push_device_links (endpoint,device_id,created_at)
+      SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM push_subs WHERE endpoint=? AND user_id=?)
+      ON CONFLICT(endpoint) DO UPDATE SET device_id=excluded.device_id,created_at=excluded.created_at
+      WHERE push_device_links.device_id=excluded.device_id
+        OR EXISTS (SELECT 1 FROM trusted_devices old WHERE old.id=push_device_links.device_id AND (old.revoked_at IS NOT NULL OR old.expires_at<=?))`)
+      .bind(s.endpoint, linked.id, now, s.endpoint, me.id, now).run();
+    const ownership = await c.env.DB.prepare(`SELECT p.device_id,td.user_id,td.revoked_at,td.expires_at
+      FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE p.endpoint=?`).bind(s.endpoint).first();
+    if (!ownership || ownership.user_id !== me.id || ownership.device_id !== linked.id) throw new HttpError(409, 'push_device_owner');
+  }
+  return c.send({ ok: true, deviceLinked: !!linked });
+}
+async function pushUnsubscribe(c) {
+  const me = await authUser(c);
+  const b = await bodyOf(c);
+  if (typeof b.endpoint !== 'string' || !validPushEndpoint(b.endpoint)) throw new HttpError(400, 'bad');
+  await c.env.DB.prepare(`DELETE FROM push_subs WHERE endpoint=? AND (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?))`).bind(b.endpoint, me.id, me.id).run();
+  return c.send({ ok: true });
+}
+async function pushTopics(c) {
+  const me = await authUser(c);
+  const b = await bodyOf(c);
+  if (typeof b.endpoint !== 'string' || !validPushEndpoint(b.endpoint)) throw new HttpError(400, 'bad');
+  if (Array.isArray(b.topics)) {
+    const topics = [...new Set(b.topics.filter(t => TOPICS.includes(t)))].join(',');
+    const changed = await c.env.DB.prepare('UPDATE push_subs SET topics=? WHERE endpoint=? AND user_id=?').bind(topics, b.endpoint, me.id).run();
+    if (!changed.meta || changed.meta.changes !== 1) throw new HttpError(404, 'push_notfound');
+    return c.send({ ok: true, topics: topics ? topics.split(',') : [] });
+  }
+  const r = await c.env.DB.prepare('SELECT topics FROM push_subs WHERE endpoint=? AND user_id=?').bind(b.endpoint, me.id).first();
+  if (!r) throw new HttpError(404, 'push_notfound');
+  return c.send({ ok: true, subscribed: true, topics: r.topics ? r.topics.split(',') : [] });
+}
+async function pushTest(c) {
+  const me = await authUser(c);
+  await rate(c, 'pushtest:' + me.id, 5, 3600e3);
+  const r = await enqueuePush(c, { title: '🔔 الإشعارات شغّالة!', body: `أهلاً ${me.name}، هتوصلك أخبار ERU وملفات الدرايف الجديدة هنا.`, url: siteUrl(c.env), topic: 'news', audience: 'user:' + me.id, by: me.id });
+  return c.send({ ok: true, total: r.total });
+}
+async function newsList(c) {
+  const rows = (await c.env.DB.prepare('SELECT id,kind,title,body,url,created_at FROM announcements ORDER BY id DESC LIMIT 30').all()).results;
+  return c.send({ ok: true, items: rows.map(r => ({ id: r.id, kind: r.kind, title: r.title, body: r.body, url: r.url, ts: r.created_at })) });
+}
+
+/* ===================== Google Drive watcher ===================== */
+/* A service account that has the Drive folder shared with it (Viewer) is polled by the cron.
+   New files / folders anywhere under GDRIVE_FOLDER_ID become a news item + a push notification. */
+
+const driveRoots = env => String(env.GDRIVE_FOLDER_ID || '').split(',').map(s => s.trim()).filter(Boolean);
+const driveReady = env => !!(driveRoots(env).length && env.GDRIVE_SA_EMAIL && env.GDRIVE_SA_KEY);
+
+async function kvGet(env, k) { const r = await env.DB.prepare('SELECT v FROM kv WHERE k=?').bind(k).first(); return r ? r.v : null; }
+async function kvSet(env, k, v) { await env.DB.prepare('INSERT INTO kv (k,v,updated_at) VALUES (?,?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, updated_at=excluded.updated_at').bind(k, String(v), Date.now()).run(); }
+
+async function pemKey(pem) {
+  const body = String(pem).replace(/\\n/g, '\n').replace(/-----(BEGIN|END)[A-Z ]*-----/g, '').replace(/\s+/g, '');
+  return crypto.subtle.importKey('pkcs8', unb64(body), { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+}
+async function googleToken(env) {
+  const cached = safeJson(await kvGet(env, 'g_token'));
+  if (cached.token && cached.exp > Date.now() + 60000) return cached.token;
+  const t = Math.floor(Date.now() / 1000);
+  const head = b64u(enc.encode(JSON.stringify({ alg: 'RS256', typ: 'JWT' })));
+  const claims = b64u(enc.encode(JSON.stringify({ iss: env.GDRIVE_SA_EMAIL, scope: 'https://www.googleapis.com/auth/drive.readonly', aud: 'https://oauth2.googleapis.com/token', iat: t, exp: t + 3500 })));
+  const sig = b64u(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', await pemKey(env.GDRIVE_SA_KEY), enc.encode(`${head}.${claims}`)));
+  const r = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${head}.${claims}.${sig}` })
+  });
+  const j = await r.json();
+  if (!j.access_token) throw new Error('drive token: ' + (j.error_description || j.error || r.status));
+  await kvSet(env, 'g_token', JSON.stringify({ token: j.access_token, exp: Date.now() + (j.expires_in || 3500) * 1000 }));
+  return j.access_token;
+}
+async function gGet(env, url, ctr) {
+  if (ctr.left-- <= 0) throw new Error('budget');
+  const token = await googleToken(env);
+  const r = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
+  if (!r.ok) throw new Error('drive ' + r.status);
+  return r.json();
+}
+
+/* walks up the folder chain; returns the names below the watched root, or null when the file is outside it */
+async function drivePath(env, folderId, roots, ctr) {
+  const names = []; let cur = folderId;
+  for (let hop = 0; hop < 10 && cur; hop++) {
+    if (roots.includes(cur)) return { names: names.reverse(), top: names.length ? names[0] : null };
+    let f = await env.DB.prepare('SELECT * FROM drive_folders WHERE id=?').bind(cur).first();
+    if (!f) {
+      const j = await gGet(env, `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(cur)}?fields=id,name,parents&supportsAllDrives=true`, ctr);
+      f = { id: j.id, name: j.name, parent: (j.parents || [])[0] || null };
+      await env.DB.prepare('INSERT OR REPLACE INTO drive_folders (id,name,parent) VALUES (?,?,?)').bind(f.id, f.name, f.parent).run();
+    }
+    names.push(f.name); cur = f.parent;
+  }
+  return null;
+}
+
+async function driveTick(env, ctxObj) {
+  if (!driveReady(env)) return { skipped: 'not_configured' };
+  const roots = driveRoots(env), ctr = { left: 34 };
+  let page = await kvGet(env, 'drive_page');
+  if (!page) {                                        // first run: remember "now", announce nothing
+    const j = await gGet(env, 'https://www.googleapis.com/drive/v3/changes/startPageToken?supportsAllDrives=true', ctr);
+    await kvSet(env, 'drive_page', j.startPageToken); await kvSet(env, 'drive_started', Date.now());
+    return { init: true };
+  }
+  const fresh = []; let seenCount = 0;
+  try {
+    for (let guard = 0; guard < 6 && page; guard++) {
+      const j = await gGet(env, `https://www.googleapis.com/drive/v3/changes?pageToken=${encodeURIComponent(page)}&pageSize=100&includeRemoved=false&supportsAllDrives=true&includeItemsFromAllDrives=true&fields=nextPageToken,newStartPageToken,changes(fileId,removed,file(id,name,mimeType,parents,trashed,webViewLink))`, ctr);
+      for (const ch of j.changes || []) {
+        const f = ch.file;
+        if (ch.removed || !f || f.trashed) continue;
+        const known = await env.DB.prepare('SELECT 1 FROM drive_files WHERE file_id=?').bind(f.id).first();
+        if (known) { seenCount++; continue; }
+        const isFolder = f.mimeType === 'application/vnd.google-apps.folder';
+        const p = (f.parents && f.parents[0]) ? await drivePath(env, f.parents[0], roots, ctr) : null;
+        const driveId = encodeURIComponent(String(f.id || ''));
+        if (!driveId) continue;
+        const link = isFolder ? `https://drive.google.com/drive/folders/${driveId}` : `https://drive.google.com/file/d/${driveId}/view`;
+        await env.DB.prepare('INSERT OR REPLACE INTO drive_files (file_id,name,is_folder,path,link,seen_at) VALUES (?,?,?,?,?,?)').bind(f.id, f.name, isFolder ? 1 : 0, p ? p.names.join(' › ') : null, link, Date.now()).run();
+        if (p) fresh.push({ id: f.id, name: f.name, isFolder, path: p.names, top: p.top, link });
+      }
+      page = j.nextPageToken || j.newStartPageToken || page;
+      await kvSet(env, 'drive_page', page);            // only moved forward after a whole page was handled
+      if (!j.nextPageToken) break;
+    }
+  } catch (e) {
+    console.error('driveTick', String(e && e.message || e));
+    if (String(e && e.message) !== 'budget') await kvSet(env, 'drive_error', `${Date.now()}|sync_failed`);
+    throw e;
+  }
+  await kvSet(env, 'drive_last', Date.now());
+  const made = await announceDriveBatch(ctxObj, env, fresh);
+  return { found: fresh.length, announced: made, known: seenCount };
+}
+
+async function announceDriveBatch(ctxObj, env, fresh) {
+  if (!fresh.length) return 0;
+  const groups = new Map();
+  for (const f of fresh) { const k = f.top || 'الدرايف'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(f); }
+  let made = 0;
+  const c = ctxObj || { env, ctx: { waitUntil() {} } };
+  c.env = env;
+  for (const [top, items] of [...groups].slice(0, 6)) {
+    const files = items.filter(i => !i.isFolder), shown = files.length ? files : items;
+    let title, body, url = shown[0].link;
+    if (shown.length === 1) {
+      const f = shown[0];
+      title = f.isFolder ? '📂 فولدر جديد على الدرايف' : '📄 ملف جديد على الدرايف';
+      body = `${f.name}${f.path.length ? ' — ' + f.path.join(' › ') : ''}`;
+    } else {
+      title = `📁 ${shown.length} ملفات جديدة على الدرايف`;
+      body = shown.slice(0, 3).map(i => i.name).join('، ') + (shown.length > 3 ? ` و${shown.length - 3} كمان` : '') + (top !== 'الدرايف' ? ` — ${top}` : '');
+    }
+    await announce(c, { kind: 'drive', title, body, url });
+    made++;
+  }
+  return made;
+}
+
+/* ===================== admin ===================== */
+
+function adminRow(c, m, extra, owner = false) {
+  const named = m.user_id && m.un != null;
+  const uniId = named ? String(m.uni || '') : '';
+  return {
+    id: m.id, parent: m.parent_id, tag: m.tag, body: m.body,
+    nick: named ? m.un : m.nick, username: named ? m.uu : null, avatar: named ? avatarUrl(c, { id: m.user_id, avatar_ver: m.uv, avatar_ext: m.ue }) : null, emoji: m.avatar, hue: m.hue,
+    anon: !!m.anon, userId: m.user_id || null,
+    email: named ? (owner ? m.ue_mail : maskEmail(m.ue_mail)) : null,
+    uniId: named ? (owner ? uniId : (uniId ? '••••' + uniId.slice(-2) : '')) : null,
+    admin: !!m.is_admin, visibility: m.visibility, status: m.status, flagged: !!m.flagged, pinned: !!m.pinned,
+    progress: m.progress || null, replies: m.reply_count, reports: m.report_count, reactions: safeJson(m.react_json), ts: m.created_at, ...extra
+  };
+}
+const ADM_SQL = `SELECT m.*, u.name AS un, u.username AS uu, u.role AS ur, u.avatar_ver AS uv, u.avatar_ext AS ue, u.email AS ue_mail, u.uni_id AS uni FROM messages m LEFT JOIN users u ON u.id=m.user_id`;
+
+async function adminList(c) {
+  const me = await requireAdmin(c);
+  const b = await bodyOf(c), DB = c.env.DB;
+  const views = {
+    pending: [`${ADM_SQL} WHERE m.status='pending' AND m.visibility='public' ORDER BY m.created_at DESC LIMIT 60`, []],
+    private: [`${ADM_SQL} WHERE m.visibility='private' AND m.is_admin=0 ORDER BY m.created_at DESC LIMIT 60`, []],
+    reported: [`${ADM_SQL} WHERE m.report_count>0 ORDER BY m.report_count DESC, m.created_at DESC LIMIT 60`, []],
+    hidden: [`${ADM_SQL} WHERE m.status='hidden' ORDER BY m.created_at DESC LIMIT 60`, []],
+    published: [`${ADM_SQL} WHERE m.parent_id IS NULL AND m.status='approved' AND m.visibility='public' AND m.id<? ORDER BY m.id DESC LIMIT 30`, [toInt(b.before) || 2147483647]]
+  };
+  const v = views[b.view] || views.pending;
+  const rows = (await DB.prepare(v[0]).bind(...v[1]).all()).results;
+  let reasons = {}, thread = {};
+  if (b.view === 'reported' && rows.length) {
+    const ph = rows.map(() => '?').join(',');
+    const rr = (await DB.prepare(`SELECT message_id, reason, COUNT(*) AS n FROM reports WHERE message_id IN (${ph}) GROUP BY message_id, reason`).bind(...rows.map(r => r.id)).all()).results;
+    for (const x of rr) (reasons[x.message_id] = reasons[x.message_id] || []).push(`${REASON_LABEL[x.reason] || x.reason} ×${x.n}`);
+  }
+  if (b.view === 'private' && rows.length) {
+    const ph = rows.map(() => '?').join(',');
+    const ar = (await DB.prepare(`SELECT m.*, u.name AS un FROM messages m LEFT JOIN users u ON u.id=m.user_id WHERE m.parent_id IN (${ph}) AND m.is_admin=1 ORDER BY m.id ASC`).bind(...rows.map(r => r.id)).all()).results;
+    for (const x of ar) (thread[x.parent_id] = thread[x.parent_id] || []).push({ id: x.id, body: x.body, ts: x.created_at, by: x.un || 'الإدارة' });
+  }
+  return c.send({ items: rows.map(r => adminRow(c, r, { why: reasons[r.id] || [], mine: thread[r.id] || [] }, me.role === 'owner')) });
+}
+async function adminThread(c) {
+  const me = await requireAdmin(c);
+  const b = await bodyOf(c);
+  const rows = (await c.env.DB.prepare(`${ADM_SQL} WHERE m.parent_id=? ORDER BY m.id ASC LIMIT 150`).bind(toInt(b.id)).all()).results;
+  return c.send({ items: rows.map(r => adminRow(c, r, { why: [], mine: [] }, me.role === 'owner')) });
+}
+async function adminSummary(c) {
+  await requireAdmin(c);
+  const r = await c.env.DB.prepare(
+    `SELECT (SELECT COUNT(*) FROM messages WHERE status='pending' AND visibility='public') AS pending,
+            (SELECT COUNT(*) FROM messages WHERE visibility='private' AND status='pending') AS priv,
+            (SELECT COUNT(*) FROM messages WHERE report_count>0) AS reported,
+            (SELECT COUNT(*) FROM users) AS users, (SELECT COUNT(*) FROM push_subs) AS subs`).first();
+  return c.send(r);
+}
+async function adminAct(c) {
+  const me = await requireAdmin(c);
+  const b = await bodyOf(c), DB = c.env.DB;
+  const m = await DB.prepare('SELECT * FROM messages WHERE id=?').bind(toInt(b.id)).first();
+  if (!m) throw new HttpError(404, 'notfound');
+  const auditInfo = action => ({ actor: me, action: 'msg.' + action, meta: null });
+  switch (b.action) {
+    case 'approve':
+      if (m.visibility === 'private') {
+        const results=await DB.batch([
+          DB.prepare("UPDATE messages SET status='approved' WHERE id=? AND status=? AND visibility='private' AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(m.id,m.status,me.id),
+          adminAuditInsertStatement(DB,me,'msg.approve',m.id,null)
+        ]);
+        if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'message_changed');
+        if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+      } else {
+        await setStatus(c, m, 'approved', auditInfo('approve'));
+        if (!m.parent_id && m.user_id) await notifyUser(c, m.user_id, '✅ رسالتك اتنشرت', m.body.slice(0, 80), siteUrl(c.env) + '#vw', 'replies');
+      }
+      break;
+    case 'hide':
+      await setStatus(c, m, 'hidden', auditInfo('hide'));
+      break;
+    case 'dismiss': {
+      const restored=m.status==='hidden'&&m.visibility==='public',t=Date.now();
+      const statements=[
+        DB.prepare("UPDATE messages SET report_count=0,status=CASE WHEN status='hidden' THEN 'approved' ELSE status END,pub_at=CASE WHEN status='hidden' AND visibility='public' THEN ? ELSE pub_at END WHERE id=? AND status=? AND visibility=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(t,m.id,m.status,m.visibility,me.id),
+        adminAuditInsertStatement(DB,me,'msg.dismiss',m.id,null)
+      ];
+      if(restored&&m.parent_id) statements.push(DB.prepare("UPDATE messages SET reply_count=reply_count+1,score=score+2 WHERE id=? AND changes()=1 AND EXISTS (SELECT 1 FROM messages WHERE id=? AND status='approved' AND visibility='public')").bind(m.parent_id,m.id));
+      statements.push(DB.prepare("DELETE FROM reports WHERE message_id=? AND EXISTS (SELECT 1 FROM messages WHERE id=? AND report_count=0)").bind(m.id,m.id));
+      const results=await DB.batch(statements);
+      if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'message_changed');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+      break;
+    }
+    case 'publish': {
+      if (m.parent_id) throw new HttpError(400, 'bad');
+      const results=await DB.batch([
+        DB.prepare("UPDATE messages SET visibility='public',status='approved',pub_at=? WHERE id=? AND parent_id IS NULL AND status=? AND visibility=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(Date.now(),m.id,m.status,m.visibility,me.id),
+        adminAuditInsertStatement(DB,me,'msg.publish',m.id,null)
+      ]);
+      if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'message_changed');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+      break;
+    }
+    case 'pin': case 'unpin': {
+      if (m.parent_id) throw new HttpError(400, 'bad');
+      const results=await DB.batch([
+        DB.prepare("UPDATE messages SET pinned=? WHERE id=? AND parent_id IS NULL AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(b.action === 'pin' ? 1 : 0,m.id,me.id),
+        adminAuditInsertStatement(DB,me,'msg.'+b.action,m.id,null)
+      ]);
+      if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'message_changed');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+      break;
+    }
+    case 'progress': {
+      const v = b.value == null || b.value === '' ? null : String(b.value);
+      if (v !== null && !PROGRESS.includes(v)) throw new HttpError(400, 'bad');
+      const results=await DB.batch([
+        DB.prepare("UPDATE messages SET progress=? WHERE id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(v,m.id,me.id),
+        adminAuditInsertStatement(DB,me,'msg.progress',m.id,{progress:v})
+      ]);
+      if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'message_changed');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+      if (v && m.user_id) await notifyUser(c, m.user_id, v === 'done' ? '🎉 اقتراحك اتنفّذ!' : v === 'studying' ? '👀 اقتراحك بيتدرس' : '📝 تحديث على رسالتك', m.body.slice(0, 80), siteUrl(c.env) + '#vw', 'replies');
+      break;
+    }
+    case 'delete':
+      await deleteMessage(c, m, auditInfo('delete'));
+      break;
+    case 'ban': {
+      if (!m.user_id) throw new HttpError(400, 'bad');
+      const target = await DB.prepare('SELECT * FROM users WHERE id=?').bind(m.user_id).first();
+      if (!target) throw new HttpError(404, 'notfound');
+      if (isAdminRole(target.role)) throw new HttpError(403, 'forbidden');
+      const banGuard={
+        sql:"EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='user')",
+        values:[me.id,target.id]
+      };
+      const identityStatements=await identityBanSetStatements(c,target,me,banGuard);
+      const revokedAt=Date.now();
+      const results=await DB.batch([
+        DB.prepare('UPDATE users SET banned=1 WHERE id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
+        DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.ban',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)")
+          .bind(me.id,String(target.id),Date.now(),target.id),
+        DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'msg.ban',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM messages WHERE id=?) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+          .bind(me.id,String(m.id),Date.now(),m.id,me.id),
+        DB.prepare('DELETE FROM sessions WHERE user_id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
+        DB.prepare('DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND '+banGuard.sql).bind(target.id,target.id,...banGuard.values),
+        DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND '+banGuard.sql).bind(revokedAt,target.id,...banGuard.values),
+        DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND '+banGuard.sql).bind(revokedAt,target.id,...banGuard.values),
+        DB.prepare('DELETE FROM login_codes WHERE user_id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
+        // Invalidate credentials issued before the ban so unban cannot revive an old OTP flow.
+        DB.prepare(`DELETE FROM otps WHERE (email=? OR email IN (SELECT email FROM pending_registrations WHERE uni_id=?))
+          AND ${banGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(target.email,target.uni_id||'',...banGuard.values,target.id),
+        DB.prepare(`DELETE FROM oauth_pending WHERE email=? AND ${banGuard.sql}
+          AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(target.email,...banGuard.values,target.id),
+        DB.prepare(`DELETE FROM pending_registrations WHERE (email=? OR uni_id=?)
+          AND ${banGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(target.email,target.uni_id||'',...banGuard.values,target.id),
+
+        DB.prepare(`UPDATE dm_conversations SET status='blocked',updated_at=?
+          WHERE status IN ('request','accepted') AND (user_low_id=? OR user_high_id=?)
+            AND ${banGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(revokedAt,target.id,target.id,...banGuard.values,target.id),
+        DB.prepare(`UPDATE dm_members SET state='left'
+          WHERE conversation_id IN (SELECT id FROM dm_conversations WHERE status='blocked' AND (user_low_id=? OR user_high_id=?))
+            AND ${banGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(target.id,target.id,...banGuard.values,target.id),
+        DB.prepare(`DELETE FROM dm_messages WHERE expires_at IS NULL
+          AND conversation_id IN (SELECT id FROM dm_conversations WHERE status='blocked' AND (user_low_id=? OR user_high_id=?))
+            AND ${banGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(target.id,target.id,...banGuard.values,target.id),
+        DB.prepare(`DELETE FROM notifications
+          WHERE kind IN ('dm_request','dm_accepted','dm_rejected','dm_message')
+            AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.conversationId') END IN
+              (SELECT id FROM dm_conversations WHERE status='blocked' AND (user_low_id=? OR user_high_id=?))
+            AND ${banGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(target.id,target.id,...banGuard.values,target.id),
+        ...identityStatements
+      ]);
+      if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'user_changed');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+      if(!results[2]?.meta||results[2].meta.changes!==1) throw new HttpError(500,'audit_failed');
+      if (m.status !== 'hidden') await setStatus(c, m, 'hidden', auditInfo('hide'));
+      break;
+    }
+    default: throw new HttpError(400, 'bad');
+  }
+  return c.send({ ok: true });
+}
+async function adminReply(c) {
+  const me = await requireAdmin(c);
+  const b = await bodyOf(c), DB = c.env.DB;
+  const body = clean(b.body);
+  if (body.length < 1 || body.length > LIM.body) throw new HttpError(400, 'short');
+  const par = await DB.prepare('SELECT * FROM messages WHERE id=?').bind(toInt(b.parent)).first();
+  if (!par || par.parent_id !== null) throw new HttpError(404, 'notfound');
+  let quoteId = null; const qid = toInt(b.quote);
+  if (qid) { const qm = await DB.prepare('SELECT id FROM messages WHERE id=? AND parent_id=?').bind(qid, par.id).first(); if (qm) quoteId = qm.id; }
+  const live = par.status === 'approved' && par.visibility === 'public', t = Date.now();
+  const statements=[
+    DB.prepare(`INSERT INTO messages (parent_id,quote_id,tag,body,nick,avatar,hue,device_hash,ip_hash,is_admin,visibility,status,created_at,pub_at,user_id,anon)
+     SELECT ?,?,?,?,?,?,?,?,?,1,?,'approved',?,?,?,0
+     WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)
+       AND EXISTS (SELECT 1 FROM messages WHERE id=? AND parent_id IS NULL AND status=? AND visibility=?)`)
+      .bind(par.id,quoteId,par.tag,body,me.name,'🛡️',45,'u'+me.id,'admin',par.visibility,t,t,me.id,me.id,par.id,par.status,par.visibility),
+    DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'msg.reply',CAST(last_insert_rowid() AS TEXT),NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(me.id,Date.now(),me.id)
+  ];
+  if(live) statements.push(DB.prepare("UPDATE messages SET reply_count=reply_count+1,score=score+2 WHERE id=? AND changes()=1 AND status='approved' AND visibility='public'").bind(par.id));
+  const results=await DB.batch(statements);
+  if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(403,'forbidden');
+  if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+  if(live&&(!results[2]?.meta||results[2].meta.changes!==1)) throw new HttpError(409,'parent_changed');
+  const replyId=results[0].meta.last_row_id;
+  if (par.user_id) await notifyUser(c, par.user_id, `🛡️ رد من ${me.name}`, body.slice(0, 90), siteUrl(c.env) + '#vw', 'replies');
+  return c.send({ ok: true, id: replyId });
+}
+async function adminPost(c) {
+  const me = await requireAdmin(c);
+  const b = await bodyOf(c), DB=c.env.DB;
+  const body = clean(b.body);
+  if (body.length < 2 || body.length > LIM.body) throw new HttpError(400, 'short');
+  const tag = TAGS.includes(b.tag) ? b.tag : 'opinion', t = Date.now();
+  const results=await DB.batch([
+    DB.prepare(`INSERT INTO messages (tag,body,nick,avatar,hue,device_hash,ip_hash,is_admin,visibility,status,pinned,created_at,pub_at,user_id,anon)
+     SELECT ?,?,?,?,?,?,?,1,'public','approved',?,?,?,?,0
+     WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)`)
+      .bind(tag,body,me.name,'🛡️',45,'u'+me.id,'admin',b.pin?1:0,t,t,me.id,me.id),
+    DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'msg.post',CAST(last_insert_rowid() AS TEXT),NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(me.id,Date.now(),me.id)
+  ]);
+  if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(403,'forbidden');
+  if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+  return c.send({ ok: true, id: results[0].meta.last_row_id });
+}
+/* ---------- people ---------- */
+function userRow(u, extra) {
+  return { id: u.id, name: u.name, username: u.username, email: u.email, uniId: u.uni_id || '', role: u.role, banned: !!u.banned, verified: !!u.email_verified,
+    created: u.created_at, lastLogin: u.last_login || null, avatar: null, ...extra };
+}
+async function adminUsers(c) {
+  const me = await requireAdmin(c);
+  const b = await bodyOf(c), DB = c.env.DB;
+  const q = oneLine(b.q || '').slice(0, 60).toLowerCase();
+  let rows;
+  if (q) {
+    const like = `%${q.replace(/[%_]/g, '')}%`;
+    rows = (await DB.prepare(`SELECT * FROM users WHERE lower(name) LIKE ? OR email LIKE ? OR username LIKE ? OR lower(uni_id) LIKE ? ORDER BY id DESC LIMIT 40`).bind(like, like, like, like).all()).results;
+  } else rows = (await DB.prepare('SELECT * FROM users ORDER BY id DESC LIMIT 40').all()).results;
+  const dup = {};
+  const ids = [...new Set(rows.map(r => r.uni_id).filter(Boolean))];
+  if (ids.length) {
+    const ph = ids.map(() => '?').join(',');
+    for (const r of (await DB.prepare(`SELECT uni_id, COUNT(*) AS n FROM users WHERE uni_id IN (${ph}) GROUP BY uni_id`).bind(...ids).all()).results) dup[r.uni_id] = r.n;
+  }
+  return c.send({ items: rows.map(u => userRow(u, { avatar: avatarUrl(c, u), dupUni: (dup[u.uni_id] || 0) > 1, ...(me.role === 'owner' ? {} : { email: maskEmail(u.email), uniId: u.uni_id ? '••••' + String(u.uni_id).slice(-2) : '' }) })) });
+}
+async function adminUserAct(c) {
+  const me = await requireAdmin(c);
+  const b = await bodyOf(c), DB = c.env.DB;
+  const u = await DB.prepare('SELECT * FROM users WHERE id=?').bind(toInt(b.id)).first();
+  if (!u) throw new HttpError(404, 'notfound');
+  if (u.id === me.id && b.action !== 'noop') throw new HttpError(400, 'self');
+  if (u.role === 'owner') throw new HttpError(403, 'forbidden');
+  const ownerOnly = me.role === 'owner';
+  const actorRole = ownerOnly ? "role='owner'" : "role='admin'";
+  const targetRole = ownerOnly ? "role<>'owner'" : "role='user'";
+  const mutationGuard = {
+    sql: `EXISTS (SELECT 1 FROM users WHERE id=? AND ${actorRole} AND banned=0)
+      AND EXISTS (SELECT 1 FROM users WHERE id=? AND ${targetRole})`,
+    values: [me.id, u.id]
+  };
+  switch (b.action) {
+    case 'ban': {
+      if (isAdminRole(u.role) && !ownerOnly) throw new HttpError(403, 'forbidden');
+      const identityStatements=await identityBanSetStatements(c,u,me,mutationGuard);
+      const revokedAt=Date.now();
+      const results=await DB.batch([
+        DB.prepare('UPDATE users SET banned=1 WHERE id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
+        DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.ban',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)")
+          .bind(me.id,String(u.id),Date.now(),u.id),
+        DB.prepare('DELETE FROM sessions WHERE user_id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
+         DB.prepare('DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND '+mutationGuard.sql).bind(u.id,u.id,...mutationGuard.values),
+        DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND '+mutationGuard.sql).bind(revokedAt,u.id,...mutationGuard.values),
+        DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND '+mutationGuard.sql).bind(revokedAt,u.id,...mutationGuard.values),
+        DB.prepare('DELETE FROM login_codes WHERE user_id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
+        // Invalidate credentials issued before the ban so unban cannot revive an old OTP flow.
+        DB.prepare(`DELETE FROM otps WHERE (email=? OR email IN (SELECT email FROM pending_registrations WHERE uni_id=?))
+          AND ${mutationGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(u.email,u.uni_id||'',...mutationGuard.values,u.id),
+        DB.prepare(`DELETE FROM oauth_pending WHERE email=? AND ${mutationGuard.sql}
+          AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(u.email,...mutationGuard.values,u.id),
+        DB.prepare(`DELETE FROM pending_registrations WHERE (email=? OR uni_id=?)
+          AND ${mutationGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(u.email,u.uni_id||'',...mutationGuard.values,u.id),
+
+        DB.prepare(`UPDATE dm_conversations SET status='blocked',updated_at=?
+          WHERE status IN ('request','accepted') AND (user_low_id=? OR user_high_id=?)
+            AND ${mutationGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(revokedAt,u.id,u.id,...mutationGuard.values,u.id),
+        DB.prepare(`UPDATE dm_members SET state='left'
+          WHERE conversation_id IN (SELECT id FROM dm_conversations WHERE status='blocked' AND (user_low_id=? OR user_high_id=?))
+            AND ${mutationGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(u.id,u.id,...mutationGuard.values,u.id),
+        DB.prepare(`DELETE FROM dm_messages WHERE expires_at IS NULL
+          AND conversation_id IN (SELECT id FROM dm_conversations WHERE status='blocked' AND (user_low_id=? OR user_high_id=?))
+            AND ${mutationGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(u.id,u.id,...mutationGuard.values,u.id),
+        DB.prepare(`DELETE FROM notifications
+          WHERE kind IN ('dm_request','dm_accepted','dm_rejected','dm_message')
+            AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.conversationId') END IN
+              (SELECT id FROM dm_conversations WHERE status='blocked' AND (user_low_id=? OR user_high_id=?))
+            AND ${mutationGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(u.id,u.id,...mutationGuard.values,u.id),
+        ...identityStatements
+      ]);
+      if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'user_changed');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+      break;
+    }
+    case 'unban': {
+      // A regular admin cannot unban another administrator; the role and actor are rechecked in the write batch.
+      if (isAdminRole(u.role) && !ownerOnly) throw new HttpError(403, 'forbidden');
+      const identityStatements=await identityBanClearStatements(c,u,mutationGuard);
+      const results=await DB.batch([
+        DB.prepare('UPDATE users SET banned=0 WHERE id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
+        DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.unban',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)")
+          .bind(me.id,String(u.id),Date.now(),u.id),
+        ...identityStatements
+      ]);
+      if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'user_changed');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+      break;
+    }
+    case 'promote': {
+      if (!ownerOnly) throw new HttpError(403, 'owner_only');
+      const results = await DB.batch([
+        DB.prepare(`UPDATE users SET role='admin'
+          WHERE id=? AND role='user' AND banned=0 AND ${mutationGuard.sql}`).bind(u.id,...mutationGuard.values),
+        DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.promote',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='admin')")
+          .bind(me.id,String(u.id),Date.now(),u.id)
+      ]);
+      if (!results[0]?.meta || results[0].meta.changes !== 1) throw new HttpError(409, 'role_changed');
+      if (!results[1]?.meta || results[1].meta.changes !== 1) throw new HttpError(500, 'audit_failed');
+      break;
+    }
+    case 'demote': {
+      if (!ownerOnly) throw new HttpError(403, 'owner_only');
+      const results = await DB.batch([
+        DB.prepare(`UPDATE users SET role='user'
+          WHERE id=? AND role='admin' AND ${mutationGuard.sql}`).bind(u.id,...mutationGuard.values),
+        DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.demote',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='user')")
+          .bind(me.id,String(u.id),Date.now(),u.id)
+      ]);
+      if (!results[0]?.meta || results[0].meta.changes !== 1) throw new HttpError(409, 'role_changed');
+      if (!results[1]?.meta || results[1].meta.changes !== 1) throw new HttpError(500, 'audit_failed');
+      break;
+    }
+    default: throw new HttpError(400, 'bad');
+  }
+  return c.send({ ok: true });
+}
+async function adminDeleteUser(c) {
+  const me=await requireAdmin(c);
+  if(me.role!=='owner') throw new HttpError(403,'owner_only');
+  const b=await bodyOf(c),id=toInt(b.id),DB=c.env.DB;
+  if(!id||id===me.id) throw new HttpError(400,'self');
+  const target=await DB.prepare('SELECT id,role,email,uni_id FROM users WHERE id=?').bind(id).first();
+  if(!target) throw new HttpError(404,'notfound');
+  if(target.role==='owner') throw new HttpError(403,'forbidden');
+  const actorGuard="EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)";
+  const targetGuard="EXISTS (SELECT 1 FROM users WHERE id=? AND role<>'owner')";
+  const both=actorGuard+" AND "+targetGuard;
+  const bind=(...extra)=>[...extra,me.id,id];
+  const results=await DB.batch([
+    DB.prepare("DELETE FROM messages WHERE user_id=? AND visibility='private' AND "+both).bind(...bind(id)),
+    DB.prepare("UPDATE messages SET user_id=NULL,anon=1,nick='حساب محذوف',avatar='👤',device_hash='deleted' WHERE user_id=? AND "+both).bind(...bind(id)),
+    DB.prepare("DELETE FROM reactions WHERE device_hash=? AND "+both).bind(...bind('u'+id)),
+    DB.prepare("DELETE FROM reports WHERE device_hash=? AND "+both).bind(...bind('u'+id)),
+    // Remove surviving participants' DM alerts before account deletion cascades conversations.
+    DB.prepare("DELETE FROM notifications WHERE kind IN ('dm_request','dm_accepted','dm_rejected','dm_message') AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.conversationId') END IN (SELECT id FROM dm_conversations WHERE user_low_id=? OR user_high_id=?) AND "+both).bind(id,id,me.id,id),
+    DB.prepare("DELETE FROM sessions WHERE user_id=? AND "+both).bind(id,me.id,id),
+    DB.prepare("UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND "+both).bind(Date.now(),id,me.id,id),
+    DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND "+both).bind(Date.now(),id,me.id,id),
+    DB.prepare("DELETE FROM login_codes WHERE user_id=? AND "+both).bind(id,me.id,id),
+    DB.prepare("DELETE FROM otps WHERE (email=? OR email IN (SELECT email FROM pending_registrations WHERE uni_id=?)) AND "+both).bind(target.email,target.uni_id||'',...bind()),
+    DB.prepare("DELETE FROM oauth_pending WHERE email=? AND "+both).bind(target.email,...bind()),
+    DB.prepare("DELETE FROM pending_registrations WHERE (email=? OR uni_id=?) AND "+both).bind(target.email,target.uni_id||'',...bind()),
+    DB.prepare("DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND "+both).bind(id,id,me.id,id),
+    DB.prepare("DELETE FROM avatars WHERE user_id=? AND "+both).bind(id,me.id,id),
+    DB.prepare("DELETE FROM identities WHERE user_id=? AND "+both).bind(id,me.id,id),
+    DB.prepare("DELETE FROM users WHERE id=? AND "+both).bind(id,me.id,id),
+    DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.delete',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)")
+      .bind(me.id,String(id),Date.now(),me.id)
+  ]);
+  const deleted=results[results.length-2], auditResult=results[results.length-1];
+  if(!deleted||!deleted.meta||deleted.meta.changes!==1) throw new HttpError(409,'user_changed');
+  if(!auditResult||!auditResult.meta||auditResult.meta.changes!==1) throw new HttpError(500,'audit_failed');
+  return c.send({ok:true,deleted:true});
+}
+async function adminAdmins(c) {
+  const me = await requireAdmin(c);
+  const rows = (await c.env.DB.prepare(`SELECT * FROM users WHERE role IN ('admin','owner') ORDER BY role DESC, id`).all()).results;
+  // Pending invite e-mail addresses are visible only to the owner who manages them.
+  const inv = me.role === 'owner'
+    ? (await c.env.DB.prepare('SELECT email, created_at FROM admin_invites ORDER BY created_at DESC').all()).results
+    : [];
+  return c.send({ items: rows.map(u => userRow(u, { avatar: avatarUrl(c, u), ...(me.role === 'owner' ? {} : { email: maskEmail(u.email), uniId: u.uni_id ? '••••' + String(u.uni_id).slice(-2) : '' }) })), invites: inv.map(i => ({ email: i.email, ts: i.created_at })) });
+}
+/* owner adds an admin by e-mail / username / university id (or invites an e-mail that has not registered yet) */
+async function adminAddAdmin(c) {
+  const me = await requireAdmin(c);
+  if (me.role !== 'owner') throw new HttpError(403, 'owner_only');
+  const b = await bodyOf(c), DB = c.env.DB;
+  const id = oneLine(b.ident).toLowerCase();
+  if (!id) throw new HttpError(400, 'bad');
+  let u = id.includes('@') ? await byEmail(c, id) : await DB.prepare('SELECT * FROM users WHERE username=? OR lower(uni_id)=? LIMIT 1').bind(id, id).first();
+  if (u) {
+    if (u.banned) throw new HttpError(400, 'banned');
+    const results = await DB.batch([
+      DB.prepare(`UPDATE users SET role='admin'
+        WHERE id=? AND role='user' AND banned=0
+          AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)`).bind(u.id, me.id),
+      DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'admin.add',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='admin' AND banned=0) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)")
+        .bind(me.id,String(u.id),Date.now(),u.id,me.id)
+    ]);
+    const changed=results[0];
+    if (!changed.meta || changed.meta.changes !== 1) {
+      const current = await DB.prepare('SELECT role,banned,name FROM users WHERE id=?').bind(u.id).first();
+      if (!current || current.banned || current.role !== 'admin' && current.role !== 'owner') {
+        throw new HttpError(409, 'role_changed');
+      }
+      if (current.role === 'owner') throw new HttpError(403, 'forbidden');
+    } else if (!results[1]?.meta || results[1].meta.changes !== 1) {
+      throw new HttpError(500, 'audit_failed');
+    }
+    return c.send({ ok: true, user: u.name });
+  }
+  if (!isEmail(id)) throw new HttpError(404, 'notfound');
+  const inviteTime=Date.now();
+  // Keep the invitation address in the operational invite table, not in the audit log.
+  // A keyed identity hash allows correlation without retaining the raw email in audit.target.
+  const inviteAuditTarget='email_hmac:'+await identityHash(c,'email',id);
+  const inviteResults = await DB.batch([
+    DB.prepare(`INSERT OR REPLACE INTO admin_invites (email,invited_by,created_at)
+      SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)`).bind(id, me.id, inviteTime, me.id),
+    DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'admin.invite',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)")
+      .bind(me.id,inviteAuditTarget,inviteTime,me.id)
+  ]);
+  if (!inviteResults[0]?.meta || inviteResults[0].meta.changes !== 1) throw new HttpError(409, 'role_changed');
+  if (!inviteResults[1]?.meta || inviteResults[1].meta.changes !== 1) throw new HttpError(500, 'audit_failed');
+  return c.send({ ok: true, invited: id });
+}
+async function adminRemoveInvite(c) {
+  const me = await requireAdmin(c);
+  if (me.role !== 'owner') throw new HttpError(403, 'owner_only');
+  const b = await bodyOf(c);
+  const email=oneLine(b.email).toLowerCase();
+  const removeTime=Date.now();
+  const inviteAuditTarget='email_hmac:'+await identityHash(c,'email',email);
+  const results=await c.env.DB.batch([
+    c.env.DB.prepare(`DELETE FROM admin_invites WHERE email=?
+      AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)`).bind(email, me.id),
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'admin.invite.remove',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)")
+      .bind(me.id,inviteAuditTarget,removeTime,me.id)
+  ]);
+  const result=results[0];
+  if (!result?.meta) throw new HttpError(409, 'role_changed');
+  if(Number(result.meta.changes)>0 && (!results[1]?.meta || results[1].meta.changes!==1)) throw new HttpError(500,'audit_failed');
+  return c.send({ ok: true, removed: !!(result.meta&&result.meta.changes) });
+}
+
+/* ---------- notifications ---------- */
+async function adminPushSend(c) {
+  const me = await requireAdmin(c);
+  const b = await bodyOf(c);
+  const title = oneLine(b.title).slice(0, 90), body = oneLine(b.body).slice(0, 300);
+  if (title.length < 2 || body.length < 2) throw new HttpError(400, 'short');
+  const url = typeof b.url === 'string' && /^https?:\/\//.test(b.url) ? b.url.slice(0, 400) : null;
+  await rate(c, 'pushsend:' + me.id, 20, 3600e3);
+  const createdAt=Date.now(), DB=c.env.DB;
+  const results=await DB.batch([
+    DB.prepare("INSERT INTO announcements (kind,title,body,url,created_at,created_by) SELECT 'news',?,?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(title,body,url,createdAt,me.id,me.id),
+    DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'push.send',CAST(id AS TEXT),?,? FROM announcements WHERE changes()=1 AND created_by=? AND created_at=? AND kind='news' AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0) ORDER BY id DESC LIMIT 1")
+      .bind(me.id,JSON.stringify({topic:'news'}),createdAt,me.id,createdAt,me.id)
+  ]);
+  if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(500,'announcement_failed');
+  if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+  const announcementId=results[0].meta.last_row_id;
+  const job=pushReady(c.env)?await enqueuePush(c,{title,body,url,topic:'news',by:me.id}):null;
+  return c.send({ ok: true, announcement: announcementId, job, pushEnabled: pushReady(c.env) });
+}
+async function adminPushJobs(c) {
+  await requireAdmin(c);
+  const jobs = (await c.env.DB.prepare('SELECT id,title,body,topic,audience,total,sent,failed,status,created_at FROM push_jobs ORDER BY id DESC LIMIT 20').all()).results;
+  const subs = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM push_subs').first();
+  const ann = (await c.env.DB.prepare('SELECT id,kind,title,body,url,created_at FROM announcements ORDER BY id DESC LIMIT 20').all()).results;
+  return c.send({ ok: true, subs: subs.n, jobs: jobs.map(j => ({ ...j, ts: j.created_at })), announcements: ann.map(a => ({ ...a, ts: a.created_at })) });
+}
+async function adminAnnounceDelete(c) {
+  const me = await requireAdmin(c);
+  const b = await bodyOf(c);
+  const id=toInt(b.id);
+  const results=await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM announcements WHERE id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(id,me.id),
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'announce.delete',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(me.id,String(id),Date.now(),me.id)
+  ]);
+  if(!results[0]?.meta) throw new HttpError(409,'announcement_changed');
+  if(Number(results[0].meta.changes)>0&&(!results[1]?.meta||results[1].meta.changes!==1)) throw new HttpError(500,'audit_failed');
+  return c.send({ ok: true, removed: !!results[0].meta.changes });
+}
+
+/* ---------- drive + health ---------- */
+async function adminDriveStatus(c) {
+  await requireAdmin(c);
+  const e = c.env, DB = e.DB;
+  const [last, started, err] = await Promise.all([kvGet(e, 'drive_last'), kvGet(e, 'drive_started'), kvGet(e, 'drive_error')]);
+  const files = await DB.prepare('SELECT COUNT(*) AS n FROM drive_files WHERE path IS NOT NULL').first();
+  const recent = (await DB.prepare('SELECT name,is_folder,path,link,seen_at FROM drive_files WHERE path IS NOT NULL ORDER BY seen_at DESC LIMIT 10').all()).results;
+  return c.send({ ok: true, configured: driveReady(e), roots: driveRoots(e).length, last: last ? +last : null, started: started ? +started : null, error: err || null, files: files.n,
+    recent: recent.map(r => ({ name: r.name, folder: !!r.is_folder, path: r.path, link: r.link, ts: r.seen_at })) });
+}
+async function adminDriveCheck(c) {
+  const me = await requireAdmin(c);
+  await rate(c, 'drivecheck', 12, 600e3);
+  const DB=c.env.DB, startedAt=Date.now();
+  const started=await DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'drive.check',NULL,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+    .bind(me.id,JSON.stringify({state:'started'}),startedAt,me.id).run();
+  if(!started?.meta||started.meta.changes!==1||!started.meta.last_row_id) throw new HttpError(500,'audit_failed');
+  const auditId=started.meta.last_row_id;
+  let result;
+  try {
+    result=await driveTick(c.env,c);
+  } catch(e) {
+    // Keep provider exception text out of the audit record; it may contain sensitive details.
+    const failure={state:'failed',error:'drive_sync_failed'};
+    const saved=await DB.prepare("UPDATE audit SET meta=? WHERE rowid=? AND user_id=? AND action='drive.check' AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(JSON.stringify(failure),auditId,me.id,me.id).run();
+    if(!saved?.meta||saved.meta.changes!==1) throw new HttpError(500,'audit_failed');
+    throw e;
+  }
+  const outcome=result?.skipped?'skipped':result?.init?'initialized':'completed';
+  const completed=await DB.prepare("UPDATE audit SET meta=? WHERE rowid=? AND user_id=? AND action='drive.check' AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+    .bind(JSON.stringify({state:outcome,result}).slice(0,500),auditId,me.id,me.id).run();
+  if(!completed?.meta||completed.meta.changes!==1) throw new HttpError(500,'audit_failed');
+  return c.send({ ok: true, result });
+}
+async function adminStatus(c) {
+  await requireAdmin(c);
+  const e = c.env;
+  return c.send({
+    ok: true,
+    checks: [
+      { key: 'db', label: 'قاعدة البيانات', ok: true },
+      { key: 'mail', label: 'إرسال الإيميل (رموز التحقق)', ok: ['gas', 'brevo', 'resend'].includes((e.MAIL_PROVIDER || '').toLowerCase()), hint: 'MAIL_PROVIDER + إعدادات المزوّد' },
+      { key: 'google', label: 'الدخول بجوجل', ok: !!(e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET), hint: 'GOOGLE_CLIENT_ID / SECRET' },
+      { key: 'github', label: 'الدخول بجيت هب', ok: !!(e.GITHUB_CLIENT_ID && e.GITHUB_CLIENT_SECRET), hint: 'GITHUB_CLIENT_ID / SECRET' },
+      { key: 'captcha', label: 'كابتشا Turnstile', ok: !!(e.TURNSTILE_SECRET && e.TURNSTILE_SITEKEY), hint: 'TURNSTILE_SECRET + TURNSTILE_SITEKEY' },
+      { key: 'vapid', label: 'مفاتيح الإشعارات (VAPID)', ok: pushReady(e), hint: 'VAPID_PUBLIC / VAPID_PRIVATE' },
+      { key: 'queue', label: 'طابور الإشعارات (Queue)', ok: !!e.PUSH_QUEUE, hint: 'Binding باسم PUSH_QUEUE (من غيره الإرسال أبطأ)' },
+      { key: 'drive', label: 'مراقبة الدرايف', ok: driveReady(e), hint: 'GDRIVE_SA_EMAIL / GDRIVE_SA_KEY / GDRIVE_FOLDER_ID' },
+      { key: 'owner', label: 'حساب المالك', ok: ownerEmails(e).length > 0, hint: 'OWNER_EMAIL' },
+      { key: 'telegram', label: 'تنبيهات تليجرام', ok: !!(e.BOT_TOKEN && e.CHAT_ID), hint: 'BOT_TOKEN / CHAT_ID (اختياري)' }
+    ],
+    iterations: pwIterations(e)
+  });
+}
+
+
+/* ===================== final exam countdown ===================== */
+const DEFAULT_EXAMS = [
+  { id: 'ph101', code: 'PH101', name: 'Physics', date: '2026-12-29', time: '', completed: false },
+  { id: 'mth102', code: 'MTH102', name: 'Linear Algebra', date: '2027-01-02', time: '', completed: false },
+  { id: 'mth101', code: 'MTH101', name: 'Mathematics-1', date: '2027-01-05', time: '', completed: false },
+  { id: 'is101', code: 'IS101', name: 'Information Systems', date: '2027-01-09', time: '', completed: false },
+  { id: 'hm001', code: 'HM001', name: 'English Language 1', date: '2027-01-12', time: '', completed: false },
+  { id: 'cs101', code: 'CS101', name: 'Computer Science', date: '2027-01-16', time: '', completed: false }
+];
+const EXAM_IDS = new Set(DEFAULT_EXAMS.map(x => x.id));
+async function readExamSettings(c) {
+  const row = await c.env.DB.prepare('SELECT data, updated_at FROM exam_settings WHERE id=1').first();
+  let stored = [];
+  if (row && row.data) { try { stored = JSON.parse(row.data); } catch (_) { stored = []; } }
+  const byId = new Map(Array.isArray(stored) ? stored.map(x => [x.id, x]) : []);
+  const exams = DEFAULT_EXAMS.map(base => {
+    const x = byId.get(base.id) || {};
+    return { ...base, date: x.date || base.date, time: x.time || '', completed: x.completed === true };
+  });
+  return { exams, updatedAt: row ? row.updated_at : null };
+}
+async function examsGet(c) {
+  const result = await readExamSettings(c);
+  return c.send({ ok: true, ...result });
+}
+async function adminExamsSave(c) {
+  const me = await requireAdmin(c);
+  const b = await bodyOf(c);
+  if (!Array.isArray(b.exams) || b.exams.length !== DEFAULT_EXAMS.length) throw new HttpError(400, 'exam_data');
+  const incoming = new Map();
+  for (const x of b.exams) {
+    if (!x || !EXAM_IDS.has(x.id) || incoming.has(x.id)) throw new HttpError(400, 'exam_data');
+    const date = String(x.date || '');
+    const time = String(x.time || '');
+    if (!/^20\d{2}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date + 'T00:00:00Z')) || new Date(date + 'T00:00:00Z').toISOString().slice(0, 10) !== date) throw new HttpError(400, 'exam_date');
+    if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new HttpError(400, 'exam_time');
+    if (typeof x.completed !== 'boolean') throw new HttpError(400, 'exam_status');
+    incoming.set(x.id, { id: x.id, date, time, completed: x.completed });
+  }
+  if (incoming.size !== DEFAULT_EXAMS.length) throw new HttpError(400, 'exam_data');
+  const exams = DEFAULT_EXAMS.map(base => ({ ...base, ...incoming.get(base.id) }));
+  const updatedAt = Date.now();
+  const results=await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO exam_settings (id,data,updated_at,updated_by)
+       SELECT 1,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)
+       ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at, updated_by=excluded.updated_by`
+    ).bind(JSON.stringify(exams), updatedAt, me.id, me.id),
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'exams.update',NULL,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM exam_settings WHERE id=1 AND updated_at=? AND updated_by=?) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(me.id,JSON.stringify({count:exams.length}),updatedAt,updatedAt,me.id,me.id)
+  ]);
+  if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'exam_update_failed');
+  if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+  return c.send({ ok: true, exams, updatedAt });
+}
+
+
+/* ===================== private messaging + privacy ===================== */
+const DM_TTL = 86400000;
+const DM_REACTIONS = new Set(['👍','❤️','😂','😮','😢','🙏']);
+
+async function appealRequest(c) {
+  const b=await bodyOf(c),email=oneLine(b.email).toLowerCase();
+  if(!isEmail(email)) throw new HttpError(400,'email');
+  const appealSalt=c.env.HASH_SALT||c.env.OTP_SECRET;
+  if(!appealSalt) throw new HttpError(503,'server');
+  const key=await hmacHex(appealSalt,email);
+  await rate(c,'appeal-ip:'+clientIp(c),5,3600000,'slow');
+  await rate(c,'appeal-email:'+key,3,3600000,'slow');
+  const u=await byEmail(c,email);
+  if(u&&u.banned) {
+    try { await sendOtp(c,email,'appeal',u.name); }
+    catch(e) { console.error('appeal otp',String(e&&e.code||'error')); }
+  }
+  return c.send({ok:true});
+}
+async function appealSubmit(c) {
+  const b=await bodyOf(c),email=oneLine(b.email).toLowerCase(),reason=clean(b.reason||'');
+  if(!isEmail(email)||!/^[0-9]{6}$/.test(String(b.code||''))||reason.length<20||reason.length>1000)
+    throw new HttpError(400,'appeal_data');
+  await rate(c,'appeal-submit-ip:'+clientIp(c),5,3600000,'slow');
+  await checkOtp(c,email,'appeal',b.code);
+  const u=await byEmail(c,email);
+  if(!u||!u.banned) return c.send({ok:true});
+  const t=Date.now();
+  const pending=await c.env.DB.prepare("SELECT id FROM ban_appeals WHERE user_id=? AND status='pending' ORDER BY id DESC LIMIT 1").bind(u.id).first();
+  if(pending) {
+    await c.env.DB.prepare("UPDATE ban_appeals SET reason=?,email=?,updated_at=? WHERE id=? AND status='pending'").bind(reason,email,t,pending.id).run();
+  } else {
+    try {
+      await c.env.DB.prepare("INSERT INTO ban_appeals (user_id,email,reason,status,created_at,updated_at) VALUES (?,?,?,'pending',?,?)").bind(u.id,email,reason,t,t).run();
+    } catch(e) {
+      const raced=await c.env.DB.prepare("SELECT id FROM ban_appeals WHERE user_id=? AND status='pending' ORDER BY id DESC LIMIT 1").bind(u.id).first();
+      if(!raced) throw e;
+      await c.env.DB.prepare("UPDATE ban_appeals SET reason=?,email=?,updated_at=? WHERE id=? AND status='pending'").bind(reason,email,t,raced.id).run();
+    }
+  }
+  return c.send({ok:true});
+}
+async function adminAppeals(c) {
+  const me=await requireAdmin(c);
+  const b=await bodyOf(c),limit=Math.max(1,Math.min(toInt(b.limit)||50,100)),before=toInt(b.before);
+  const r=await c.env.DB.prepare("SELECT id,user_id,email,reason,status,admin_note,created_at FROM ban_appeals WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT ?").bind(before,before,limit).all();
+  return c.send({ok:true,appeals:(r.results||[]).map(x=>({...x,email:me.role==='owner'?x.email:maskEmail(x.email)}))});
+}
+async function adminAppealReview(c) {
+  const me=await requireAdmin(c),b=await bodyOf(c),id=toInt(b.appealId),status=String(b.status||''),note=clean(b.adminNote||'');
+  if(!id||!['approved','rejected'].includes(status)||note.length>500) throw new HttpError(400,'appeal_review');
+  const row=await c.env.DB.prepare("SELECT id,user_id,status FROM ban_appeals WHERE id=?").bind(id).first();
+  if(!row) throw new HttpError(404,'appeal_not_found');
+  if(row.status!=='pending') throw new HttpError(409,'appeal_reviewed');
+  const t=Date.now();
+  const statements=[
+    c.env.DB.prepare("UPDATE ban_appeals SET status=?,admin_note=?,updated_at=?,reviewed_by=?,reviewed_at=? WHERE id=? AND status='pending' AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(status,note,t,me.id,t,id,me.id),
+    // The audit insert is in the same D1 batch and only follows the winning transition and a still-authorized actor.
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM ban_appeals WHERE id=? AND status=? AND reviewed_by=? AND reviewed_at=? AND updated_at=?) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(me.id,'ban.appeal.'+status,String(id),JSON.stringify({userId:row.user_id}).slice(0,500),t,id,status,me.id,t,t,me.id)
+  ];
+  let restorationAttempted=false;
+  if(status==='approved'&&row.user_id) {
+    const appealedUser=await c.env.DB.prepare('SELECT email,uni_id FROM users WHERE id=?').bind(row.user_id).first();
+    if(appealedUser) {
+      // Every side effect is guarded by the winning approval row. A losing concurrent
+      // review must never unban the account or clear its identity bans.
+      const guard={sql:"EXISTS (SELECT 1 FROM ban_appeals WHERE id=? AND status='approved' AND reviewed_by=?) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)",values:[id,me.id,me.id]};
+      const emailHash=await identityHash(c,'email',appealedUser.email);
+      const uniHash=appealedUser.uni_id?await identityHash(c,'university_id',appealedUser.uni_id):null;
+      // Approval may clear only this account-ban layer. Independent identity restrictions
+      // remain effective and keep the account itself blocked from password login.
+      restorationAttempted=true;
+      const independentBanSql=`NOT EXISTS (
+        SELECT 1 FROM identity_bans
+        WHERE active=1 AND reason<>'account_ban'
+          AND (expires_at IS NULL OR expires_at>?)
+          AND ((identifier_type='email' AND identifier_hash=?)
+            OR (identifier_type='university_id' AND identifier_hash=?))
+      )`;
+      statements.push(c.env.DB.prepare("UPDATE users SET banned=0 WHERE id=? AND "+guard.sql+" AND "+independentBanSql)
+        .bind(row.user_id,...guard.values,Date.now(),emailHash,uniHash),...await identityBanClearStatements(c,appealedUser,guard));
+    }
+  }
+  const results=await c.env.DB.batch(statements);
+  if(!results[0]||!results[0].meta||results[0].meta.changes!==1) throw new HttpError(409,'appeal_reviewed');
+  if(!results[1]||!results[1].meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+  const accountRestored=restorationAttempted?Number(results[2]?.meta?.changes)===1:null;
+  return c.send({ok:true,status,accountRestored});
+}
+async function notificationsList(c) {
+  const me=await authUser(c),b=await bodyOf(c),limit=Math.max(1,Math.min(toInt(b.limit)||40,60)),before=toInt(b.before);
+  const r=await c.env.DB.prepare("SELECT id,kind,title,body,url,created_at,read_at FROM notifications WHERE user_id=? AND (?=0 OR id<?) ORDER BY id DESC LIMIT ?")
+    .bind(me.id,before,before,limit).all();
+  return c.send({ok:true,items:(r.results||[]).map(x=>({id:x.id,kind:x.kind,title:x.title,body:x.body,url:x.url,createdAt:x.created_at,readAt:x.read_at}))});
+}
+async function notificationsRead(c) {
+  const me=await authUser(c),b=await bodyOf(c),t=Date.now();
+  if(b.all===true) {
+    const r=await c.env.DB.prepare("UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL").bind(t,me.id).run();
+    return c.send({ok:true,updated:Number(r.meta&&r.meta.changes)||0});
+  }
+  const id=toInt(b.id);
+  if(!id) throw new HttpError(400,'notification');
+  const r=await c.env.DB.prepare("UPDATE notifications SET read_at=? WHERE id=? AND user_id=? AND read_at IS NULL").bind(t,id,me.id).run();
+  return c.send({ok:true,updated:Number(r.meta&&r.meta.changes)||0});
+}
+async function dmPrivacyGet(c) {
+  const me=await authUser(c);
+  const row=await c.env.DB.prepare("SELECT show_uni_id,profile_visibility,dm_policy FROM user_privacy_settings WHERE user_id=?").bind(me.id).first();
+  return c.send({ok:true,privacy:{showUniId:!!(row&&row.show_uni_id),profileVisibility:row?row.profile_visibility:'public',dmPolicy:row?row.dm_policy:'requests'}});
+}
+async function dmNotificationPrefsGet(c) {
+  const me=await authUser(c);
+  const row=await c.env.DB.prepare("SELECT dm_enabled FROM notification_preferences WHERE user_id=?").bind(me.id).first();
+  return c.send({ok:true,preferences:{dmEnabled:row?!!row.dm_enabled:true}});
+}
+async function dmNotificationPrefsSet(c) {
+  const me=await authUser(c),b=await bodyOf(c);
+  if(typeof b.dmEnabled!=='boolean') throw new HttpError(400,'preferences');
+  const t=Date.now();
+  await c.env.DB.prepare("INSERT INTO notification_preferences (user_id,dm_enabled,updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET dm_enabled=excluded.dm_enabled,updated_at=excluded.updated_at")
+    .bind(me.id,b.dmEnabled?1:0,t).run();
+  return c.send({ok:true,preferences:{dmEnabled:b.dmEnabled}});
+}
+async function dmPrivacy(c) {
+  const b=await bodyOf(c);
+  if(b.profileVisibility===undefined&&b.dmPolicy===undefined&&b.showUniId===undefined) return dmPrivacyGet(c);
+  return dmPrivacySave(c);
+}
+async function dmPrivacySave(c) {
+  const me=await authUser(c),b=await bodyOf(c),t=Date.now();
+  const current=await c.env.DB.prepare("SELECT show_uni_id,profile_visibility,dm_policy FROM user_privacy_settings WHERE user_id=?").bind(me.id).first();
+  const pv=b.profileVisibility===undefined?(current?.profile_visibility||'public'):String(b.profileVisibility);
+  const dp=b.dmPolicy===undefined?(current?.dm_policy||'requests'):String(b.dmPolicy);
+  if(!['public','private'].includes(pv)||!['everyone','requests','closed'].includes(dp)) throw new HttpError(400,'privacy_value');
+  const show=b.showUniId===undefined?(current?Number(current.show_uni_id)||0:0):(b.showUniId===true||b.showUniId===1?1:0);
+  await c.env.DB.prepare("INSERT INTO user_privacy_settings (user_id,show_uni_id,profile_visibility,dm_policy,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET show_uni_id=excluded.show_uni_id,profile_visibility=excluded.profile_visibility,dm_policy=excluded.dm_policy,updated_at=excluded.updated_at").bind(me.id,show,pv,dp,t).run();
+  return c.send({ok:true,privacy:{showUniId:!!show,profileVisibility:pv,dmPolicy:dp}});
+}
+async function dmBlocked(db,a,b) {
+  return !!(await db.prepare("SELECT 1 FROM user_blocks WHERE (blocker_user_id=? AND blocked_user_id=?) OR (blocker_user_id=? AND blocked_user_id=?) LIMIT 1").bind(a,b,b,a).first());
+}
+async function dmOtherUser(db,cid,uid) {
+  const row=await db.prepare("SELECT user_id FROM dm_members WHERE conversation_id=? AND user_id<>? LIMIT 1").bind(cid,uid).first();
+  if(!row) throw new HttpError(404,'conversation_unavailable');
+  return row.user_id;
+}
+async function dmNotify(c,uid,kind,title,url,payload) {
+  try {
+    const pref=await c.env.DB.prepare("SELECT dm_enabled FROM notification_preferences WHERE user_id=?").bind(uid).first();
+    if(pref&&pref.dm_enabled===0) return;
+    const cid=toInt(payload&&payload.conversationId),mid=toInt(payload&&payload.messageId);
+    if(!cid) return;
+    const inserted=await c.env.DB.prepare(`INSERT OR IGNORE INTO notifications (user_id,kind,title,body,url,payload_json,created_at)
+      SELECT ?,?,?,'',?,?,?
+      WHERE EXISTS (
+        SELECT 1 FROM dm_conversations dc
+        JOIN dm_members mine ON mine.conversation_id=dc.id AND mine.user_id=?
+        JOIN dm_members other ON other.conversation_id=dc.id AND other.user_id<>mine.user_id
+        JOIN users recipient ON recipient.id=mine.user_id AND recipient.banned=0
+        WHERE dc.id=? AND (
+          (?='dm_request' AND dc.status='request' AND mine.state='pending')
+          OR (?='dm_accepted' AND dc.status='accepted' AND mine.state='accepted')
+          OR (?='dm_rejected' AND dc.status='rejected' AND mine.state='rejected')
+          OR (?='dm_message' AND dc.status='accepted' AND mine.state='accepted'
+            AND EXISTS (SELECT 1 FROM dm_messages m WHERE m.id=? AND m.conversation_id=dc.id AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>?))
+          )
+        )
+        AND NOT EXISTS (SELECT 1 FROM user_blocks ub WHERE (ub.blocker_user_id=mine.user_id AND ub.blocked_user_id=other.user_id) OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=mine.user_id))
+      )`)
+      .bind(uid,kind,title,url,JSON.stringify(payload||{}),Date.now(),uid,cid,kind,kind,kind,kind,mid,Date.now()).run();
+    // A duplicate in-app notification must not fan out another web push.
+    if(Number(inserted.meta&&inserted.meta.changes)===1)
+      await notifyUser(c,uid,title,'لديك إشعار جديد في الرسائل الخاصة',url,'dm');
+  } catch(e) { console.error('dm notification',String(e&&e.message||e)); }
+}
+async function dmRequest(c) {
+  const me=await authUser(c),b=await bodyOf(c),db=c.env.DB,t=Date.now();
+  await rate(c,'dm-request:'+me.id,8,3600000);
+  const username=String(b.username||'').trim().toLowerCase(),body=clean(b.body||'');
+  if(!/^[a-z0-9_.]{3,20}$/.test(username)||username===me.username) throw new HttpError(400,'recipient');
+  if(!body||body.length>1000) throw new HttpError(400,'message');
+  const recipient=await db.prepare("SELECT id,username FROM users WHERE username=? COLLATE NOCASE AND banned=0").bind(username).first();
+  if(!recipient) throw new HttpError(404,'recipient_not_found');
+  if(await dmBlocked(db,me.id,recipient.id)) throw new HttpError(403,'dm_unavailable');
+  const p=await db.prepare("SELECT dm_policy FROM user_privacy_settings WHERE user_id=?").bind(recipient.id).first();
+  const policy=p?p.dm_policy:'requests';
+  if(policy==='closed') throw new HttpError(403,'dm_closed');
+  const low=Math.min(me.id,recipient.id),high=Math.max(me.id,recipient.id);
+  const old=await db.prepare(`SELECT id,status FROM dm_conversations
+    WHERE user_low_id=? AND user_high_id=? AND status IN ('request','accepted')
+      AND NOT EXISTS (SELECT 1 FROM user_blocks ub
+        WHERE (ub.blocker_user_id=? AND ub.blocked_user_id=?) OR (ub.blocker_user_id=? AND ub.blocked_user_id=?))
+    LIMIT 1`).bind(low,high,me.id,recipient.id,recipient.id,me.id).first();
+  if(old) {
+    if(old.status==='accepted') return c.send({ok:true,conversationId:old.id,status:'accepted',existing:true});
+    const own=await db.prepare("SELECT state FROM dm_members WHERE conversation_id=? AND user_id=?").bind(old.id,me.id).first();
+    throw new HttpError(409,own&&own.state==='pending'?'incoming_request_exists':'request_pending',{conversationId:old.id});
+  }
+  const accepted=policy==='everyone';
+  let ins;
+  try {
+    ins=await db.prepare(`INSERT INTO dm_conversations (user_low_id,user_high_id,status,created_at,updated_at,accepted_at,last_message_at)
+      SELECT ?,?,?,?,?,?,?
+      WHERE (SELECT COUNT(*) FROM users WHERE id IN (?,?) AND banned=0)=2
+        AND NOT EXISTS (SELECT 1 FROM user_blocks ub
+          WHERE (ub.blocker_user_id=? AND ub.blocked_user_id=?) OR (ub.blocker_user_id=? AND ub.blocked_user_id=?))`)
+      .bind(low,high,accepted?'accepted':'request',t,t,accepted?t:null,t,me.id,recipient.id,me.id,recipient.id,recipient.id,me.id).run();
+    if(Number(ins.meta&&ins.meta.changes)!==1) throw new HttpError(403,'dm_unavailable');
+  } catch(e) {
+    const raced=await db.prepare(`SELECT id,status FROM dm_conversations
+      WHERE user_low_id=? AND user_high_id=? AND status IN ('request','accepted')
+        AND NOT EXISTS (SELECT 1 FROM user_blocks ub
+          WHERE (ub.blocker_user_id=? AND ub.blocked_user_id=?) OR (ub.blocker_user_id=? AND ub.blocked_user_id=?))
+      LIMIT 1`).bind(low,high,me.id,recipient.id,recipient.id,me.id).first();
+    if(raced&&raced.status==='accepted') return c.send({ok:true,conversationId:raced.id,status:'accepted',existing:true});
+    if(raced) throw new HttpError(409,'request_pending',{conversationId:raced.id});
+    throw e;
+  }
+  const cid=Number(ins.meta&&ins.meta.last_row_id);
+  if(!cid) throw new HttpError(500,'dm_create');
+  try {
+    const activeStatus=accepted?'accepted':'request';
+    const guardSql=`EXISTS (SELECT 1 FROM dm_conversations dc
+        WHERE dc.id=? AND dc.status=? AND (SELECT COUNT(*) FROM users WHERE id IN (?,?) AND banned=0)=2
+          AND NOT EXISTS (SELECT 1 FROM user_blocks ub
+            WHERE (ub.blocker_user_id=? AND ub.blocked_user_id=?) OR (ub.blocker_user_id=? AND ub.blocked_user_id=?)))`;
+    const guardArgs=[cid,activeStatus,me.id,recipient.id,me.id,recipient.id,recipient.id,me.id];
+    const created=await db.batch([
+      db.prepare(`INSERT INTO dm_members (conversation_id,user_id,state,joined_at) SELECT ?,?,?,? WHERE ${guardSql}`)
+        .bind(cid,me.id,'accepted',t,...guardArgs),
+      db.prepare(`INSERT INTO dm_members (conversation_id,user_id,state,joined_at) SELECT ?,?,?,? WHERE ${guardSql}`)
+        .bind(cid,recipient.id,accepted?'accepted':'pending',t,...guardArgs),
+      db.prepare(`INSERT INTO dm_messages (conversation_id,sender_id,body,created_at,expires_at) SELECT ?,?,?,?,NULL WHERE ${guardSql}`)
+        .bind(cid,me.id,body,t,...guardArgs)
+    ]);
+    const openingMessageId=Number(created[2]?.meta?.last_row_id)||0;
+    if(created.some(x=>Number(x?.meta?.changes)!==1)||!openingMessageId) throw new HttpError(403,'dm_unavailable');
+  } catch(e) {
+    await db.prepare("DELETE FROM dm_conversations WHERE id=?").bind(cid).run();
+    throw e;
+  }
+  await dmNotify(c,recipient.id,accepted?'dm_message':'dm_request',accepted?'رسالة جديدة':'طلب مراسلة جديد','chat.html?c='+cid,accepted?{conversationId:cid,messageId:openingMessageId}:{conversationId:cid});
+  return c.send({ok:true,conversationId:cid,status:accepted?'accepted':'request'});
+}
+async function dmRespond(c) {
+  const me=await authUser(c),b=await bodyOf(c),db=c.env.DB,t=Date.now();
+  const id=toInt(b.conversationId),action=String(b.action||'');
+  if(!id||!['accept','reject'].includes(action)) throw new HttpError(400,'request');
+  const row=await db.prepare("SELECT dc.status,dm.state FROM dm_conversations dc JOIN dm_members dm ON dm.conversation_id=dc.id AND dm.user_id=? WHERE dc.id=?")
+    .bind(me.id,id).first();
+  if(!row||row.status!=='request'||row.state!=='pending') throw new HttpError(404,'request_not_found');
+  const other=await dmOtherUser(db,id,me.id);
+  if(action==='accept') {
+    await db.batch([
+      db.prepare(`UPDATE dm_conversations SET status='accepted',accepted_at=?,updated_at=?
+        WHERE id=? AND status='request'
+          AND EXISTS (SELECT 1 FROM dm_members WHERE conversation_id=? AND user_id=? AND state='pending')
+          AND NOT EXISTS (SELECT 1 FROM dm_members mine JOIN dm_members other ON other.conversation_id=mine.conversation_id AND other.user_id<>mine.user_id
+            JOIN user_blocks ub ON (ub.blocker_user_id=mine.user_id AND ub.blocked_user_id=other.user_id) OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=mine.user_id)
+            WHERE mine.conversation_id=? AND mine.user_id=?)`).bind(t,t,id,id,me.id,id,me.id),
+      db.prepare("UPDATE dm_members SET state='accepted' WHERE conversation_id=? AND EXISTS (SELECT 1 FROM dm_conversations WHERE id=? AND status='accepted')").bind(id,id),
+      // The incoming-request alert is obsolete once the recipient accepts.
+      db.prepare("DELETE FROM notifications WHERE user_id=? AND kind='dm_request' AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.conversationId') END=?").bind(me.id,id)
+    ]);
+  } else {
+    await db.batch([
+      db.prepare("UPDATE dm_conversations SET status='rejected',rejected_at=?,updated_at=? WHERE id=? AND status='request'").bind(t,t,id),
+      db.prepare("UPDATE dm_members SET state='rejected' WHERE conversation_id=? AND EXISTS (SELECT 1 FROM dm_conversations WHERE id=? AND status='rejected')").bind(id,id),
+      // A request that is never accepted has no 24-hour expiry; remove its opening message on rejection.
+      db.prepare("DELETE FROM dm_messages WHERE conversation_id=? AND expires_at IS NULL AND EXISTS (SELECT 1 FROM dm_conversations WHERE id=? AND status='rejected')").bind(id,id),
+      // Remove the now-obsolete incoming-request alert; keep the sender's rejection notice.
+      db.prepare("DELETE FROM notifications WHERE user_id=? AND kind='dm_request' AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.conversationId') END=?").bind(me.id,id)
+    ]);
+  }
+  const after=await db.prepare("SELECT status FROM dm_conversations WHERE id=?").bind(id).first();
+  const expected=action==='accept'?'accepted':'rejected';
+  if(!after||after.status!==expected) throw new HttpError(409,'request_changed');
+  await dmNotify(c,other,action==='accept'?'dm_accepted':'dm_rejected',action==='accept'?'تم قبول طلب المراسلة':'لم يتم قبول طلب المراسلة',action==='accept'?'chat.html?c='+id:'chat.html',{conversationId:id});
+  // Expiry starts only when each incoming message is first read, never on acceptance.
+  return c.send({ok:true,status:expected});
+}
+async function dmConversations(c) {
+  const me=await authUser(c),t=Date.now();
+  const rows=await c.env.DB.prepare(`SELECT dc.id,dc.status,dc.created_at,dc.accepted_at,dc.last_message_at,mine.state AS my_state,other.id AS other_id,other.username AS other_username,other.name AS other_name,other.avatar_ver AS av,other.avatar_ext AS ae,(SELECT COUNT(*) FROM dm_messages m WHERE m.conversation_id=dc.id AND m.sender_id<>? AND m.read_at IS NULL AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>?)) AS unread FROM dm_conversations dc JOIN dm_members mine ON mine.conversation_id=dc.id AND mine.user_id=? JOIN dm_members om ON om.conversation_id=dc.id AND om.user_id<>mine.user_id JOIN users other ON other.id=om.user_id WHERE dc.status IN ('request','accepted') AND mine.state IN ('accepted','pending')
+      AND NOT EXISTS (SELECT 1 FROM user_blocks ub WHERE (ub.blocker_user_id=mine.user_id AND ub.blocked_user_id=om.user_id) OR (ub.blocker_user_id=om.user_id AND ub.blocked_user_id=mine.user_id))
+    ORDER BY COALESCE(dc.last_message_at,dc.created_at) DESC LIMIT 100`)
+    .bind(me.id,t,me.id).all();
+  return c.send({ok:true,conversations:(rows.results||[]).map(r=>({id:r.id,status:r.status,myState:r.my_state,createdAt:r.created_at,acceptedAt:r.accepted_at,lastMessageAt:r.last_message_at,unread:r.unread,other:{id:r.other_id,username:r.other_username,name:r.other_name,avatar:r.av>0?'/api/avatar?u='+r.other_id+'&v='+r.av:r.ae||null}}))});
+}
+async function dmActiveConversation(c,uid,cid) {
+  const row=await c.env.DB.prepare("SELECT dc.* FROM dm_conversations dc JOIN dm_members dm ON dm.conversation_id=dc.id AND dm.user_id=? AND dm.state='accepted' WHERE dc.id=? AND dc.status='accepted' AND dc.accepted_at IS NOT NULL")
+    .bind(uid,cid).first();
+  if(!row) throw new HttpError(404,'conversation_unavailable');
+  if(await dmBlocked(c.env.DB,uid,await dmOtherUser(c.env.DB,cid,uid))) throw new HttpError(403,'dm_unavailable');
+  return row;
+}
+async function dmMessages(c) {
+  const me=await authUser(c),b=await bodyOf(c),db=c.env.DB,id=toInt(b.conversationId),before=toInt(b.before);
+  if(!id) throw new HttpError(400,'conversation');
+  const access=await db.prepare("SELECT dc.status,dm.state FROM dm_conversations dc JOIN dm_members dm ON dm.conversation_id=dc.id AND dm.user_id=? WHERE dc.id=?")
+    .bind(me.id,id).first();
+  if(!access) throw new HttpError(404,'conversation_unavailable');
+  if(await dmBlocked(db,me.id,await dmOtherUser(db,id,me.id))) throw new HttpError(403,'dm_unavailable');
+  // A pending request exposes only its opening message. Viewing it is not a read receipt.
+  if(access.status==='request') {
+    const rows=await db.prepare(`SELECT m.id,m.sender_id,m.body,m.created_at,m.delivered_at,m.read_at FROM dm_messages m
+      WHERE m.conversation_id=? AND m.deleted_at IS NULL AND m.expires_at IS NULL
+        AND EXISTS (SELECT 1 FROM dm_conversations dc JOIN dm_members dm ON dm.conversation_id=dc.id
+          WHERE dc.id=m.conversation_id AND dc.status='request' AND dm.user_id=? AND dm.state IN ('accepted','pending')
+          AND NOT EXISTS (SELECT 1 FROM dm_members other JOIN user_blocks ub
+            ON (ub.blocker_user_id=dm.user_id AND ub.blocked_user_id=other.user_id)
+            OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=dm.user_id)
+            WHERE other.conversation_id=dc.id AND other.user_id<>dm.user_id))
+      ORDER BY m.id ASC LIMIT 1`).bind(id,me.id).all();
+    return c.send({ok:true,conversationId:id,requestPending:true,messages:(rows.results||[]).map(m=>({id:m.id,senderId:m.sender_id,body:m.body,createdAt:m.created_at,deliveredAt:m.delivered_at,readAt:null,reactionCount:0,myReaction:null}))});
+  }
+  const conv=await dmActiveConversation(c,me.id,id),t=Date.now();
+  await db.batch([
+    db.prepare(`UPDATE dm_members SET last_read_at=? WHERE conversation_id=? AND user_id=? AND state='accepted'
+      AND EXISTS (SELECT 1 FROM dm_conversations dc WHERE dc.id=? AND dc.status='accepted')`).bind(t,id,me.id,id),
+    db.prepare(`UPDATE dm_messages SET read_at=?,expires_at=? WHERE conversation_id=? AND sender_id<>? AND read_at IS NULL AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at>?)
+      AND EXISTS (SELECT 1 FROM dm_conversations dc JOIN dm_members dm ON dm.conversation_id=dc.id
+        WHERE dc.id=dm_messages.conversation_id AND dc.status='accepted' AND dm.user_id=? AND dm.state='accepted'
+          AND NOT EXISTS (SELECT 1 FROM dm_members other JOIN user_blocks ub
+            ON (ub.blocker_user_id=dm.user_id AND ub.blocked_user_id=other.user_id)
+            OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=dm.user_id)
+            WHERE other.conversation_id=dc.id AND other.user_id<>dm.user_id))`).bind(t,t+DM_TTL,id,me.id,t,me.id)
+  ]);
+  const rows=await db.prepare(`SELECT m.id,m.sender_id,m.body,m.created_at,m.delivered_at,m.read_at,(SELECT COUNT(*) FROM dm_message_reactions r WHERE r.message_id=m.id) AS reaction_count,(SELECT r.emoji FROM dm_message_reactions r WHERE r.message_id=m.id AND r.user_id=?) AS my_reaction
+    FROM dm_messages m
+    WHERE m.conversation_id=? AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>?) AND (?=0 OR m.id<?)
+      AND EXISTS (SELECT 1 FROM dm_conversations dc JOIN dm_members dm ON dm.conversation_id=dc.id
+        WHERE dc.id=m.conversation_id AND dc.status='accepted' AND dm.user_id=? AND dm.state='accepted'
+          AND NOT EXISTS (SELECT 1 FROM dm_members other JOIN user_blocks ub
+            ON (ub.blocker_user_id=dm.user_id AND ub.blocked_user_id=other.user_id)
+            OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=dm.user_id)
+            WHERE other.conversation_id=dc.id AND other.user_id<>dm.user_id))
+    ORDER BY m.id DESC LIMIT 50`).bind(me.id,id,t,before,before,me.id).all();
+  return c.send({ok:true,conversationId:id,messages:(rows.results||[]).reverse().map(m=>({id:m.id,senderId:m.sender_id,body:m.body,createdAt:m.created_at,deliveredAt:m.delivered_at,readAt:m.read_at,reactionCount:m.reaction_count,myReaction:m.my_reaction||null}))});
+}
+async function dmSend(c) {
+  const me=await authUser(c),b=await bodyOf(c),db=c.env.DB,id=toInt(b.conversationId),body=clean(b.body||'');
+  if(!id) throw new HttpError(400,'conversation');
+  if(!body||body.length>4000) throw new HttpError(400,'message');
+  await rate(c,'dm-send:'+me.id,35,300000);
+  const conv=await dmActiveConversation(c,me.id,id),t=Date.now(),other=await dmOtherUser(db,id,me.id);
+  const ins=await db.prepare(`INSERT INTO dm_messages (conversation_id,sender_id,body,created_at,expires_at)
+    SELECT ?,?,?,?,NULL WHERE EXISTS (
+      SELECT 1 FROM dm_conversations dc
+      JOIN dm_members mine ON mine.conversation_id=dc.id AND mine.user_id=? AND mine.state='accepted'
+      JOIN dm_members other ON other.conversation_id=dc.id AND other.user_id<>mine.user_id AND other.state='accepted'
+      JOIN users recipient ON recipient.id=other.user_id AND recipient.banned=0
+      WHERE dc.id=? AND dc.status='accepted'
+        AND NOT EXISTS (SELECT 1 FROM user_blocks ub WHERE (ub.blocker_user_id=mine.user_id AND ub.blocked_user_id=other.user_id) OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=mine.user_id))
+    )`).bind(id,me.id,body,t,me.id,id).run();
+  if(Number(ins.meta&&ins.meta.changes)!==1) throw new HttpError(403,'dm_unavailable');
+  const mid=Number(ins.meta&&ins.meta.last_row_id);
+  await db.prepare("UPDATE dm_conversations SET last_message_at=?,updated_at=? WHERE id=? AND status='accepted'").bind(t,t,id).run();
+  await dmNotify(c,other,'dm_message','رسالة جديدة','chat.html?c='+id,{conversationId:id,messageId:mid});
+  return c.send({ok:true,message:{id:mid,senderId:me.id,body,createdAt:t,expiresAt:null}});
+}
+async function dmReact(c) {
+  const me=await authUser(c),b=await bodyOf(c),db=c.env.DB,cid=toInt(b.conversationId),mid=toInt(b.messageId),emoji=String(b.emoji||'');
+  if(!cid||!mid) throw new HttpError(400,'reaction');
+  await dmActiveConversation(c,me.id,cid);
+  const msg=await db.prepare("SELECT id FROM dm_messages WHERE id=? AND conversation_id=? AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at>?)").bind(mid,cid,Date.now()).first();
+  if(!msg) throw new HttpError(404,'message_not_found');
+  if(!emoji) await db.prepare(`DELETE FROM dm_message_reactions WHERE message_id=? AND user_id=?
+    AND EXISTS (SELECT 1 FROM dm_messages m
+      JOIN dm_conversations dc ON dc.id=m.conversation_id AND dc.status='accepted'
+      JOIN dm_members mine ON mine.conversation_id=dc.id AND mine.user_id=? AND mine.state='accepted'
+      JOIN dm_members other ON other.conversation_id=dc.id AND other.user_id<>mine.user_id AND other.state='accepted'
+      WHERE m.id=? AND m.conversation_id=? AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>?)
+        AND NOT EXISTS (SELECT 1 FROM user_blocks ub WHERE (ub.blocker_user_id=mine.user_id AND ub.blocked_user_id=other.user_id) OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=mine.user_id)))`)
+      .bind(mid,me.id,me.id,mid,cid,Date.now()).run();
+  else {
+    if(!DM_REACTIONS.has(emoji)) throw new HttpError(400,'emoji');
+    const changed=await db.prepare(`INSERT INTO dm_message_reactions (message_id,user_id,emoji,created_at)
+      SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM dm_messages m
+        JOIN dm_conversations dc ON dc.id=m.conversation_id AND dc.status='accepted'
+        JOIN dm_members mine ON mine.conversation_id=dc.id AND mine.user_id=? AND mine.state='accepted'
+        JOIN dm_members other ON other.conversation_id=dc.id AND other.user_id<>mine.user_id AND other.state='accepted'
+        WHERE m.id=? AND m.conversation_id=? AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>?)
+          AND NOT EXISTS (SELECT 1 FROM user_blocks ub WHERE (ub.blocker_user_id=mine.user_id AND ub.blocked_user_id=other.user_id) OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=mine.user_id)))
+      ON CONFLICT(message_id,user_id) DO UPDATE SET emoji=excluded.emoji,created_at=excluded.created_at`)
+      .bind(mid,me.id,emoji,Date.now(),me.id,mid,cid,Date.now()).run();
+    if(Number(changed.meta&&changed.meta.changes)!==1) throw new HttpError(403,'dm_unavailable');
+  }
+  return c.send({ok:true});
+}
+async function dmBlock(c) {
+  const me=await authUser(c),b=await bodyOf(c),db=c.env.DB,other=toInt(b.userId);
+  if(!other||other===me.id) throw new HttpError(400,'user');
+  if(!await db.prepare("SELECT id FROM users WHERE id=? AND banned=0").bind(other).first()) throw new HttpError(404,'user');
+  const low=Math.min(me.id,other),high=Math.max(me.id,other);
+  if(b.action==='unblock') {
+    await db.prepare("DELETE FROM user_blocks WHERE blocker_user_id=? AND blocked_user_id=?").bind(me.id,other).run();
+    return c.send({ok:true,blocked:false});
+  }
+  await db.batch([
+    db.prepare("INSERT OR IGNORE INTO user_blocks (blocker_user_id,blocked_user_id,created_at) VALUES (?,?,?)").bind(me.id,other,Date.now()),
+    db.prepare("UPDATE dm_conversations SET status='blocked',updated_at=? WHERE status IN ('request','accepted') AND user_low_id=? AND user_high_id=?").bind(Date.now(),low,high),
+    db.prepare("UPDATE dm_members SET state='left' WHERE user_id IN (?,?) AND conversation_id IN (SELECT id FROM dm_conversations WHERE status='blocked' AND user_low_id=? AND user_high_id=?)").bind(me.id,other,low,high),
+    // Pending request messages have no expiry until acceptance, so purge them when the pair is blocked.
+    db.prepare("DELETE FROM dm_messages WHERE expires_at IS NULL AND conversation_id IN (SELECT id FROM dm_conversations WHERE status='blocked' AND user_low_id=? AND user_high_id=?)").bind(low,high),
+    // Neither participant should retain in-app alerts linking to a blocked conversation.
+    db.prepare("DELETE FROM notifications WHERE kind IN ('dm_request','dm_accepted','dm_rejected','dm_message') AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.conversationId') END IN (SELECT id FROM dm_conversations WHERE user_low_id=? AND user_high_id=?)").bind(low,high)
+  ]);
+  return c.send({ok:true,blocked:true});
+}
+async function dmReport(c) {
+  const me=await authUser(c),b=await bodyOf(c),db=c.env.DB,id=toInt(b.conversationId),mid=toInt(b.messageId)||null,reason=clean(b.reason||'');
+  if(!id||reason.length<8||reason.length>500) throw new HttpError(400,'report');
+  await rate(c,'dm-report:'+me.id,5,3600000);
+  if(!await db.prepare("SELECT 1 FROM dm_members WHERE conversation_id=? AND user_id=?").bind(id,me.id).first()) throw new HttpError(404,'conversation_unavailable');
+  const now=Date.now();
+  if(mid&&!await db.prepare("SELECT id FROM dm_messages WHERE id=? AND conversation_id=? AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at>?)").bind(mid,id,now).first()) throw new HttpError(404,'message_not_found');
+  // Store message content only when the participant explicitly identifies a message.
+  // A report without a target keeps metadata/reason only; it must not snapshot the thread.
+  let messages=[];
+  if(mid){
+    const message=await db.prepare("SELECT id,sender_id,substr(body,1,300) AS body,created_at FROM dm_messages WHERE id=? AND conversation_id=? AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at>?)").bind(mid,id,now).first();
+    if(!message) throw new HttpError(404,'message_not_found');
+    messages=[{id:message.id,senderId:message.sender_id,body:message.body,createdAt:message.created_at}];
+  }
+  const snapshot=JSON.stringify({conversationId:id,reportedMessageId:mid,messages});
+  const r=await db.prepare("INSERT INTO dm_reports (conversation_id,reporter_user_id,message_id,reason,snapshot_json,created_at) VALUES (?,?,?,?,?,?)").bind(id,me.id,mid,reason,snapshot,Date.now()).run();
+  return c.send({ok:true,reportId:r.meta.last_row_id});
+}
+async function dmAdminReports(c) {
+  await requireAdmin(c);
+  const b=await bodyOf(c),limit=Math.max(1,Math.min(toInt(b.limit)||30,100)),before=toInt(b.before);
+  // Admin moderation needs report metadata, not reporter or conversation identifiers.
+  const r=await c.env.DB.prepare("SELECT id,reason,status,created_at,(message_id IS NOT NULL) AS has_message FROM dm_reports WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT ?").bind(before,before,limit).all();
+  return c.send({ok:true,reports:r.results||[]});
+}
+async function dmAdminReviewReport(c) {
+  const me=await requireAdmin(c),b=await bodyOf(c),id=toInt(b.reportId),status=String(b.status||'');
+  if(!id||!['reviewing','resolved','dismissed'].includes(status)) throw new HttpError(400,'report_status');
+  // dm_reports uses 'open' as its schema default; reports may move open -> reviewing/resolved/dismissed
+  // or reviewing -> resolved/dismissed. Terminal decisions cannot be reopened or overwritten.
+  const allowedFrom=status==='reviewing' ? "status='open'" : "status IN ('open','reviewing')";
+  const reviewedAt=Date.now(),meta=JSON.stringify({status});
+  // Persist the state transition and its audit record in one D1 batch. If audit
+  // insertion fails, the transaction must not leave an unaudited review change.
+  const results=await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE dm_reports SET status=?,reviewed_at=?,reviewed_by=? WHERE id=? AND "+allowedFrom+" AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(status,reviewedAt,me.id,id,me.id),
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM dm_reports WHERE id=? AND status=? AND reviewed_by=? AND reviewed_at=?) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(me.id,'dm.report.review',String(id),meta,reviewedAt,id,status,me.id,reviewedAt,me.id)
+  ]);
+  if(!results[0]?.meta?.changes) {
+    const exists=await c.env.DB.prepare("SELECT status FROM dm_reports WHERE id=?").bind(id).first();
+    if(!exists) throw new HttpError(404,'report_not_found');
+    throw new HttpError(409,'report_already_closed');
+  }
+  if(!results[1]?.meta?.changes) throw new HttpError(500,'audit_failed');
+  return c.send({ok:true,status});
+}
+async function dmAdminReport(c) {
+  const me=await sentinelRequireOwner(c);
+  const b=await bodyOf(c),id=toInt(b.reportId);
+  if(!id) throw new HttpError(400,'report');
+  const r=await c.env.DB.prepare("SELECT message_id,snapshot_json FROM dm_reports WHERE id=?").bind(id).first();
+  if(!r) throw new HttpError(404,'report_not_found');
+  let snapshot={}; try{snapshot=JSON.parse(r.snapshot_json||'{}');}catch(_){}
+  // Record access to user-reported message content without copying any message text to the audit log.
+  await auditRequired(c,me,'dm.report.view',String(id),{hasReportedMessage:!!r.message_id});
+  return c.send({ok:true,report:{snapshot}});
+}
+
+async function dmCleanupTick(env) {
+  const t=Date.now();
+  // Remove stale in-app message alerts in the same D1 batch as their expired messages.
+  // The notification payload contains IDs only; it must not outlive the message it points to.
+  await env.DB.batch([
+    // Release expired registration identities and their verification OTPs on the scheduled cleanup.
+    env.DB.prepare("DELETE FROM otps WHERE purpose='verify' AND email IN (SELECT email FROM pending_registrations WHERE expires_at<=?)").bind(t),
+    env.DB.prepare('DELETE FROM pending_registrations WHERE expires_at<=?').bind(t),
+    // Remove stale DM alerts whose conversation/member/message is no longer valid.
+    env.DB.prepare(`DELETE FROM notifications AS n
+      WHERE n.kind IN ('dm_request','dm_accepted','dm_rejected','dm_message')
+      AND NOT EXISTS (
+        SELECT 1 FROM dm_conversations dc
+        JOIN dm_members mine ON mine.conversation_id=dc.id AND mine.user_id=n.user_id
+        WHERE dc.id=COALESCE(CASE WHEN json_valid(n.payload_json) THEN json_extract(n.payload_json,'$.conversationId') END,0)
+          AND (
+            (n.kind='dm_request' AND dc.status='request' AND mine.state='pending')
+            OR (n.kind='dm_accepted' AND dc.status='accepted' AND mine.state='accepted')
+            OR (n.kind='dm_rejected' AND dc.status='rejected' AND mine.state='rejected')
+            OR (n.kind='dm_message' AND dc.status='accepted' AND mine.state='accepted'
+              AND EXISTS (
+                SELECT 1 FROM dm_messages m
+                WHERE m.id=COALESCE(CASE WHEN json_valid(n.payload_json) THEN json_extract(n.payload_json,'$.messageId') END,0)
+                  AND m.conversation_id=dc.id AND m.deleted_at IS NULL
+                  AND (m.expires_at IS NULL OR m.expires_at>?)
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM dm_members other
+                JOIN user_blocks ub ON (ub.blocker_user_id=n.user_id AND ub.blocked_user_id=other.user_id)
+                  OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=n.user_id)
+                WHERE other.conversation_id=dc.id AND other.user_id<>n.user_id
+              )
+            )
+          )
+      )`).bind(t),
+    // Remove message alerts before their referenced messages expire/delete.
+    env.DB.prepare("DELETE FROM notifications WHERE kind='dm_message' AND COALESCE(CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.messageId') END,0) IN (SELECT id FROM dm_messages WHERE expires_at IS NOT NULL AND expires_at<=?)").bind(t),
+    env.DB.prepare("DELETE FROM dm_messages WHERE expires_at IS NOT NULL AND expires_at<=?").bind(t)
+  ]);
+  await env.DB.prepare('DELETE FROM oauth_pending WHERE expires_at<=?').bind(t).run();
+  // Accepted conversations remain available; each message expires independently 24 hours after its recipient reads it.
+  // Explicit report snapshots remain until the report/conversation lifecycle removes them.
+}
+
+/* ===================== router ===================== */
+
+const ROUTES = {
+  'GET /api/health': c => c.send({ ok: true, v: 3 }),
+  'POST /api/exams': examsGet, 'POST /api/admin/exams': adminExamsSave,
+  'GET /api/config': appConfig, 'POST /api/config': appConfig,
+  'GET /api/avatar': avatarGet,
+  'GET /api/news': newsList, 'POST /api/news': newsList,
+  'POST /api/uni-id/dispute/request': uniIdDisputeRequest, 'POST /api/uni-id/dispute/submit': uniIdDisputeSubmit,
+  'POST /api/admin/uni-id/disputes': adminUniIdDisputes, 'POST /api/admin/uni-id/dispute/review': adminUniIdDisputeReview,
+  'POST /api/auth/register': authRegister, 'POST /api/auth/verify': authVerify, 'POST /api/auth/resend': authResend,
+  'POST /api/auth/login': authLogin, 'POST /api/auth/forgot': authForgot, 'POST /api/auth/reset': authReset, 'POST /api/auth/forgot-id': authForgotByUni, 'POST /api/auth/reset-by-id': authResetByUni, 'POST /api/auth/facebook/verify': oauthFacebookVerify, 'POST /api/auth/facebook/resend': oauthFacebookResend,
+  'POST /api/auth/device-verify': authDeviceVerify, 'POST /api/auth/device-resend': authDeviceResend,
+  'POST /api/auth/devices': authDevices, 'POST /api/auth/device-revoke': authDeviceRevoke,
+  'POST /api/auth/logout': authLogout, 'POST /api/auth/logout-all': authLogoutAll, 'POST /api/auth/exchange': authExchange, 'POST /api/auth/complete': authComplete,
+  'POST /api/appeals/request': appealRequest, 'POST /api/appeals/submit': appealSubmit,
+  'POST /api/admin/appeals': adminAppeals, 'POST /api/admin/appeals/review': adminAppealReview,
+  'POST /api/notifications': notificationsList, 'POST /api/notifications/read': notificationsRead,
+  'POST /api/me': meGet, 'GET /api/me/privacy': dmPrivacyGet, 'POST /api/me/privacy': dmPrivacy, 'GET /api/me/notification-preferences': dmNotificationPrefsGet, 'POST /api/me/notification-preferences': dmNotificationPrefsSet,
+  'POST /api/dm/request': dmRequest, 'POST /api/dm/respond': dmRespond,
+  'POST /api/dm/conversations': dmConversations, 'POST /api/dm/messages': dmMessages,
+  'POST /api/dm/send': dmSend, 'POST /api/dm/react': dmReact, 'POST /api/dm/block': dmBlock,
+  'POST /api/dm/report': dmReport, 'POST /api/admin/dm/reports': dmAdminReports,
+  'POST /api/admin/dm/report': dmAdminReport, 'POST /api/admin/dm/report/review': dmAdminReviewReport, 'POST /api/me/update': meUpdate, 'POST /api/me/avatar': meAvatar, 'POST /api/me/avatar/remove': meAvatarRemove, 'POST /api/me/delete': meDelete,
+  'POST /api/user': userCard, 'GET /api/user': userCard,
+  'GET /api/feed': feed, 'POST /api/feed': feed, 'GET /api/replies': repliesList, 'POST /api/replies': repliesList,
+  'GET /api/new': whatsNew, 'POST /api/new': whatsNew, 'POST /api/mine': mineList,
+  'POST /api/post': c => createMessage(c, 'post'), 'POST /api/reply': c => createMessage(c, 'reply'),
+  'POST /api/react': react, 'POST /api/report': report, 'POST /api/delete': deleteOwn,
+  'POST /api/push/subscribe': pushSubscribe, 'POST /api/push/unsubscribe': pushUnsubscribe, 'POST /api/push/topics': pushTopics, 'POST /api/push/test': pushTest,
+  'POST /api/admin/list': adminList, 'POST /api/admin/thread': adminThread, 'POST /api/admin/summary': adminSummary, 'POST /api/admin/act': adminAct,
+  'POST /api/admin/reply': adminReply, 'POST /api/admin/post': adminPost, 'POST /api/admin/users': adminUsers, 'POST /api/admin/user-act': adminUserAct,
+  'POST /api/admin/admins': adminAdmins, 'POST /api/admin/user-delete': adminDeleteUser, 'POST /api/admin/add-admin': adminAddAdmin, 'POST /api/admin/remove-invite': adminRemoveInvite,
+  'POST /api/admin/push-send': adminPushSend, 'POST /api/admin/push-jobs': adminPushJobs, 'POST /api/admin/announce-delete': adminAnnounceDelete,
+  'POST /api/admin/drive-status': adminDriveStatus, 'POST /api/admin/drive-check': adminDriveCheck, 'POST /api/admin/status': adminStatus,
+  'POST /api/admin/security/events': sentinelList, 'POST /api/admin/security/review': sentinelReview
+};
+
+export default {
+  async fetch(req, env, ctx) {
+    const cors = corsHeaders(req, env);
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    const url = new URL(req.url);
+    const send = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors } });
+    const c = { req, env, ctx, url, send, cors };
+    try {
+      if (!env.DB) throw new HttpError(500, 'nodb');
+      const path = url.pathname.replace(/\/+$/, '');
+      const oa = /^\/api\/auth\/(google|github|facebook)\/(start|callback)$/.exec(path);
+      if (req.method === 'GET' && oa) return oa[2] === 'start' ? await oauthStart(c, oa[1]) : await oauthCallback(c, oa[1]);
+      const fn = ROUTES[`${req.method} ${path}`];
+      if (!fn) throw new HttpError(404, 'notfound');
+      return await fn(c);
+    } catch (e) {
+      if (e instanceof HttpError) return send({ error: e.code, ...(e.extra || {}) }, e.status);
+      console.error(e && e.stack || e);
+      return send({ error: 'server' }, 500);
+    }
+  },
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(Promise.allSettled([driveTick(env, { env, ctx }), pushCronTick(env), dmCleanupTick(env)]).then(r => {
+      for (const x of r) if (x.status === 'rejected') console.error('cron', String(x.reason && x.reason.message || x.reason));
+    }));
+  },
+  async queue(batch, env) { await pushQueue(batch, env); }
+};

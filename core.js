@@ -31,19 +31,35 @@
   /* ---------- session ---------- */
   const token = () => LS.get('eru_token', '');
   const user = () => (token() ? LS.get('eru_user', null) : null);
-  function setSession(tok, u) { LS.set('eru_token', tok); LS.set('eru_user', u); document.dispatchEvent(new CustomEvent('eru:auth')); }
-  function clearSession() { LS.del('eru_token'); LS.del('eru_user'); document.dispatchEvent(new CustomEvent('eru:auth')); }
+  let authRevision = 0;
+  const authChanged = () => { authRevision++; document.dispatchEvent(new CustomEvent('eru:auth')); };
+  function setSession(tok, u) { authRevision++; LS.set('eru_token', tok); LS.set('eru_user', u); document.dispatchEvent(new CustomEvent('eru:auth')); }
+  function clearSession() { authRevision++; LS.del('eru_token'); LS.del('eru_user'); document.dispatchEvent(new CustomEvent('eru:auth')); }
   function setUser(u) { LS.set('eru_user', u); document.dispatchEvent(new CustomEvent('eru:auth')); }
+  // Keep other tabs in sync without treating language/config storage as authentication changes.
+  window.addEventListener('storage', e => {
+    if (e.key === 'eru_token' && e.oldValue !== e.newValue) {
+      authChanged();
+      // Page-level private state (DM threads, profile forms, admin panels) is not reusable across accounts.
+      location.reload();
+      return;
+    }
+    if (e.key === 'eru_user') authChanged();
+  });
+  const staleAuthError = () => { const e = new Error('stale_session'); e.code = 'stale_session'; e.status = 409; return e; };
 
   async function api(path, body) {
     if (!API) { const e = new Error('noapi'); e.code = 'noapi'; throw e; }
+    const requestToken = token(), requestRevision = authRevision;
     let res;
-    try { res = await fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ t: token() || undefined, ...(body || {}) }) }); }
+    try { res = await fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ ...(body || {}), t: requestToken || undefined }) }); }
     catch (_) { const e = new Error('net'); e.code = 'net'; throw e; }
     let j = null; try { j = await res.json(); } catch (_) {}
+    // Never let an old account's response update current UI/cache or clear a newer session.
+    if (requestRevision !== authRevision || requestToken !== token()) throw staleAuthError();
     if (!res.ok) {
       const e = new Error((j && j.error) || 'server'); e.code = e.message; e.data = j || {}; e.status = res.status;
-      if (res.status === 401 && token() && path !== '/api/auth/login') clearSession();
+      if (res.status === 401 && requestToken && path !== '/api/auth/login' && token() === requestToken && requestRevision === authRevision) { clearSession(); location.reload(); }
       throw e;
     }
     return j;
@@ -69,11 +85,26 @@
     clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), 3400);
   }
 
+  /* Only allow same-origin relative links or explicit HTTPS destinations. */
+  function safeHref(value) {
+    const raw = String(value == null ? '' : value).trim();
+    if (!raw || raw.startsWith('//') || /[\u0000-\u001f\u007f]/.test(raw)) return '';
+    try {
+      const absoluteHttps = /^https:\/\//i.test(raw);
+      if (/^[a-z][a-z0-9+.-]*:/i.test(raw) && !absoluteHttps) return '';
+      const url = new URL(raw, location.href);
+      if (url.username || url.password) return '';
+      if (absoluteHttps) return url.protocol === 'https:' ? url.href : '';
+      return url.origin === location.origin ? url.pathname + url.search + url.hash : '';
+    } catch (_) { return ''; }
+  }
+
   /* ---------- avatars ---------- */
   const hueOf = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.codePointAt(0)) % 360; return h; };
   function avatar(u, size = 40, extra = '') {
     const adm = u && (u.role === 'admin' || u.role === 'owner' || u.admin);
-    const img = u && u.avatar && /^https?:/.test(u.avatar) ? `<img src="${esc(u.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : '';
+    const avatarHref = u && u.avatar ? safeHref(u.avatar) : '';
+    const img = avatarHref ? `<img src="${esc(avatarHref)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : '';
     const init = (u && u.name ? [...String(u.name).trim()][0] : '?') || '?';
     return `<span class="e-av${adm ? ' adm' : ''} ${extra}" style="--s:${size}px;--h:${hueOf((u && (u.username || u.name)) || 'x')}">${esc(init)}${img}</span>`;
   }
@@ -136,17 +167,20 @@
 
   /* ---------- profile ID-card ---------- */
   function photoViewer(url) {
-    const ov = document.createElement('div'); ov.className = 'e-photo'; ov.innerHTML = `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer">`;
+    const safeUrl = safeHref(url);
+    if (!safeUrl) return;
+    const ov = document.createElement('div'); ov.className = 'e-photo'; ov.innerHTML = `<img src="${esc(safeUrl)}" alt="" referrerpolicy="no-referrer">`;
     const kill = () => { ov.remove(); document.removeEventListener('keydown', onKey, true); };
     const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); kill(); } };
     ov.onclick = kill; document.addEventListener('keydown', onKey, true); document.body.appendChild(ov);
   }
   function idCardHTML(u) {
     const adm = u.role === 'admin' || u.role === 'owner';
+    const avatarUrl = u.avatar ? safeHref(u.avatar) : '';
     const d = new Date(u.joined || Date.now()), jm = d.toLocaleDateString(L() === 'ar' ? 'ar-EG' : 'en-GB', { month: 'long', year: 'numeric' });
     return `<div class="e-idcard${adm ? ' adm' : ''}"><button class="e-x" aria-label="${esc(t('close'))}">✕</button>
       <div class="banner"><i></i></div>
-      <button type="button" class="av" data-photo="${esc(u.avatar || '')}" style="--h:${hueOf(u.username || u.name)}" aria-label="${esc(u.name)}"><span>${esc([...u.name][0] || '?')}${u.avatar ? `<img src="${esc(u.avatar)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</span></button>
+      <button type="button" class="av" data-photo="${esc(avatarUrl)}" style="--h:${hueOf(u.username || u.name)}" aria-label="${esc(u.name)}"><span>${esc([...u.name][0] || '?')}${avatarUrl ? `<img src="${esc(avatarUrl)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</span></button>
       <div class="body"><h4>${esc(u.name)}</h4><div class="un">@${esc(u.username)}</div>
         <div style="margin-top:8px">${badge(u) || `<span class="e-badge me">🎓 ${t('student')}</span>`}</div>
         <p class="bio${u.bio ? '' : ' none'}">${u.bio ? esc(u.bio) : t('noBio')}</p>
@@ -176,22 +210,56 @@
   async function paintBell() {
     if (!bellBtn) return;
     try {
-      const r = await api('/api/news'), seen = LS.get(NEWS_SEEN, 0), n = r.items.filter(i => i.id > seen).length;
-      bellBtn._items = r.items; bellBtn.querySelector('.e-dot') && bellBtn.querySelector('.e-dot').remove();
-      if (n) bellBtn.insertAdjacentHTML('beforeend', `<span class="e-dot">${n > 9 ? '9+' : n}</span>`);
+      const r = await api('/api/news'), seen = LS.get(NEWS_SEEN, 0);
+      let nr = { items: [] };
+      if (token()) { try { nr = await api('/api/notifications'); } catch (_) {} }
+      const items = Array.isArray(r.items) ? r.items : [];
+      const notices = Array.isArray(nr.items) ? nr.items : [];
+      bellBtn._items = items; bellBtn._notices = notices;
+      const unreadNews = items.filter(i => i.id > seen).length;
+      const unreadNotices = notices.filter(i => !i.readAt).length;
+      bellBtn.querySelector('.e-dot') && bellBtn.querySelector('.e-dot').remove();
+      const n = unreadNews + unreadNotices;
+      if (n) bellBtn.insertAdjacentHTML('beforeend', '<span class="e-dot">' + (n > 9 ? '9+' : n) + '</span>');
     } catch (_) {}
   }
   function openNews() {
-    const items = bellBtn._items || [], seen = LS.get(NEWS_SEEN, 0);
-    const html = `<div class="e-news"><b style="display:block;padding:8px 12px 6px">${t('news')}</b>${items.length ? items.map(i => `<a class="item${i.id > seen ? ' new' : ''}" ${i.url ? `href="${esc(i.url)}" target="_blank" rel="noopener"` : 'href="#" onclick="return false"'}><b>${esc(i.title)}</b><p>${esc(i.body)}</p><small>${ago(i.ts)}</small></a>`).join('') : `<div class="empty">${t('newsEmpty')}</div>`}</div>`;
-    popover(bellBtn, html, 'news');
-    if (items.length) { LS.set(NEWS_SEEN, items[0].id); const d = bellBtn.querySelector('.e-dot'); if (d) d.remove(); }
+    const items = bellBtn._items || [], notices = bellBtn._notices || [], seen = LS.get(NEWS_SEEN, 0);
+    const noticeTitle = L() === 'ar' ? 'إشعاراتك' : 'Your notifications';
+    const allLabel = L() === 'ar' ? 'تحديد الكل كمقروء' : 'Mark all as read';
+    const noticeHtml = notices.length
+      ? notices.map(i => { const href = safeHref(i.url) || '#'; return '<a class="item' + (!i.readAt ? ' new' : '') + '" data-notice="' + Number(i.id) + '" href="' + esc(href) + '"><b>' + esc(i.title) + '</b>' + (i.body ? '<p>' + esc(i.body) + '</p>' : '') + '<small>' + ago(i.createdAt) + '</small></a>'; }).join('')
+      : '<div class="empty">' + (L() === 'ar' ? 'لا توجد إشعارات.' : 'No notifications.') + '</div>';
+    const newsHtml = items.length
+      ? items.map(i => { const href = safeHref(i.url); return '<a class="item' + (i.id > seen ? ' new' : '') + '" ' + (href ? 'href="' + esc(href) + '" target="_blank" rel="noopener noreferrer"' : 'href="#" onclick="return false"') + '><b>' + esc(i.title) + '</b><p>' + esc(i.body) + '</p><small>' + ago(i.ts) + '</small></a>'; }).join('')
+      : '<div class="empty">' + t('newsEmpty') + '</div>';
+    const html = '<div class="e-news"><b style="display:block;padding:8px 12px 6px">' + noticeTitle + '</b>' +
+      (notices.some(i => !i.readAt) ? '<button type="button" class="e-mi" id="e-notice-all">' + allLabel + '</button>' : '') +
+      noticeHtml + '<hr><b style="display:block;padding:8px 12px 6px">' + t('news') + '</b>' + newsHtml + '</div>';
+    const p = popover(bellBtn, html, 'news');
+    p.querySelectorAll('[data-notice]').forEach(a => {
+      a.onclick = async e => {
+        e.preventDefault();
+        const id = Number(a.getAttribute('data-notice')), href = a.getAttribute('href');
+        try { await api('/api/notifications/read', { id }); } catch (_) {}
+        if (href && href !== '#') location.href = href;
+        else { await paintBell(); openNews(); }
+      };
+    });
+    const markAll = p.querySelector('#e-notice-all');
+    if (markAll) markAll.onclick = async () => {
+      try { await api('/api/notifications/read', { all: true }); } catch (_) {}
+      await paintBell(); openNews();
+    };
+    if (items.length) { LS.set(NEWS_SEEN, items[0].id); }
+    paintBell();
   }
   function paintBar() {
     if (!bar) return;
     const u = user(), slot = bar.querySelector('#e-slot'); if (!slot) return;
     const isAdm = u && (u.role === 'admin' || u.role === 'owner');
     slot.innerHTML =
+      (u ? `<a class="e-iconbtn" href="chat.html" title="${L() === 'ar' ? 'الرسائل الخاصة' : 'Private messages'}" aria-label="${L() === 'ar' ? 'الرسائل الخاصة' : 'Private messages'}">💬</a>` : '') +
       (isAdm ? `<a class="e-iconbtn shield" href="admin.html" title="${esc(t('admin'))}" aria-label="${esc(t('admin'))}">🛡️</a>` : '') +
       (u ? `<button type="button" class="e-chip" data-pop id="e-user" aria-haspopup="true">${avatar(u, 34)}<span class="n">${esc(u.name)}</span></button>`
          : `<a class="e-login" href="account.html?next=${encodeURIComponent((location.pathname.split('/').pop() || 'index.html') + location.search)}">🔑 ${t('login')}</a>`);
@@ -199,7 +267,7 @@
     if (ub) ub.onclick = () => {
       const p = popover(ub, `<div class="who">${avatar(u, 44)}<div><b>${esc(u.name)}</b>${badge(u)}<small>@${esc(u.username)}</small></div></div><hr>
         <a href="me.html">👤 ${t('account')}</a>${isAdm ? `<a href="admin.html">🛡️ ${t('admin')}</a>` : ''}<hr><button class="e-mi" id="e-out">🚪 ${t('logout')}</button>`);
-      p.querySelector('#e-out').onclick = async () => { closePop(); try { await api('/api/auth/logout'); } catch (_) {} clearSession(); await push.disable().catch(() => {}); if (/me\.html|admin\.html/.test(location.pathname)) location.href = 'index.html'; };
+      p.querySelector('#e-out').onclick = async () => { closePop(); await push.disable().catch(() => {}); try { await api('/api/auth/logout'); } catch (_) {} clearSession(); location.replace('account.html'); };
     };
   }
   function mountBar(opts = {}) {

@@ -79,48 +79,49 @@
   const D = {
     ar: {
       t_login: 'أهلاً بيك تاني 👋', s_login: 'سجّل دخولك عشان تكتب وتتفاعل وتوصلك الإشعارات', t_register: 'انضم لمجتمع ERU ✨', s_register: 'حساب واحد لكل حاجة في الموقع',
-      login: 'دخول', register: 'إنشاء حساب', id: 'البريد أو اسم المستخدم', pw: 'كلمة المرور', name: 'الاسم', uni: 'رقم الجامعة (ID)', email: 'البريد الإلكتروني', forgot: 'نسيت كلمة المرور؟',
-      or: 'أو كمّل بـ', google: 'المتابعة بجوجل', github: 'المتابعة بجيت هب', create: 'إنشاء الحساب', uniHint: 'بيظهر للإدارة بس، ومبيظهرش لحد تاني.', pwHint: '8 حروف على الأقل.',
+      login: 'دخول', register: 'إنشاء حساب', id: 'البريد أو اسم المستخدم', pw: 'كلمة المرور', name: 'الاسم', uni: 'رقم الجامعة (ID)', email: 'البريد الإلكتروني', forgot: 'نسيت كلمة المرور؟', appeal: 'طلب مراجعة إيقاف الحساب',
+      or: 'أو كمّل بـ', google: 'المتابعة بجوجل', github: 'المتابعة بجيت هب', facebook: 'المتابعة بفيسبوك', create: 'إنشاء الحساب', dispute: 'رقم الجامعة مستخدم؟ قدّم بلاغ مراجعة للإدارة.', uniHint: 'بيظهر للإدارة بس، ومبيظهرش لحد تاني.', pwHint: '8 حروف على الأقل.',
       m0: 'ضعيفة', m1: 'ضعيفة', m2: 'متوسطة', m3: 'قوية', m4: 'ممتازة 💪', show: 'إظهار', hide: 'إخفاء',
-      t_verify: 'اكتب الرمز اللي وصلك 📬', s_verify: 'بعتنا رمز من 6 أرقام على', resend: 'إعادة إرسال الرمز', resendIn: n => `إعادة الإرسال بعد ${n} ثانية`, change: 'غيّر البريد', verify: 'تأكيد', checking: 'بنتأكد…',
-      t_forgot: 'نسيت كلمة المرور؟ 🔑', s_forgot: 'اكتب بريدك وهنبعتلك رمز لتغيير كلمة المرور', send: 'ابعتلي الرمز', back: '← رجوع للدخول',
+      t_verify: 'اكتب الرمز اللي وصلك 📬', s_verify: 'بعتنا رمز من 6 أرقام على', mailHint: 'لو مش لاقي الرسالة في صندوق الوارد (Inbox)، راجع الرسائل غير المرغوب فيها (Spam / Junk)، فقد تكون وصلت هناك. ولو لسه موصلتش، استنى دقيقة قبل إعادة إرسال الرمز.', t_fb_verify: 'تأكيد البريد لإكمال دخول Facebook', s_fb_verify: 'بعتنا رمز تأكيد على', resend: 'إعادة إرسال الرمز', resendIn: n => `إعادة الإرسال بعد ${n} ثانية`, change: 'غيّر البريد', verify: 'تأكيد', checking: 'بنتأكد…',
+      t_forgot: 'نسيت كلمة المرور؟ 🔑', s_forgot: 'اكتب البريد أو رقم الجامعة لاستعادة الحساب', recover: 'البريد الإلكتروني أو رقم الجامعة', recoverSent: 'لو الرقم مرتبط بحساب، بعتنا رمز للبريد المسجل:', send: 'ابعتلي الرمز', back: '← رجوع للدخول',
       t_reset: 'كلمة مرور جديدة 🔐', s_reset: 'اكتب الرمز واختار كلمة مرور جديدة', newpw: 'كلمة المرور الجديدة', save: 'حفظ ودخول', code: 'الرمز',
       t_complete: 'خطوة أخيرة 🎓', s_complete: 'محتاجين رقم الجامعة بتاعك عشان نكمّل حسابك', go: 'كمّل',
       welcome: n => `أهلاً ${n}!`, going: 'بنوديك للموقع…', already: 'إنت داخل بالفعل', home: 'الرئيسية', mine: 'حسابي', out: 'تسجيل خروج',
       legal: 'بالمتابعة إنت موافق على قواعد المجتمع: ممنوع الإساءة وانتحال الشخصيات.',
-      e_bad: 'البريد/اسم المستخدم أو كلمة المرور غلط.', e_oauth_only: 'الحساب ده متسجّل بجوجل/جيت هب. ادخل منهم، أو اضغط «نسيت كلمة المرور» عشان تعمل كلمة مرور.',
+      e_bad: 'البريد/اسم المستخدم أو كلمة المرور غلط.', e_oauth_only: 'الحساب ده متسجّل بجوجل أو فيسبوك أو جيت هب. ادخل بنفس الطريقة، أو اضغط «نسيت كلمة المرور» عشان تعمل كلمة مرور.',
       e_unverified: 'لازم تأكد بريدك الأول، بعتنالك رمز جديد.', e_banned: 'الحساب ده موقوف.', e_exists: 'البريد ده متسجّل قبل كده. جرّب تدخل.', e_pw_short: 'كلمة المرور لازم 8 حروف على الأقل.',
       e_pw_long: 'كلمة المرور طويلة أوي.', e_pw_weak: 'كلمة المرور سهلة التخمين، اختار أقوى.', e_email: 'اكتب بريد صحيح.', e_name: 'اكتب اسمك (حرفين على الأقل).', e_name_reserved: 'الاسم ده محجوز، اختار اسم تاني.',
-      e_uni: 'رقم الجامعة غلط (4–20 حرف/رقم).', e_otp: 'الرمز غلط أو انتهت صلاحيته.', e_otp_locked: 'محاولات كتير غلط. اطلب رمز جديد.', e_otp_wait: 'استنى شوية قبل ما تطلب رمز جديد.',
-      e_otp_slow: 'طلبت رموز كتير، جرّب بعد ساعة.', e_login_slow: 'محاولات كتير، استنى 10 دقايق.', e_captcha: 'أكّد إنك مش روبوت وجرّب تاني.', e_mail: 'مقدرناش نبعت الإيميل دلوقتي، جرّب بعد شوية.',
-      e_mail_unconfigured: 'التسجيل بالإيميل لسه مش متفعّل. استخدم جوجل أو جيت هب.', e_slow: 'استنى شوية وجرّب تاني.', e_net: 'مشكلة في الاتصال، جرّب تاني.', e_server: 'حصلت مشكلة عندنا، جرّب بعد شوية.',
-      e_noapi: 'الموقع لسه مش متوصّل بالسيرفر.', e_denied: 'اتلغى الدخول.', e_state: 'الجلسة انتهت، حاول تاني.', e_noemail: 'الحساب ده مفيهوش بريد متأكد منه.', e_oauth: 'حصلت مشكلة في الدخول، حاول تاني.', e_oauth_off: 'الدخول ده مش متفعّل.', e_token: 'حصلت مشكلة في الدخول، حاول تاني.', e_exchange: 'الرابط انتهت صلاحيته، حاول تاني.'
+      e_uni: 'رقم الجامعة غلط (6 أرقام بالضبط).', e_uni_id_taken: 'رقم الجامعة ده مرتبط بحساب موجود. لو مش حسابك، استخدم استرداد الحساب أو بلّغ الإدارة.', e_otp: 'الرمز غلط أو انتهت صلاحيته.', e_otp_locked: 'محاولات كتير غلط. اطلب رمز جديد.', e_otp_wait: 'استنى شوية قبل ما تطلب رمز جديد.',
+      e_otp_slow: 'طلبت رموز كتير، جرّب بعد ساعة.', e_login_slow: 'محاولات كتير، استنى 10 دقايق.', e_captcha: 'أكّد إنك مش روبوت وجرّب تاني.', e_captcha_unconfigured: 'خدمة التحقق مش متجهزة حاليًا. جرّب لاحقًا أو تواصل مع الإدارة.', e_mail: 'مقدرناش نبعت الإيميل دلوقتي، جرّب بعد شوية.',
+      e_mail_unconfigured: 'التسجيل بالإيميل لسه مش متفعّل. استخدم جوجل أو فيسبوك أو جيت هب.', e_slow: 'استنى شوية وجرّب تاني.', e_net: 'مشكلة في الاتصال، جرّب تاني.', e_server: 'حصلت مشكلة عندنا، جرّب بعد شوية.',
+      e_noapi: 'الموقع لسه مش متوصّل بالسيرفر.', e_denied: 'اتلغى الدخول.', e_state: 'الجلسة انتهت، حاول تاني.', e_noemail: 'الحساب ده مفيهوش بريد متأكد منه.', e_oauth: 'حصلت مشكلة في الدخول، حاول تاني.', e_oauth_off: 'الدخول ده مش متفعّل.', e_token: 'حصلت مشكلة في الدخول، حاول تاني.', e_exchange: 'الرابط انتهت صلاحيته، حاول تاني.', e_challenge_expired: 'انتهت صلاحية طلب التحقق. ارجع وسجّل الدخول من جديد.', e_device_retry: 'حصلت مشكلة في تأكيد الجهاز. ابدأ تسجيل الدخول من جديد.', e_oauth_pending: 'طلب تأكيد Facebook غير صالح. ابدأ تسجيل الدخول من جديد.', e_oauth_pending_expired: 'انتهت صلاحية تأكيد Facebook. ابدأ تسجيل الدخول من جديد.', e_identity_email_mismatch: 'بريد Facebook اتغير عن البريد المرتبط بالحساب. استخدم طريقة الدخول المعتادة أو تواصل مع الإدارة.'
     },
     en: {
       t_login: 'Welcome back 👋', s_login: 'Sign in to write, react and get notifications', t_register: 'Join the ERU community ✨', s_register: 'One account for everything on the site',
-      login: 'Sign in', register: 'Create account', id: 'E-mail or username', pw: 'Password', name: 'Name', uni: 'University ID', email: 'E-mail', forgot: 'Forgot password?',
-      or: 'or continue with', google: 'Continue with Google', github: 'Continue with GitHub', create: 'Create account', uniHint: 'Only admins can see it, nobody else.', pwHint: 'At least 8 characters.',
+      login: 'Sign in', register: 'Create account', id: 'E-mail or username', pw: 'Password', name: 'Name', uni: 'University ID', email: 'E-mail', forgot: 'Forgot password?', appeal: 'Request an account suspension review',
+      or: 'or continue with', google: 'Continue with Google', github: 'Continue with GitHub', facebook: 'Continue with Facebook', create: 'Create account', dispute: 'University ID already in use? Submit a review request.', uniHint: 'Only admins can see it, nobody else.', pwHint: 'At least 8 characters.',
       m0: 'Weak', m1: 'Weak', m2: 'Okay', m3: 'Strong', m4: 'Excellent 💪', show: 'Show', hide: 'Hide',
-      t_verify: 'Enter the code we sent 📬', s_verify: 'We sent a 6-digit code to', resend: 'Resend code', resendIn: n => `Resend in ${n}s`, change: 'Change e-mail', verify: 'Verify', checking: 'Checking…',
-      t_forgot: 'Forgot your password? 🔑', s_forgot: 'Enter your e-mail and we will send you a code', send: 'Send me the code', back: '← Back to sign in',
+      t_verify: 'Enter the code we sent 📬', s_verify: 'We sent a 6-digit code to', mailHint: 'If you cannot find the email in your Inbox, check Spam or Junk. It may have landed there. If it has not arrived, wait a minute before requesting another code.', t_fb_verify: 'Verify your e-mail to finish Facebook sign-in', s_fb_verify: 'We sent a 6-digit verification code to', resend: 'Resend code', resendIn: n => `Resend in ${n}s`, change: 'Change e-mail', verify: 'Verify', checking: 'Checking…',
+      t_forgot: 'Forgot your password? 🔑', s_forgot: 'Enter your e-mail or university ID to recover your account', recover: 'E-mail or university ID', recoverSent: 'If this ID belongs to an account, a code was sent to:', send: 'Send me the code', back: '← Back to sign in',
       t_reset: 'New password 🔐', s_reset: 'Enter the code and choose a new password', newpw: 'New password', save: 'Save & sign in', code: 'Code',
       t_complete: 'One last step 🎓', s_complete: 'We need your university ID to finish your account', go: 'Continue',
       welcome: n => `Welcome ${n}!`, going: 'Taking you to the site…', already: 'You are already signed in', home: 'Home', mine: 'My account', out: 'Sign out',
       legal: 'By continuing you accept the community rules: no abuse and no impersonation.',
-      e_bad: 'Wrong e-mail/username or password.', e_oauth_only: 'This account uses Google/GitHub. Sign in with it, or use “Forgot password” to create a password.',
+      e_bad: 'Wrong e-mail/username or password.', e_oauth_only: 'This account uses Google, Facebook or GitHub. Sign in with the same provider, or use “Forgot password” to create a password.',
       e_unverified: 'Please verify your e-mail first; we sent you a new code.', e_banned: 'This account is suspended.', e_exists: 'This e-mail is already registered. Try signing in.', e_pw_short: 'Password must be at least 8 characters.',
       e_pw_long: 'Password is too long.', e_pw_weak: 'That password is too easy to guess.', e_email: 'Enter a valid e-mail.', e_name: 'Enter your name (2+ characters).', e_name_reserved: 'That name is reserved, pick another.',
-      e_uni: 'Invalid university ID (4–20 letters/digits).', e_otp: 'Wrong or expired code.', e_otp_locked: 'Too many wrong tries. Request a new code.', e_otp_wait: 'Wait a moment before asking for a new code.',
-      e_otp_slow: 'Too many codes requested, try again in an hour.', e_login_slow: 'Too many attempts, wait 10 minutes.', e_captcha: 'Please confirm you are human and try again.', e_mail: 'We could not send the e-mail right now, try later.',
-      e_mail_unconfigured: 'E-mail sign-up is not enabled yet. Use Google or GitHub.', e_slow: 'Slow down and try again.', e_net: 'Connection problem, try again.', e_server: 'Something went wrong, try again later.',
-      e_noapi: 'The site is not connected to the server yet.', e_denied: 'Sign-in was cancelled.', e_state: 'Session expired, try again.', e_noemail: 'This account has no verified e-mail.', e_oauth: 'Sign-in failed, try again.', e_oauth_off: 'This sign-in method is not enabled.', e_token: 'Sign-in failed, try again.', e_exchange: 'This link expired, try again.'
+      e_uni: 'Invalid university ID (exactly 6 digits).', e_uni_id_taken: 'This university ID is already linked to an account. If it is not yours, use account recovery or report it to the administration.', e_otp: 'Wrong or expired code.', e_otp_locked: 'Too many wrong tries. Request a new code.', e_otp_wait: 'Wait a moment before asking for a new code.',
+      e_otp_slow: 'Too many codes requested, try again in an hour.', e_login_slow: 'Too many attempts, wait 10 minutes.', e_captcha: 'Please confirm you are human and try again.', e_captcha_unconfigured: 'Verification is not configured yet. Please try later or contact the administrators.', e_mail: 'We could not send the e-mail right now, try later.',
+      e_mail_unconfigured: 'E-mail sign-up is not enabled yet. Use Google, Facebook or GitHub.', e_slow: 'Slow down and try again.', e_net: 'Connection problem, try again.', e_server: 'Something went wrong, try again later.',
+      e_noapi: 'The site is not connected to the server yet.', e_denied: 'Sign-in was cancelled.', e_state: 'Session expired, try again.', e_noemail: 'This account has no verified e-mail.', e_oauth: 'Sign-in failed, try again.', e_oauth_off: 'This sign-in method is not enabled.', e_token: 'Sign-in failed, try again.', e_exchange: 'This link expired, try again.', e_challenge_expired: 'This verification request expired. Go back and sign in again.', e_device_retry: 'We could not confirm this device. Please start sign-in again.', e_oauth_pending: 'The Facebook verification request is invalid. Start sign-in again.', e_oauth_pending_expired: 'Facebook verification expired. Start sign-in again.', e_identity_email_mismatch: 'Your Facebook e-mail no longer matches the linked account. Use your usual sign-in method or contact support.'
     }
   };
   const d = k => D[E.L()][k];
   const G_SVG = '<svg viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.5 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 010-9.4l-7.9-6.1a24 24 0 000 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.2-13.5-9.9l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>';
-  const H_SVG = '<svg viewBox="0 0 24 24" fill="#fff"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>';
+  const H_SVG = '<svg viewBox="0 0 24 24" fill="#fff"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12z"/></svg>';
+  const F_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#1877F2" d="M24 12a12 12 0 1 0-13.875 11.85v-8.38H7.08V12h3.045V9.35c0-3.005 1.79-4.665 4.53-4.665 1.31 0 2.68.235 2.68.235v2.945h-1.51c-1.49 0-1.955.925-1.955 1.875V12h3.325l-.53 3.47H13.87v8.38A12.003 12.003 0 0 0 24 12"/></svg>';
 
-  const S = { mode: 'login', email: '', cfg: {}, cf: '', capId: null, resendAt: 0, tick: null, next: E.nextParam(), user: null };
+  const S = { mode: 'login', email: '', cfg: {}, cf: '', capId: null, resendAt: 0, tick: null, next: E.nextParam(), user: null, challengeId: '', deviceTicket: '', emailHint: '', uniId: '', facebookToken: '' };
   $('orb').innerHTML = E.starSvg('a');
   // floating stars in the background
   (() => { const dr = $('drift'); for (let i = 0; i < 14; i++) { const s = document.createElement('i'); s.textContent = '★'; s.style.cssText = `left:${Math.random() * 100}%;font-size:${10 + Math.random() * 22}px;animation-duration:${14 + Math.random() * 22}s;animation-delay:${-Math.random() * 30}s`; dr.appendChild(s); } })();
@@ -147,15 +148,15 @@
   /* ----- views ----- */
   function oauthHTML() {
     const nx = S.next ? '&next=' + encodeURIComponent(S.next) : '', base = E.API + '/api/auth/';
-    const g = S.cfg.google ? `<a href="${base}google/start?x=1${nx}">${G_SVG}<span>${d('google')}</span></a>` : '', h = S.cfg.github ? `<a href="${base}github/start?x=1${nx}">${H_SVG}<span>${d('github')}</span></a>` : '';
-    return g || h ? `<div class="e-divider">${d('or')}</div><div class="oauth">${g}${h}</div>` : '';
+    const g = S.cfg.google ? `<a href="${base}google/start?x=1${nx}">${G_SVG}<span>${d('google')}</span></a>` : '', h = S.cfg.github ? `<a href="${base}github/start?x=1${nx}">${H_SVG}<span>${d('github')}</span></a>` : '', fb = S.cfg.facebook ? `<a href="${base}facebook/start?x=1${nx}">${F_SVG}<span>${d('facebook')}</span></a>` : '';
+    return g || h || fb ? `<div class="e-divider">${d('or')}</div><div class="oauth">${g}${h}${fb}</div>` : '';
   }
   function go(mode, data) {
     clearInterval(S.tick); Object.assign(S, data || {}); S.mode = mode;
     const seg = $('seg'); seg.hidden = !(mode === 'login' || mode === 'register'); seg.classList.toggle('r', mode === 'register');
     seg.querySelectorAll('button').forEach(b => { b.textContent = d(b.dataset.m); b.classList.toggle('on', b.dataset.m === mode); });
     view.classList.remove('view'); void view.offsetWidth; view.classList.add('view');
-    ({ login: vLogin, register: vRegister, verify: vVerify, forgot: vForgot, reset: vReset, complete: vComplete, welcome: vWelcome, already: vAlready })[mode]();
+    ({ login: vLogin, register: vRegister, verify: vVerify, facebook_verify: vFacebookVerify, device: vDevice, forgot: vForgot, reset: vReset, complete: vComplete, welcome: vWelcome, already: vAlready })[mode]();
     const f = view.querySelector('input'); if (f && mode !== 'verify') setTimeout(() => f.focus({ preventScroll: true }), 80);
     $('legal').textContent = (mode === 'login' || mode === 'register') ? d('legal') : '';
   }
@@ -164,14 +165,39 @@
     view.innerHTML = `<form id="f" novalidate><label class="e-field"><span>${d('id')}</span><div class="e-in"><input id="id" autocomplete="username" autocapitalize="off" spellcheck="false" dir="ltr"></div></label>
       <label class="e-field"><span>${d('pw')}</span><div class="e-in"><input id="pw" type="password" class="hasEye" autocomplete="current-password" dir="ltr">${eye()}</div></label>
       <div style="text-align:end;margin-top:4px"><button type="button" class="e-link" id="fg">${d('forgot')}</button></div>
-      <div class="e-err" id="err" role="alert"></div><button class="e-btn block" id="go">${d('login')}</button></form>${oauthHTML()}`;
+      <div class="e-err" id="err" role="alert"></div><button class="e-btn block" id="go">${d('login')}</button></form><div style="text-align:center;margin-top:12px"><a class="e-link" href="appeal.html">🧾 ${d('appeal')}</a></div>${oauthHTML()}`;
     bindEyes(view); $('fg').onclick = () => go('forgot');
     $('f').onsubmit = async ev => {
       ev.preventDefault(); const b = $('go'); err(''); const id = $('id').value.trim(), pw = $('pw').value; if (!id || !pw) return err(d('e_bad'));
       busy(b, true);
-      try { const r = await E.api('/api/auth/login', { id, password: pw }); finish(r); }
+      try { const r = await E.api('/api/auth/login', { id, password: pw, deviceToken: getTrustedDevice() }); if (r.step === 'device_verification') go('device', { emailHint: r.emailHint || '', challengeId: r.challengeId, deviceTicket: r.deviceTicket }); else finish(r); }
       catch (e) { busy(b, false); if (e.code === 'unverified') { go('verify', { email: e.data.email || id }); err(d('e_unverified')); } else err(e); }
     };
+  }
+  function getTrustedDevice() { try { return localStorage.getItem('eru_trusted_device_v1') || ''; } catch (_) { return ''; } }
+  function saveTrustedDevice(value) { if (typeof value !== 'string' || value.length < 32 || value.length > 100) return; try { localStorage.setItem('eru_trusted_device_v1', value); } catch (_) {} }
+  function vDevice() {
+    const ar = E.L() === 'ar';
+    const title = ar ? 'تأكيد تسجيل الدخول' : 'Verify this sign-in';
+    const sub = ar ? 'دي أول مرة تدخل من المتصفح ده. بعتنا رمز أمان إلى ' + (S.emailHint || 'بريدك المسجل') : 'This browser is not trusted yet. We sent a security code to ' + (S.emailHint || 'your registered email');
+    setHead(title, sub);
+    view.innerHTML = `<div class="center"><span class="mail">${esc(S.emailHint || '')}</span></div>${otpHTML()}${mailHintHTML()}<div class="e-err" id="err" role="alert"></div>
+      <button class="e-btn block" id="go" style="margin-top:6px">${ar ? 'تأكيد الجهاز والدخول' : 'Verify device and sign in'}</button>
+      <div class="center" style="margin-top:12px"><button type="button" class="e-link" id="rs"></button> · <button type="button" class="e-link" id="bk">${ar ? 'رجوع لتسجيل الدخول' : 'Back to sign in'}</button></div>
+      <div class="e-hint" style="margin-top:12px;text-align:center">${ar ? 'ما تشاركش الرمز مع أي حد. إدارة ERU Hub مش هتطلبه منك.' : 'Never share this code. ERU Hub staff will never ask you for it.'}</div>`;
+    const ob = otpBoxes(submit); ob.ins[0].focus();
+    async function submit(code) {
+      err(''); const b = $('go'); busy(b, true);
+      try {
+        const r = await E.api('/api/auth/device-verify', { challengeId: S.challengeId, deviceTicket: S.deviceTicket, code });
+        if (r.trustedDeviceToken) saveTrustedDevice(r.trustedDeviceToken);
+        finish(r);
+      } catch (e) { busy(b, false); $('otp').classList.add('bad'); setTimeout(() => $('otp') && $('otp').classList.remove('bad'), 500); ob.clear(); err(e); }
+    }
+    $('go').onclick = () => ob.val().length === 6 ? submit(ob.val()) : err(ar ? 'اكتب رمز التحقق المكوّن من 6 أرقام.' : 'Enter the 6-digit verification code.');
+    $('rs').onclick = async () => { err(''); try { await E.api('/api/auth/device-resend', { challengeId: S.challengeId }); startCountdown(45); ob.clear(); } catch (e) { err(e); if (e.code === 'otp_wait' && e.data.wait) startCountdown(e.data.wait); } };
+    $('bk').onclick = () => go('login');
+    startCountdown(45);
   }
   function vRegister() {
     setHead(d('t_register'), d('s_register'));
@@ -179,12 +205,12 @@
       <label class="e-field"><span>${d('uni')}</span><div class="e-in"><input id="uni" inputmode="text" autocomplete="off" maxlength="20" dir="ltr" placeholder="2021001"></div><div class="e-hint">🔒 ${d('uniHint')}</div></label>
       <label class="e-field"><span>${d('email')}</span><div class="e-in"><input id="em" type="email" autocomplete="email" autocapitalize="off" dir="ltr" placeholder="name@example.com"></div></label>
       <label class="e-field"><span>${d('pw')}</span><div class="e-in"><input id="pw" type="password" class="hasEye" autocomplete="new-password" dir="ltr">${eye()}</div><div class="meter"><i></i><i></i><i></i><i></i></div><div class="mlab">${d('pwHint')}</div></label>
-      <div id="cap"></div><div class="e-err" id="err" role="alert"></div><button class="e-btn block" id="go">${d('create')}</button></form>${oauthHTML()}`;
+      <div id="cap"></div><div class="e-err" id="err" role="alert"></div><button class="e-btn block" id="go">${d('create')}</button></form><p style="text-align:center;margin:12px 0"><a class="e-link" href="uni-id-dispute.html">${d('dispute')}</a></p>${oauthHTML()}`;
     bindEyes(view); bindMeter($('pw')); mountCaptcha();
     $('f').onsubmit = async ev => {
       ev.preventDefault(); const b = $('go'); err('');
       const body = { name: $('name').value.trim(), uniId: $('uni').value.trim(), email: $('em').value.trim(), password: $('pw').value, cf: S.cf };
-      if (body.name.length < 2) return err(d('e_name')); if (!/^[A-Za-z0-9\-\/]{4,20}$/.test(body.uniId)) return err(d('e_uni')); if (!/^\S+@\S+\.\S+$/.test(body.email)) return err(d('e_email')); if (body.password.length < 8) return err(d('e_pw_short'));
+      if (body.name.length < 2) return err(d('e_name')); if (!/^[0-9]{6}$/.test(body.uniId)) return err(d('e_uni')); if (!/^\S+@\S+\.\S+$/.test(body.email)) return err(d('e_email')); if (body.password.length < 8) return err(d('e_pw_short'));
       busy(b, true);
       try { await E.api('/api/auth/register', body); go('verify', { email: body.email.toLowerCase() }); }
       catch (e) { busy(b, false); resetCaptcha(); err(e); }
@@ -207,9 +233,10 @@
     return { ins, clear() { ins.forEach(i => { i.value = ''; i.classList.remove('f'); }); ins[0].focus(); }, val };
   }
   const otpHTML = () => `<div class="otp" id="otp">${[0, 1, 2, 3, 4, 5].map(i => `<input inputmode="numeric" maxlength="1" ${i === 0 ? 'autocomplete="one-time-code"' : ''} aria-label="${d('code')} ${i + 1}">`).join('')}</div>`;
+  const mailHintHTML = () => `<div class="e-hint" style="margin:10px 0 14px;text-align:center;line-height:1.7">📩 ${d('mailHint')}</div>`;
   function vVerify() {
     setHead(d('t_verify'), d('s_verify'));
-    view.innerHTML = `<div class="center"><span class="mail">${esc(S.email)}</span></div>${otpHTML()}<div class="e-err" id="err" role="alert"></div>
+    view.innerHTML = `<div class="center"><span class="mail">${esc(S.email)}</span></div>${otpHTML()}${mailHintHTML()}<div class="e-err" id="err" role="alert"></div>
       <button class="e-btn block" id="go" style="margin-top:6px">${d('verify')}</button>
       <div class="center" style="margin-top:12px"><button type="button" class="e-link" id="rs"></button> · <button type="button" class="e-link" id="chg">${d('change')}</button></div>`;
     const ob = otpBoxes(submit); ob.ins[0].focus();
@@ -223,30 +250,67 @@
     $('rs').onclick = async () => { err(''); try { await E.api('/api/auth/resend', { email: S.email, purpose: 'verify' }); startCountdown(45); ob.clear(); } catch (e) { err(e); if (e.code === 'otp_wait' && e.data.wait) startCountdown(e.data.wait); } };
     startCountdown(45);
   }
-  function vForgot() {
+function vFacebookVerify() {
+    setHead(d('t_fb_verify'), d('s_fb_verify'));
+    view.innerHTML = `<div class="center"><span class="mail">${esc(S.emailHint)}</span></div>${otpHTML()}${mailHintHTML()}<div class="e-err" id="err" role="alert"></div>
+      <button class="e-btn block" id="go" style="margin-top:6px">${d('verify')}</button>
+      <div class="center" style="margin-top:12px"><button type="button" class="e-link" id="rs"></button> · <button type="button" class="e-link" id="bk">${d('back')}</button></div>`;
+    const ob = otpBoxes(submit); ob.ins[0].focus();
+    async function submit(code) {
+      err(''); const b = $('go'); busy(b, true);
+      try {
+        const pending = await E.api('/api/auth/facebook/verify', { token: S.facebookToken, code });
+        const auth = await E.api('/api/auth/exchange', { code: pending.code, deviceToken: getTrustedDevice() });
+        if (auth.step === 'device_verification') return go('device', { emailHint: auth.emailHint || '', challengeId: auth.challengeId, deviceTicket: auth.deviceTicket });
+        finish(auth);
+      } catch (e) {
+        busy(b, false); $('otp').classList.add('bad');
+        setTimeout(() => $('otp') && $('otp').classList.remove('bad'), 500);
+        ob.clear(); err(e);
+      }
+    }
+    $('go').onclick = () => ob.val().length === 6 ? submit(ob.val()) : err(d('e_otp'));
+    $('bk').onclick = () => go('login');
+    $('rs').onclick = async () => {
+      err('');
+      try { await E.api('/api/auth/facebook/resend', { token: S.facebookToken }); startCountdown(45); ob.clear(); }
+      catch (e) { err(e); if (e.code === 'otp_wait' && e.data.wait) startCountdown(e.data.wait); }
+    };
+    startCountdown(45);
+  }
+    function vForgot() {
     setHead(d('t_forgot'), d('s_forgot'));
-    view.innerHTML = `<form id="f" novalidate><label class="e-field"><span>${d('email')}</span><div class="e-in"><input id="em" type="email" autocomplete="email" dir="ltr" value="${esc(S.email || '')}"></div></label>
+    view.innerHTML = `<form id="f" novalidate><label class="e-field"><span>${d('recover')}</span><div class="e-in"><input id="em" type="text" autocomplete="username" autocapitalize="off" dir="ltr" placeholder="name@example.com / 123456" value="${esc(S.email || '')}"></div></label>
       <div id="cap"></div><div class="e-err" id="err" role="alert"></div><button class="e-btn block" id="go">${d('send')}</button>
       <div class="center" style="margin-top:12px"><button type="button" class="e-link" id="bk">${d('back')}</button></div></form>`;
     mountCaptcha(); $('bk').onclick = () => go('login');
     $('f').onsubmit = async ev => {
-      ev.preventDefault(); err(''); const em = $('em').value.trim().toLowerCase(); if (!/^\S+@\S+\.\S+$/.test(em)) return err(d('e_email')); const b = $('go'); busy(b, true);
-      try { await E.api('/api/auth/forgot', { email: em, cf: S.cf }); go('reset', { email: em }); } catch (e) { busy(b, false); resetCaptcha(); err(e); }
+      ev.preventDefault(); err(''); const value = $('em').value.trim(), b = $('go'); busy(b, true);
+      try {
+        if (/^[0-9]{6}$/.test(value)) {
+          await E.api('/api/auth/forgot-id', { uniId: value, cf: S.cf });
+          go('reset', { uniId: value, email: '', emailHint: '' });
+        } else {
+          const em = value.toLowerCase(); if (!/^\S+@\S+\.\S+$/.test(em)) { busy(b, false); return err(d('e_email')); }
+          await E.api('/api/auth/forgot', { email: em, cf: S.cf });
+          go('reset', { email: em, uniId: '', emailHint: '' });
+        }
+      } catch (e) { busy(b, false); resetCaptcha(); err(e); }
     };
   }
   function vReset() {
     setHead(d('t_reset'), d('s_reset'));
-    view.innerHTML = `<div class="center"><span class="mail">${esc(S.email)}</span></div>${otpHTML()}
+    view.innerHTML = `<div class="center"><span class="mail">${esc(S.uniId ? (S.emailHint || d('recoverSent')) : S.email)}</span></div>${otpHTML()}${mailHintHTML()}
       <label class="e-field"><span>${d('newpw')}</span><div class="e-in"><input id="pw" type="password" class="hasEye" autocomplete="new-password" dir="ltr">${eye()}</div><div class="meter"><i></i><i></i><i></i><i></i></div><div class="mlab">${d('pwHint')}</div></label>
       <div class="e-err" id="err" role="alert"></div><button class="e-btn block" id="go">${d('save')}</button>
       <div class="center" style="margin-top:12px"><button type="button" class="e-link" id="rs"></button> · <button type="button" class="e-link" id="bk">${d('back')}</button></div>`;
     bindEyes(view); bindMeter($('pw')); const ob = otpBoxes(() => $('pw').focus()); ob.ins[0].focus();
     $('bk').onclick = () => go('login');
-    $('rs').onclick = async () => { err(''); try { await E.api('/api/auth/resend', { email: S.email, purpose: 'reset' }); startCountdown(45); } catch (e) { err(e); if (e.code === 'otp_wait' && e.data.wait) startCountdown(e.data.wait); } };
+    $('rs').onclick = async () => { err(''); try { if (S.uniId) await E.api('/api/auth/forgot-id', { uniId: S.uniId }); else await E.api('/api/auth/resend', { email: S.email, purpose: 'reset' }); startCountdown(45); } catch (e) { err(e); if (e.code === 'otp_wait' && e.data.wait) startCountdown(e.data.wait); } };
     $('go').onclick = async () => {
       err(''); const code = ob.val(), pw = $('pw').value; if (code.length !== 6) return err(d('e_otp')); if (pw.length < 8) return err(d('e_pw_short'));
       const b = $('go'); busy(b, true);
-      try { const r = await E.api('/api/auth/reset', { email: S.email, code, password: pw }); finish(r); } catch (e) { busy(b, false); err(e); }
+      try { const r = S.uniId ? await E.api('/api/auth/reset-by-id', { uniId: S.uniId, code, password: pw }) : await E.api('/api/auth/reset', { email: S.email, code, password: pw }); finish(r); } catch (e) { busy(b, false); err(e); }
     };
     startCountdown(45);
   }
@@ -256,7 +320,7 @@
       <form id="f" novalidate><label class="e-field"><span>${d('uni')}</span><div class="e-in"><input id="uni" autocomplete="off" maxlength="20" dir="ltr" placeholder="2021001"></div><div class="e-hint">🔒 ${d('uniHint')}</div></label>
       <div class="e-err" id="err" role="alert"></div><button class="e-btn block" id="go">${d('go')}</button></form>`;
     $('f').onsubmit = async ev => {
-      ev.preventDefault(); err(''); const v = $('uni').value.trim(); if (!/^[A-Za-z0-9\-\/]{4,20}$/.test(v)) return err(d('e_uni')); const b = $('go'); busy(b, true);
+      ev.preventDefault(); err(''); const v = $('uni').value.trim(); if (!/^[0-9]{6}$/.test(v)) return err(d('e_uni')); const b = $('go'); busy(b, true);
       try { const r = await E.api('/api/auth/complete', { uniId: v }); E.setUser(r.user); S.user = r.user; go('welcome'); } catch (e) { busy(b, false); err(e); }
     };
   }
@@ -269,7 +333,7 @@
     const u = S.user; setHead(d('already'), '');
     view.innerHTML = `<div class="me">${E.avatar(u, 52)}<div><b>${esc(u.name)}</b> ${E.badge(u)}<div class="e-hint">@${esc(u.username)}</div></div></div>
       <div style="display:grid;gap:10px;margin-top:14px"><a class="e-btn" href="${esc(S.next || 'index.html')}">${d('home')}</a><a class="e-btn ghost" href="me.html">${d('mine')}</a><button class="e-btn ghost" id="out">${d('out')}</button></div>`;
-    $('out').onclick = async () => { try { await E.api('/api/auth/logout'); } catch (_) {} E.clearSession(); go('login'); };
+    $('out').onclick = async () => { await E.push.disable().catch(() => {}); try { await E.api('/api/auth/logout'); } catch (_) {} E.clearSession(); go('login'); };
   }
   function finish(r) {
     E.setSession(r.token, r.user); S.user = r.user;
@@ -288,9 +352,10 @@
     if (!E.API) { setHead(d('t_login'), ''); view.innerHTML = `<div class="e-err">${d('e_noapi')}</div>`; return; }
     const h = new URLSearchParams(location.hash.slice(1)); history.replaceState(null, '', location.pathname + location.search);
     if (h.get('next')) S.next = E.nextParam() || (/^[A-Za-z0-9_\-./?=&%]{0,200}$/.test(h.get('next')) && !h.get('next').startsWith('//') ? h.get('next') : '');
+    if (h.get('facebook_verify')) { go('facebook_verify', { facebookToken: h.get('facebook_verify'), emailHint: h.get('emailHint') || '' }); return; }
     if (h.get('code')) {
       setHead(d('t_login'), d('going')); view.innerHTML = `<div class="e-loader" style="min-height:160px">${E.starSvg('l')}</div>`;
-      try { const r = await E.api('/api/auth/exchange', { code: h.get('code') }); return finish(r); } catch (e) { go('login'); return err(d('e_exchange')); }
+      try { const r = await E.api('/api/auth/exchange', { code: h.get('code'), deviceToken: getTrustedDevice() }); if (r.step === 'device_verification') return go('device', { emailHint: r.emailHint || '', challengeId: r.challengeId, deviceTicket: r.deviceTicket }); return finish(r); } catch (e) { go('login'); return err(d('e_exchange')); }
     }
     const mode = new URLSearchParams(location.search).get('mode');
     if (E.token() && !h.get('error')) { const u = await E.refreshMe(); if (u) { S.user = u; return u.profileDone ? go('already') : go('complete'); } }

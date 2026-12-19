@@ -1,0 +1,30 @@
+name: Staging authorization E2E
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-authorization-e2e
+  cancel-in-progress: false
+
+jobs:
+  authorization-e2e:
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run read-only staging authorization checks
+        env:
+          ERU_E2E_BASE_URL: ${{ vars.ERU_E2E_BASE_URL }}
+          ERU_E2E_ADMIN_TOKEN: ${{ secrets.ERU_E2E_ADMIN_TOKEN }}
+          ERU_E2E_OWNER_TOKEN: ${{ secrets.ERU_E2E_OWNER_TOKEN }}
+        run: node worker/staging-authz-e2e.mjs

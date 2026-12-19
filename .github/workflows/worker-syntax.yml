@@ -1,0 +1,44 @@
+name: Worker syntax check
+
+on:
+  pull_request:
+    paths:
+      - "worker/**"
+      - "core.js"
+      - "*.html"
+      - "schema-upgrade.sql"
+      - ".github/workflows/worker-syntax.yml"
+      - ".github/workflows/staging-authz-e2e.yml"
+  push:
+    branches:
+      - "feature/platform-hardening"
+    paths:
+      - "worker/**"
+      - "core.js"
+      - "*.html"
+      - "schema-upgrade.sql"
+      - ".github/workflows/worker-syntax.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  worker-syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Parse Cloudflare Worker as an ES module
+        run: node --input-type=module --check < worker/index.js
+      - name: Parse shared browser JavaScript
+        run: node --check core.js
+      - name: Parse staging authorization E2E harness
+        run: node --check worker/staging-authz-e2e.mjs
+      - name: Exercise browser session isolation behavior
+        run: node worker/core-session-behavior.mjs
+      - name: Run security regression invariants
+        run: node worker/security-invariants.mjs
