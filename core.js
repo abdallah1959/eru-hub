@@ -167,17 +167,20 @@
 
   /* ---------- profile ID-card ---------- */
   function photoViewer(url) {
-    const ov = document.createElement('div'); ov.className = 'e-photo'; ov.innerHTML = `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer">`;
+    const safeUrl = safeHref(url);
+    if (!safeUrl) return;
+    const ov = document.createElement('div'); ov.className = 'e-photo'; ov.innerHTML = `<img src="${esc(safeUrl)}" alt="" referrerpolicy="no-referrer">`;
     const kill = () => { ov.remove(); document.removeEventListener('keydown', onKey, true); };
     const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); kill(); } };
     ov.onclick = kill; document.addEventListener('keydown', onKey, true); document.body.appendChild(ov);
   }
   function idCardHTML(u) {
     const adm = u.role === 'admin' || u.role === 'owner';
+    const avatarUrl = u.avatar ? safeHref(u.avatar) : '';
     const d = new Date(u.joined || Date.now()), jm = d.toLocaleDateString(L() === 'ar' ? 'ar-EG' : 'en-GB', { month: 'long', year: 'numeric' });
     return `<div class="e-idcard${adm ? ' adm' : ''}"><button class="e-x" aria-label="${esc(t('close'))}">✕</button>
       <div class="banner"><i></i></div>
-      <button type="button" class="av" data-photo="${esc(u.avatar || '')}" style="--h:${hueOf(u.username || u.name)}" aria-label="${esc(u.name)}"><span>${esc([...u.name][0] || '?')}${u.avatar ? `<img src="${esc(u.avatar)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</span></button>
+      <button type="button" class="av" data-photo="${esc(avatarUrl)}" style="--h:${hueOf(u.username || u.name)}" aria-label="${esc(u.name)}"><span>${esc([...u.name][0] || '?')}${avatarUrl ? `<img src="${esc(avatarUrl)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</span></button>
       <div class="body"><h4>${esc(u.name)}</h4><div class="un">@${esc(u.username)}</div>
         <div style="margin-top:8px">${badge(u) || `<span class="e-badge me">🎓 ${t('student')}</span>`}</div>
         <p class="bio${u.bio ? '' : ' none'}">${u.bio ? esc(u.bio) : t('noBio')}</p>
