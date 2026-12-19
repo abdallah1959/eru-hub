@@ -1831,14 +1831,23 @@ async function createMessage(c, kind) {
   const status = admin ? 'approved' : isPost ? 'pending' : (flagged ? 'pending' : 'approved');
   const t = Date.now();
   const pubAt = status === 'approved' && (!isPost || !priv) ? t : null;
-  const ins = await c.env.DB.prepare(
-    `INSERT INTO messages (parent_id,quote_id,tag,body,nick,avatar,hue,device_hash,ip_hash,is_admin,visibility,status,flagged,created_at,pub_at,user_id,anon)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
-  ).bind(parentId, quoteId, tag, body, ident.nick, ident.avatar, ident.hue, dh, ih, admin ? 1 : 0, visibility, status, flagged, t, pubAt, me.id, anon ? 1 : 0).run();
-  const id = ins.meta.last_row_id;
+  const statements = [
+    c.env.DB.prepare(`INSERT INTO messages (parent_id,quote_id,tag,body,nick,avatar,hue,device_hash,ip_hash,is_admin,visibility,status,flagged,created_at,pub_at,user_id,anon)
+      SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
+      WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)
+        AND (? IS NULL OR EXISTS (SELECT 1 FROM messages WHERE id=? AND parent_id IS NULL AND status='approved' AND visibility='public'))`)
+      .bind(parentId,quoteId,tag,body,ident.nick,ident.avatar,ident.hue,dh,ih,admin?1:0,visibility,status,flagged,t,pubAt,me.id,anon?1:0,me.id,parentId,parentId)
+  ];
+  if (!isPost && status === 'approved') {
+    statements.push(c.env.DB.prepare(`UPDATE messages SET reply_count=reply_count+1,score=score+2
+      WHERE id=? AND changes()=1 AND status='approved' AND visibility='public'`).bind(parentId));
+  }
+  const results = await c.env.DB.batch(statements);
+  if (!results[0]?.meta || Number(results[0].meta.changes)!==1) throw new HttpError(isPost?403:404,isPost?'forbidden':'notfound');
+  if (statements.length>1 && (!results[1]?.meta || Number(results[1].meta.changes)!==1)) throw new HttpError(409,'parent_changed');
+  const id = results[0].meta.last_row_id;
 
   if (!isPost && status === 'approved') {
-    await c.env.DB.prepare('UPDATE messages SET reply_count=reply_count+1, score=score+2 WHERE id=?').bind(parentId).run();
     if (par.user_id && par.user_id !== me.id) {
       await notifyUser(c, par.user_id, admin ? '🛡️ رد من الإدارة على رسالتك' : '💬 حد رد على رسالتك', `${anon ? 'طالب مجهول' : me.name}: ${body.slice(0, 80)}`, siteUrl(c.env) + '#vw', 'replies');
     }
@@ -1910,10 +1919,10 @@ async function report(c) {
       AND (m.parent_id IS NULL OR (p.status='approved' AND p.visibility='public')))`;
   const results = await c.env.DB.batch([
     c.env.DB.prepare(`INSERT OR IGNORE INTO reports (message_id,device_hash,reason,created_at)
-      SELECT ?,?,?,? WHERE ${visible}`).bind(id,dh,reason,now,id),
+      SELECT ?,?,?,? WHERE ${visible} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)`).bind(id,dh,reason,now,id,me.id),
     c.env.DB.prepare(`UPDATE messages SET report_count=report_count+1
       WHERE id=? AND changes()=1 AND status='approved' AND visibility='public'
-        AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0 OR id IS NULL)`).bind(id,me.id),
+        AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)`).bind(id,me.id),
     c.env.DB.prepare(`UPDATE messages SET status='hidden'
       WHERE id=? AND changes()=1 AND report_count>=? AND status='approved' AND visibility='public'`)
       .bind(id,LIM.autoHide),
