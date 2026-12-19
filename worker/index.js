@@ -899,10 +899,13 @@ async function authForgot(c) {
   await captcha(c, b.cf);
   const email = oneLine(b.email).toLowerCase();
   if (!isEmail(email)) throw new HttpError(400, 'email');
+  // Quotas are charged before lookup so unknown and registered addresses behave alike.
+  await rate(c, 'forgotip:' + clientIp(c), 10, 3600e3, 'otp_slow');
+  await rate(c, 'forgot-target:' + await identityHash(c, 'email', email), 5, 3600e3, 'otp_slow');
   const u = await byEmail(c, email);
   if (u && !u.banned && !await identityBanned(c, 'email', u.email) && !await identityBanned(c, 'university_id', u.uni_id)) {
     try { await sendOtp(c, email, 'reset', u.name); }
-    catch (e) { if (!(e instanceof HttpError) || e.code === 'mail' || e.code === 'mail_unconfigured') throw e; }
+    catch (e) { if (!(e instanceof HttpError)) throw e; }
   }
   return c.send({ ok: true });   // same answer whether or not the account exists
 }
@@ -976,9 +979,10 @@ async function authForgotByUni(c) {
     !await identityBanned(c, 'email', u.email) && !await identityBanned(c, 'university_id', uni));
   if(eligible) {
     try { await sendOtp(c,u.email,'uni_reset',u.name); }
-    catch(e) { if(!(e instanceof HttpError)||e.code==='mail'||e.code==='mail_unconfigured') throw e; }
+    catch(e) { if(!(e instanceof HttpError)) throw e; }
   }
-  return c.send({ok:true,emailHint:eligible?maskEmail(u.email):null});
+  // Never reveal whether a university ID exists or disclose its registered email.
+  return c.send({ok:true});
 }
 async function authResetByUni(c) {
   const b=await bodyOf(c),uni=validUni(b.uniId),key=await identityHash(c,'university_id',uni);
