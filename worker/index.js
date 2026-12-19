@@ -939,19 +939,28 @@ async function authResetByUni(c) {
   checkPasswordPolicy(b.password,u.email);
   await checkOtp(c,u.email,'uni_reset',b.code);
   const current=await c.env.DB.prepare("SELECT * FROM users WHERE id=? AND uni_id=?").bind(u.id,uni).first();
-  if(!current||current.banned) throw new HttpError(400,'otp');
+  if(!current||current.banned || await identityBanned(c,'email',current.email) || await identityBanned(c,'university_id',uni))
+    throw new HttpError(403,'banned');
+  const emailHash=await identityHash(c,'email',current.email);
+  const uniHash=await identityHash(c,'university_id',uni);
   const hash=await hashPassword(b.password,c.env),resetAt=Date.now();
-  await c.env.DB.batch([
-    c.env.DB.prepare('UPDATE users SET pass_hash=? WHERE id=? AND uni_id=? AND banned=0').bind(hash,u.id,uni),
+  const results=await c.env.DB.batch([
+    c.env.DB.prepare(`UPDATE users SET pass_hash=? WHERE id=? AND uni_id=? AND banned=0
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=?
+        AND active=1 AND (expires_at IS NULL OR expires_at>?))
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id' AND identifier_hash=?
+        AND active=1 AND (expires_at IS NULL OR expires_at>?))`)
+      .bind(hash,u.id,uni,emailHash,resetAt,uniHash,resetAt),
     c.env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id),
     c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(resetAt,u.id),
-     c.env.DB.prepare('DELETE FROM push_subs WHERE user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)').bind(u.id,u.id),
+    c.env.DB.prepare('DELETE FROM push_subs WHERE user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)').bind(u.id,u.id),
     c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND purpose='new_device' AND consumed_at IS NULL").bind(resetAt,u.id),
     c.env.DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(u.id)
   ]);
-  const updated=await c.env.DB.prepare('SELECT banned FROM users WHERE id=? AND uni_id=?').bind(u.id,uni).first();
-  if(!updated||updated.banned) throw new HttpError(400,'otp');
-  return sessionReply(c,current);
+  if(!results[0]?.meta || results[0].meta.changes!==1) throw new HttpError(403,'banned');
+  const updated=await c.env.DB.prepare('SELECT * FROM users WHERE id=? AND uni_id=? AND banned=0').bind(u.id,uni).first();
+  if(!updated) throw new HttpError(403,'banned');
+  return sessionReply(c,updated);
 }
 async function authReset(c) {
   const b = await bodyOf(c);
@@ -963,11 +972,18 @@ async function authReset(c) {
   await checkOtp(c, email, 'reset', b.code);
   const u = await byEmail(c, email);
   if (!u) throw new HttpError(404, 'notfound');
-  if (u.banned) throw new HttpError(403, 'banned');
+  if (u.banned || await identityBanned(c, 'email', u.email) || await identityBanned(c, 'university_id', u.uni_id))
+    throw new HttpError(403, 'banned');
+  const uniHash = u.uni_id ? await identityHash(c, 'university_id', u.uni_id) : null;
   const hash = await hashPassword(b.password, c.env);
   const resetAt = Date.now();
   const resetResults = await c.env.DB.batch([
-    c.env.DB.prepare('UPDATE users SET pass_hash=?, email_verified=1 WHERE id=? AND banned=0').bind(hash, u.id),
+    c.env.DB.prepare(`UPDATE users SET pass_hash=?, email_verified=1 WHERE id=? AND banned=0
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=?
+        AND active=1 AND (expires_at IS NULL OR expires_at>?))
+      AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id'
+        AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?)))`)
+      .bind(hash, u.id, emailKey, resetAt, uniHash, uniHash, resetAt),
     c.env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id),
     c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(resetAt, u.id),
     c.env.DB.prepare('DELETE FROM push_subs WHERE user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)').bind(u.id,u.id),
