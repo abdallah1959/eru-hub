@@ -404,9 +404,10 @@ async function sentinelReview(c) {
   const t=Date.now();
   const results = await c.env.DB.batch([
     c.env.DB.prepare(`UPDATE security_events SET reviewed_at=?, reviewed_by=?
-      WHERE id=? AND reviewed_at IS NULL`).bind(t, owner.id, id),
-    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM security_events WHERE id=? AND reviewed_at=? AND reviewed_by=?)")
-      .bind(owner.id,'security.event.review',String(id),null,t,id,t,owner.id)
+      WHERE id=? AND reviewed_at IS NULL
+        AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)`).bind(t, owner.id, id, owner.id),
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM security_events WHERE id=? AND reviewed_at=? AND reviewed_by=?) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)")
+      .bind(owner.id,'security.event.review',String(id),null,t,id,t,owner.id,owner.id)
   ]);
   const reviewed=!!(results[0]?.meta?.changes);
   if(reviewed&&!results[1]?.meta?.changes) throw new HttpError(500,'audit_failed');
