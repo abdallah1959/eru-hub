@@ -110,8 +110,12 @@
     if(active.status==='request'){
       try{const r=await E.api('/api/dm/messages',{conversationId:id});drawMessages(r.messages||[],true);}catch(e){error(e);}
       if(active.myState==='pending'){
-        showNotice(tr().incoming,[{label:tr().accept,run:()=>respond('accept')},{label:tr().reject,danger:true,run:()=>respond('reject')}]);
-      }else showNotice(tr().outgoing);
+        showNotice(tr().incoming,[
+          {label:tr().accept,run:()=>respond('accept')},
+          {label:tr().reject,danger:true,run:()=>respond('reject')},
+          {label:tr().block,danger:true,run:blockUser}
+        ]);
+      }else showNotice(tr().outgoing,[{label:tr().block,danger:true,run:blockUser}]);
       return;
     }
     try{
