@@ -846,6 +846,33 @@ check('Trusted-device inventory exposes no raw device token, IP address or user-
 });
 
 
+check('OAuth linking requires verified provider email and never falls through from a stale provider identity', () => {
+  const oauth = section(worker, 'async function oauthUser(c, provider, p)', 'async function oauthFacebookResend(c)');
+  assert.ok(oauth.includes("p.emailVerified !== true"));
+  assert.ok(oauth.includes("SELECT user_id FROM identities WHERE provider=? AND provider_id=?"));
+  assert.ok(oauth.includes("if (ident && !u) throw new HttpError(403, 'noemail')"));
+  assert.ok(oauth.includes("if (!linked || linked.user_id !== u.id) throw new HttpError(409, 'identity_conflict')"));
+  assert.ok(oauth.includes("if (!u || u.email.toLowerCase() !== p.email) throw new HttpError(409, 'identity_conflict')"));
+});
+check('OAuth authorization state and login codes are browser-bound and one-time', () => {
+  const start = section(worker, 'async function oauthStart(c, provider)', 'function trustedAvatarUrl(');
+  const callback = section(worker, 'async function oauthCallback(c, provider)', '/* ===================== profile, avatars');
+  const exchange = section(worker, 'async function authExchange(c)', '/* first login with Google / GitHub');
+  assert.ok(start.includes('oauthCookieName(provider)'));
+  assert.ok(callback.includes('safeEq(state, oauthCookieValue(c, provider))'));
+  assert.ok(callback.includes('DELETE FROM oauth_states'));
+  assert.ok(callback.includes('RETURNING next,created_at'));
+  assert.ok(exchange.includes('DELETE FROM login_codes WHERE code_hash=? AND expires_at>? RETURNING user_id'));
+});
+check('Facebook OAuth requires mailbox OTP and does not resend to banned email identities', () => {
+  const callback = section(worker, 'async function oauthCallback(c, provider)', '/* ===================== profile, avatars');
+  const verify = section(worker, 'async function oauthFacebookVerify(c)', 'async function oauthFacebookResend(c)');
+  const resend = section(worker, 'async function oauthFacebookResend(c)', '/* ===================== profile, avatars');
+  assert.ok(callback.includes("sendOtp(c, p.email, purpose, p.name)"));
+  assert.ok(verify.includes("checkOtp(c, pending.email, 'oauth_facebook:' + tokenHash, code)"));
+  assert.ok(verify.includes("DELETE FROM oauth_pending WHERE token_hash=? AND provider='facebook' AND expires_at>? RETURNING"));
+  assert.ok(resend.includes("identityBanned(c, 'email', pending.email)"));
+});
 check('OAuth account creation and identity linking recheck email bans inside SQL writes', () => {
   const oauthUser = section(worker, 'async function oauthUser(c, provider, p)', 'async function oauthFacebookResend(c)');
   assert.ok(oauthUser.includes("identifier_type='email'"));
