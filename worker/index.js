@@ -1882,7 +1882,7 @@ async function react(c) {
       score=MAX(0,score+CASE WHEN parent_id IS NULL THEN
         (SELECT COUNT(*) FROM reactions WHERE message_id=messages.id)
         - COALESCE((SELECT SUM(CAST(value AS INTEGER)) FROM json_each(messages.react_json)),0)
-        ELSE 0 END
+        ELSE 0 END)
     WHERE id=? AND status='approved' AND visibility='public'
       AND (parent_id IS NULL OR EXISTS (SELECT 1 FROM messages p
         WHERE p.id=messages.parent_id AND p.status='approved' AND p.visibility='public'))`).bind(id));
