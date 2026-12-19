@@ -1886,6 +1886,8 @@ async function react(c) {
     WHERE id=? AND status='approved' AND visibility='public'
       AND (parent_id IS NULL OR EXISTS (SELECT 1 FROM messages p
         WHERE p.id=messages.parent_id AND p.status='approved' AND p.visibility='public'))`).bind(id));
+  // D1 executes this batch transactionally: the reaction row and aggregate counters
+  // observe one serialized state, and hidden/deleted content fails both guarded writes.
   const results = await c.env.DB.batch(statements);
   if (!results[1]?.meta || Number(results[1].meta.changes) !== 1) throw new HttpError(404, 'notfound');
   const row = await c.env.DB.prepare('SELECT react_json FROM messages WHERE id=?').bind(id).first();
