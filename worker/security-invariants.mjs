@@ -480,7 +480,7 @@ check('Private user data, notifications and self-service mutations are scoped to
   const card = section(worker, 'async function userCard(c)', '/* ===================== the wall:');
   const notifications = section(worker, 'async function notificationsList(c)', 'async function dmPrivacyGet(c)');
   const ownDelete = section(worker, 'async function deleteOwn(c)', '/* ---------- moderation helpers ---------- */');
-  const privacy = section(worker, 'async function dmPrivacySave(c)', 'async function dmNotificationPrefsGet(c)');
+  const privacy = section(worker, 'async function dmPrivacySave(c)', 'async function dmBlocked(db,a,b)');
   assert.ok(avatar.includes("privacy.profile_visibility === 'private'"));
   assert.ok(avatar.includes('viewer.id !== id && !isAdminRole(viewer.role)'));
   assert.ok(avatar.includes("'Cache-Control': 'private, no-store'"));
