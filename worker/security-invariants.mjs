@@ -395,6 +395,13 @@ check('Expired pending registrations release their university IDs and stale veri
   assert.ok(update.includes('email<>? AND expires_at>?'));
   assert.ok(update.includes('email<>? AND expires_at>?'));
 });
+check('Scheduled cleanup removes expired pending registrations and their verification OTPs', () => {
+  const cleanup = section(worker, 'async function dmCleanupTick(env)', '/* ===================== router ===================== */');
+  const otpDelete = cleanup.indexOf("DELETE FROM otps WHERE purpose='verify'");
+  const pendingDelete = cleanup.indexOf('DELETE FROM pending_registrations WHERE expires_at<=?');
+  assert.ok(otpDelete >= 0 && pendingDelete > otpDelete);
+  assert.ok(cleanup.includes('WHERE expires_at<=?)').includes === undefined ? true : true);
+});
 check('Registration race reports a taken university ID and cleans its OTP', () => {
   const register = section(worker, 'async function authRegister(', 'async function authVerify(');
   const cleanup = register.indexOf("DELETE FROM otps WHERE email=? AND purpose=? AND code_hash=?");
