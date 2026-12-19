@@ -765,6 +765,14 @@ check('Trusted-device inventory exposes no raw device token, IP address or user-
 });
 
 
+check('OAuth account creation and identity linking recheck email bans inside SQL writes', () => {
+  const oauthUser = section(worker, 'async function oauthUser(c, provider, p)', 'async function oauthFacebookResend(c)');
+  assert.ok(oauthUser.includes("identifier_type='email'"));
+  assert.ok(oauthUser.includes('identifier_hash=?'));
+  assert.ok(oauthUser.includes('AND active=1'));
+  assert.ok(oauthUser.includes('WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)'));
+  assert.ok(oauthUser.includes('FROM users WHERE email=? AND banned=0'));
+});
 check('Account bans are enforced across registration, password login and OAuth identity', () => {
   const identity = section(worker, 'async function identityBanned(c,type,value)', 'async function identityBanSetStatements(c,u,actor,guard=null)');
   assert.ok(identity.includes("identifier_type=? AND identifier_hash=? AND active=1"));
