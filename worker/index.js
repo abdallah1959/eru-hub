@@ -1889,6 +1889,7 @@ async function react(c) {
   const results = await c.env.DB.batch(statements);
   if (!results[1]?.meta || Number(results[1].meta.changes) !== 1) throw new HttpError(404, 'notfound');
   const row = await c.env.DB.prepare('SELECT react_json FROM messages WHERE id=?').bind(id).first();
+  if (!row) throw new HttpError(404, 'notfound');
   return c.send({ ok: true, reactions: safeJson(row.react_json), my: want });
 }
 async function report(c) {
