@@ -43,7 +43,7 @@ check('Privileged API mutations reject untrusted browser Origins and cross-site 
   };
   vm.runInNewContext(helper + String.fromCharCode(10) + 'globalThis.checkOrigin = assertTrustedAdminOrigin;', sandbox);
   const make = (origin, site, allow='https://eru-hub-staging-qa.pages.dev') => ({
-    req: { headers: { get: name => name === 'Origin' ? origin : name === 'Sec-Fetch-Site' ? site : null }, method: 'POST' },
+    req: { headers: { get: name => name === 'Origin' ? origin : name === 'Sec-Fetch-Site' ? site : null }, method: 'POST', url: 'https://worker.example/api/admin/user-delete' },
     env: { ALLOWED_ORIGINS: allow }, url: 'https://worker.example/api/admin/user-delete'
   });
   await sandbox.checkOrigin(make('https://eru-hub-staging-qa.pages.dev', 'cross-site'));
