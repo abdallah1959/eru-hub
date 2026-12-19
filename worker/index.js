@@ -2698,7 +2698,7 @@ async function adminUserAct(c) {
       const results=await DB.batch([
         DB.prepare('UPDATE users SET banned=1 WHERE id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
         DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.ban',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)")
-          .bind(me.id,String(u.id),Date.now(),u.id,me.id),
+          .bind(me.id,String(u.id),Date.now(),u.id),
         DB.prepare('DELETE FROM sessions WHERE user_id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
          DB.prepare('DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND '+mutationGuard.sql).bind(u.id,u.id,...mutationGuard.values),
         DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND '+mutationGuard.sql).bind(revokedAt,u.id,...mutationGuard.values),
@@ -2843,7 +2843,7 @@ async function adminAddAdmin(c) {
         WHERE id=? AND role='user' AND banned=0
           AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)`).bind(u.id, me.id),
       DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'admin.add',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='admin' AND banned=0) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)")
-        .bind(me.id,String(u.id),Date.now(),u.id)
+        .bind(me.id,String(u.id),Date.now(),u.id,me.id)
     ]);
     const changed=results[0];
     if (!changed.meta || changed.meta.changes !== 1) {
