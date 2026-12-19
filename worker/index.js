@@ -975,8 +975,8 @@ async function adminUniIdDisputeReview(c) {
   const results=await c.env.DB.batch([
     c.env.DB.prepare("UPDATE uni_id_disputes SET status=?,admin_note=?,updated_at=?,reviewed_by=?,reviewed_at=? WHERE id=? AND "+from+" AND EXISTS (SELECT 1 FROM users WHERE id=? AND "+actorRole+" AND banned=0)")
       .bind(status,note,t,me.id,t,id,me.id),
-    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM uni_id_disputes WHERE id=? AND status=? AND reviewed_by=? AND reviewed_at=? AND updated_at=?)")
-      .bind(me.id,'uni_id.dispute.review',String(id),JSON.stringify({status}).slice(0,500),t,id,status,me.id,t,t)
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM uni_id_disputes WHERE id=? AND status=? AND reviewed_by=? AND reviewed_at=? AND updated_at=?) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(me.id,'uni_id.dispute.review',String(id),JSON.stringify({status}).slice(0,500),t,id,status,me.id,t,t,me.id)
   ]);
   if(!results[0]||!results[0].meta||results[0].meta.changes!==1) {
     const row=await c.env.DB.prepare("SELECT status FROM uni_id_disputes WHERE id=?").bind(id).first();
@@ -2698,7 +2698,7 @@ async function adminUserAct(c) {
       const results=await DB.batch([
         DB.prepare('UPDATE users SET banned=1 WHERE id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
         DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.ban',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)")
-          .bind(me.id,String(u.id),Date.now(),u.id),
+          .bind(me.id,String(u.id),Date.now(),u.id,me.id),
         DB.prepare('DELETE FROM sessions WHERE user_id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
          DB.prepare('DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND '+mutationGuard.sql).bind(u.id,u.id,...mutationGuard.values),
         DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND '+mutationGuard.sql).bind(revokedAt,u.id,...mutationGuard.values),
@@ -2842,7 +2842,7 @@ async function adminAddAdmin(c) {
       DB.prepare(`UPDATE users SET role='admin'
         WHERE id=? AND role='user' AND banned=0
           AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)`).bind(u.id, me.id),
-      DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'admin.add',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='admin' AND banned=0)")
+      DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'admin.add',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='admin' AND banned=0) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)")
         .bind(me.id,String(u.id),Date.now(),u.id)
     ]);
     const changed=results[0];
@@ -2903,8 +2903,8 @@ async function adminPushSend(c) {
   const results=await DB.batch([
     DB.prepare("INSERT INTO announcements (kind,title,body,url,created_at,created_by) SELECT 'news',?,?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
       .bind(title,body,url,createdAt,me.id,me.id),
-    DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'push.send',CAST(id AS TEXT),?,? FROM announcements WHERE changes()=1 AND created_by=? AND created_at=? AND kind='news' ORDER BY id DESC LIMIT 1")
-      .bind(me.id,JSON.stringify({topic:'news'}),createdAt,me.id,createdAt)
+    DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'push.send',CAST(id AS TEXT),?,? FROM announcements WHERE changes()=1 AND created_by=? AND created_at=? AND kind='news' AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0) ORDER BY id DESC LIMIT 1")
+      .bind(me.id,JSON.stringify({topic:'news'}),createdAt,me.id,createdAt,me.id)
   ]);
   if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(500,'announcement_failed');
   if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
@@ -3038,8 +3038,8 @@ async function adminExamsSave(c) {
        SELECT 1,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)
        ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at, updated_by=excluded.updated_by`
     ).bind(JSON.stringify(exams), updatedAt, me.id, me.id),
-    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'exams.update',NULL,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM exam_settings WHERE id=1 AND updated_at=? AND updated_by=?)")
-      .bind(me.id,JSON.stringify({count:exams.length}),updatedAt,updatedAt,me.id)
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'exams.update',NULL,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM exam_settings WHERE id=1 AND updated_at=? AND updated_by=?) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(me.id,JSON.stringify({count:exams.length}),updatedAt,updatedAt,me.id,me.id)
   ]);
   if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'exam_update_failed');
   if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
