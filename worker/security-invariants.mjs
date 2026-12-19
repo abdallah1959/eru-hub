@@ -555,7 +555,7 @@ check('Facebook email is independently verified before identity linking', () => 
   assert.ok(account.includes("location.href = S.next || 'index.html'"));
   assert.equal((account.match(/e_oauth_pending:/g) || []).length, 2, 'Facebook invalid-pending error must be translated in Arabic and English');
 });
-check('Queued private push jobs revalidate account ownership at delivery time', () => {
+check('Queued push jobs revalidate account ownership and category preferences at delivery time', () => {
   const delivery = section(worker, 'async function processChunk(env, jobId, ids)', '/* creates the job and fans it out');
   assert.ok(delivery.includes('const { sql, params } = audienceSql(job)'));
   assert.ok(delivery.includes('WHERE id IN (${ph}) AND ${sql}'));
@@ -567,8 +567,10 @@ check('Queued private push jobs revalidate account ownership at delivery time', 
   assert.ok(passwordReset.includes('DELETE FROM push_subs WHERE user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)'));
   assert.ok(delivery.includes('failed += ids.length - subs.length'));
   const audience = section(worker, 'function audienceSql(job)', 'async function processChunk(env, jobId, ids)');
-  assert.ok(audience.includes("job.topic === 'dm'"));
-  assert.ok(audience.includes('np.user_id=push_subs.user_id AND np.dm_enabled=0'));
+  assert.ok(audience.includes("job.topic === 'dm' ? 'dm_enabled'"));
+  assert.ok(audience.includes("job.topic === 'replies' ? 'wall_enabled'"));
+  assert.ok(audience.includes("'news_drive_enabled'"));
+  assert.ok(audience.includes('np.${preferenceColumn}=0'));
   assert.ok(audience.includes('AND NOT EXISTS'));
 });
 check('Push subscription ownership is enforced for registration, settings and removal', () => {
