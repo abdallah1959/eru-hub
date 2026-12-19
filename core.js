@@ -85,11 +85,25 @@
     clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), 3400);
   }
 
+  /* Only allow same-origin relative links or explicit HTTPS destinations. */
+  function safeHref(value) {
+    const raw = String(value == null ? '' : value).trim();
+    if (!raw || raw.startsWith('//') || /[\\u0000-\\u001f\\u007f]/.test(raw)) return '';
+    try {
+      const absoluteHttps = /^https:\\/\\//i.test(raw);
+      if (/^[a-z][a-z0-9+.-]*:/i.test(raw) && !absoluteHttps) return '';
+      const url = new URL(raw, location.href);
+      if (url.username || url.password) return '';
+      if (absoluteHttps) return url.protocol === 'https:' ? url.href : '';
+      return url.origin === location.origin ? url.pathname + url.search + url.hash : '';
+    } catch (_) { return ''; }
+  }
+
   /* ---------- avatars ---------- */
   const hueOf = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.codePointAt(0)) % 360; return h; };
   function avatar(u, size = 40, extra = '') {
     const adm = u && (u.role === 'admin' || u.role === 'owner' || u.admin);
-    const img = u && u.avatar && /^https?:/.test(u.avatar) ? `<img src="${esc(u.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : '';
+    const avatarHref = u && u.avatar ? safeHref(u.avatar) : '';\n    const img = avatarHref ? `<img src="${esc(avatarHref)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : '';
     const init = (u && u.name ? [...String(u.name).trim()][0] : '?') || '?';
     return `<span class="e-av${adm ? ' adm' : ''} ${extra}" style="--s:${size}px;--h:${hueOf((u && (u.username || u.name)) || 'x')}">${esc(init)}${img}</span>`;
   }
