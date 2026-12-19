@@ -1967,14 +1967,15 @@ async function setStatus(c, m, ns, auditInfo=null) {
   const nowLive = ns === 'approved' && m.visibility === 'public';
   const DB=c.env.DB;
   const st = [auditInfo
-    ? DB.prepare("UPDATE messages SET status=?, pub_at=? WHERE id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(ns, nowLive && !wasLive ? Date.now() : m.pub_at, m.id,auditInfo.actor.id)
-    : DB.prepare('UPDATE messages SET status=?, pub_at=? WHERE id=?').bind(ns, nowLive && !wasLive ? Date.now() : m.pub_at, m.id)];
+    ? DB.prepare("UPDATE messages SET status=?, pub_at=? WHERE id=? AND status=? AND visibility=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(ns, nowLive && !wasLive ? Date.now() : m.pub_at, m.id,m.status,m.visibility,auditInfo.actor.id)
+    : DB.prepare('UPDATE messages SET status=?, pub_at=? WHERE id=? AND status=? AND visibility=?').bind(ns, nowLive && !wasLive ? Date.now() : m.pub_at, m.id,m.status,m.visibility)];
   if(auditInfo) st.push(adminAuditInsertStatement(DB,auditInfo.actor,auditInfo.action,m.id,auditInfo.meta));
   if (m.parent_id && wasLive !== nowLive) {
     const d = nowLive ? 1 : -1;
     st.push(DB.prepare('UPDATE messages SET reply_count=MAX(0,reply_count+?), score=MAX(0,score+?) WHERE id=? AND changes()=1 AND EXISTS (SELECT 1 FROM messages WHERE id=? AND status=?)').bind(d, 2 * d, m.parent_id,m.id,ns));
   }
   const results=await DB.batch(st);
+  if(!results[0]?.meta||Number(results[0].meta.changes)!==1) throw new HttpError(409,'message_changed');
   if(auditInfo&&(!results[1]?.meta||results[1].meta.changes!==1)) throw new HttpError(500,'audit_failed');
 }
 async function deleteMessage(c, m, auditInfo=null) {
@@ -2582,8 +2583,9 @@ async function adminReply(c) {
   const statements=[
     DB.prepare(`INSERT INTO messages (parent_id,quote_id,tag,body,nick,avatar,hue,device_hash,ip_hash,is_admin,visibility,status,created_at,pub_at,user_id,anon)
      SELECT ?,?,?,?,?,?,?,?,?,1,?,'approved',?,?,?,0
-     WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)`)
-      .bind(par.id,quoteId,par.tag,body,me.name,'🛡️',45,'u'+me.id,'admin',par.visibility,t,t,me.id,me.id),
+     WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)
+       AND EXISTS (SELECT 1 FROM messages WHERE id=? AND parent_id IS NULL AND status=? AND visibility=?)`)
+      .bind(par.id,quoteId,par.tag,body,me.name,'🛡️',45,'u'+me.id,'admin',par.visibility,t,t,me.id,me.id,par.id,par.status,par.visibility),
     DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'msg.reply',CAST(last_insert_rowid() AS TEXT),NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
       .bind(me.id,Date.now(),me.id)
   ];
@@ -2591,6 +2593,7 @@ async function adminReply(c) {
   const results=await DB.batch(statements);
   if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(403,'forbidden');
   if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+  if(live&&(!results[2]?.meta||results[2].meta.changes!==1)) throw new HttpError(409,'parent_changed');
   const replyId=results[0].meta.last_row_id;
   if (par.user_id) await notifyUser(c, par.user_id, `🛡️ رد من ${me.name}`, body.slice(0, 90), siteUrl(c.env) + '#vw', 'replies');
   return c.send({ ok: true, id: replyId });
