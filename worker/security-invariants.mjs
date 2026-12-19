@@ -785,6 +785,13 @@ check('New-device verification is bound to a one-time browser challenge and trus
   assert.ok(verify.includes('UPDATE auth_challenges SET consumed_at=?'));
   assert.ok(verify.includes('WHERE EXISTS (SELECT 1 FROM auth_challenges WHERE id=? AND consumed_at=?)'));
   assert.ok(verify.includes('AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)'));
+  assert.ok(verify.includes("identityBanned(c, 'email', u.email)"));
+  assert.ok(verify.includes("identityBanned(c, 'university_id', u.uni_id)"));
+  assert.ok(verify.includes("identifier_type='email'") && verify.includes("identifier_type='university_id'"));
+  const resend = section(worker, 'async function authDeviceResend(c)', 'async function authDevices(c)');
+  assert.ok(resend.includes("identityBanned(c, 'email', u.email)"));
+  assert.ok(resend.includes("identityBanned(c, 'university_id', u.uni_id)"));
+  assert.ok(resend.includes("await sendOtp(c, u.email, 'new_device', u.name)"));
   assert.ok(verify.includes("sessionReply(c, u, { deviceTrusted: true }, ticket, trusted.id)"));
   const trusted = section(worker, 'async function trustedDevice(c, userId, rawToken)', 'let DUMMY_HASH');
   assert.ok(trusted.includes('user_id=? AND token_hash=? AND revoked_at IS NULL AND expires_at>?'));
