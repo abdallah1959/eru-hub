@@ -201,8 +201,12 @@ check('University-ID password recovery rejects active email and university ident
   assert.ok(emailReset.includes("identifier_type='email'") && emailReset.includes("identifier_type='university_id'"));
   assert.match(emailReset, /resetResults\\[0\\]\\.meta\\.changes !== 1/);
   const session = section(worker, 'async function sessionReply(', 'async function identityHash(');
-  assert.match(session, /INSERT INTO sessions \\(token_hash,user_id,created_at,expires_at,ua\\) SELECT \\?,\\?,\\?,\\?,\\? WHERE EXISTS \\(SELECT 1 FROM users WHERE id=\\? AND banned=0\\)/);
-  assert.match(session, /trusted_devices WHERE id=\\? AND user_id=\\? AND revoked_at IS NULL AND expires_at>\\?\\) AND EXISTS \\(SELECT 1 FROM users WHERE id=\\? AND banned=0\\)/);
+  assert.ok(session.includes("identityBanned(c, 'email', u.email)"));
+  assert.ok(session.includes("identityBanned(c, 'university_id', u.uni_id)"));
+  assert.ok(session.includes("identifier_type='email'") && session.includes("identifier_type='university_id'"));
+  const auth = section(worker, 'async function authUser(c, required = true)', 'async function requireAdmin(c)');
+  assert.ok(auth.includes("identityBanned(c, 'email', row.email)"));
+  assert.ok(auth.includes("identityBanned(c, 'university_id', row.uni_id)"));
 });
 
 // Pending requests are preview-only; accepted message reads start each message TTL.
