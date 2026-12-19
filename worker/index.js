@@ -300,7 +300,33 @@ async function authUser(c, required = true) {
   if (!u && required) throw new HttpError(401, 'auth');
   return u;
 }
+/* Admin APIs are cross-origin by design, so allow only the exact configured
+ * frontend Origin. Requests from non-browser clients without Origin remain
+ * supported; a browser request explicitly marked cross-site without Origin
+ * is rejected. Never treat CORS '*' as an authenticated admin trust origin. */
+async function assertTrustedAdminOrigin(c) {
+  const origin = c.req.headers.get('Origin');
+  const fetchSite = (c.req.headers.get('Sec-Fetch-Site') || '').toLowerCase();
+  const allowed = (c.env.ALLOWED_ORIGINS || 'https://abdallah1959.github.io')
+    .split(',').map(value => value.trim()).filter(value => value && value !== '*');
+  let rejected = false;
+  if (origin !== null) {
+    try {
+      rejected = origin === 'null' || new URL(origin).origin !== origin || !allowed.includes(origin);
+    } catch (_) {
+      rejected = true;
+    }
+  } else if (fetchSite === 'cross-site') {
+    rejected = true;
+  }
+  if (!rejected) return;
+  await sentinelEvent(c, 'csrf_rejected', 'high', null, {
+    method: c.req.method, route: new URL(c.req.url).pathname
+  });
+  throw new HttpError(403, 'origin');
+}
 async function requireAdmin(c) {
+  await assertTrustedAdminOrigin(c);
   const u = await authUser(c);
   if (!isAdminRole(u.role)) {
     await sentinelEvent(c, 'permission_denied', 'high', u.id, {
@@ -364,6 +390,7 @@ async function sentinelEvent(c, type, severity = 'medium', actorUserId = null, d
 }
 
 async function sentinelRequireOwner(c) {
+  await assertTrustedAdminOrigin(c);
   const u = await authUser(c);
   if (!u || u.role !== 'owner') {
     await sentinelEvent(c, 'admin_action_denied', 'high', u ? u.id : null, {
