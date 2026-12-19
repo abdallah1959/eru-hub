@@ -101,6 +101,11 @@ check('Notification, news and avatar destinations reject unsafe URL schemes and 
   assert.ok(core.includes('const href = safeHref(i.url) || \'#\''));
   assert.ok(core.includes('rel="noopener noreferrer"'));
   assert.ok(core.includes('const avatarHref = u && u.avatar ? safeHref(u.avatar) : \'\''));
+  const drive = section(worker, 'async function driveTick(env, ctxObj)', 'async function announceDriveBatch');
+  assert.ok(drive.includes('const driveId = encodeURIComponent(String(f.id || \'\'))'));
+  assert.ok(drive.includes('https://drive.google.com/drive/folders/${driveId}'));
+  assert.ok(drive.includes('https://drive.google.com/file/d/${driveId}/view'));
+  assert.ok(!drive.includes('f.webViewLink'), 'do not trust provider-supplied arbitrary webViewLink destinations');
 });
 check('API responses cannot cross an account/session switch', () => {
   const session = section(core, '/* ---------- session ---------- */', '/* ---------- toast ---------- */');
