@@ -293,11 +293,10 @@ CREATE INDEX IF NOT EXISTS idx_drive_audit_created
   ON drive_audit(created_at DESC);
 
 
--- Six-digit university IDs must be unique for new and pending accounts.
--- Before applying this migration to a database with existing users, run:
--- SELECT uni_id, COUNT(*) FROM users WHERE uni_id GLOB '[0-9][0-9][0-9][0-9][0-9][0-9]' GROUP BY uni_id HAVING COUNT(*) > 1;
--- Resolve any returned duplicates before creating the unique index.
-CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uni_id_six_unique
+-- Keep legacy duplicate university IDs intact. The Worker checks ownership
+-- before accepting any new or changed ID, while this non-unique index supports
+-- lookup and duplicate-review tooling without blocking the additive migration.
+CREATE INDEX IF NOT EXISTS idx_users_uni_id_six_lookup
   ON users(uni_id)
   WHERE length(uni_id)=6 AND uni_id GLOB '[0-9][0-9][0-9][0-9][0-9][0-9]';
 CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_registrations_uni_id_six_unique
