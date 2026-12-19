@@ -680,18 +680,27 @@ async function authVerify(c) {
     }
     if (u && (u.banned || u.email_verified)) throw new HttpError(u.banned ? 403 : 409, u.banned ? 'banned' : 'exists');
     const t = Date.now();
+    const emailHash = await identityHash(c, 'email', email);
+    const uniHash = await identityHash(c, 'university_id', pending.uni_id);
+    const emailAllowed = `NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email'
+      AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))`;
+    const uniAllowed = `NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id'
+      AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))`;
     const claim = c.env.DB.prepare(`UPDATE pending_registrations SET otp_hash='consumed'
       WHERE email=? AND otp_hash=? AND expires_at>?`).bind(email, verifiedOtpHash, t);
     const stmts = [claim];
     if (u) {
       stmts.push(c.env.DB.prepare(`UPDATE users SET name=?,pass_hash=?,uni_id=?,profile_done=1,email_verified=1
-        WHERE id=? AND email_verified=0 AND EXISTS (SELECT 1 FROM pending_registrations WHERE email=? AND otp_hash='consumed')`)
-        .bind(pending.name, pending.pass_hash, pending.uni_id, u.id, email));
+        WHERE id=? AND email_verified=0 AND banned=0
+          AND EXISTS (SELECT 1 FROM pending_registrations WHERE email=? AND otp_hash='consumed')
+          AND ${emailAllowed} AND ${uniAllowed}`)
+        .bind(pending.name, pending.pass_hash, pending.uni_id, u.id, email, emailHash, t, uniHash, t));
     } else {
       stmts.push(c.env.DB.prepare(`INSERT INTO users (email,email_verified,username,name,pass_hash,uni_id,role,profile_done,created_at)
         SELECT ?,1,?,?,?,?,'user',1,? WHERE EXISTS (SELECT 1 FROM pending_registrations WHERE email=? AND otp_hash='consumed')
-        AND NOT EXISTS (SELECT 1 FROM users WHERE email=?)`)
-        .bind(email, pending.username, pending.name, pending.pass_hash, pending.uni_id, t, email, email));
+        AND NOT EXISTS (SELECT 1 FROM users WHERE email=?)
+        AND ${emailAllowed} AND ${uniAllowed}`)
+        .bind(email, pending.username, pending.name, pending.pass_hash, pending.uni_id, t, email, email, emailHash, t, uniHash, t));
     }
     stmts.push(c.env.DB.prepare(`DELETE FROM otps WHERE email=? AND purpose='verify'
       AND EXISTS (SELECT 1 FROM pending_registrations WHERE email=? AND otp_hash='consumed')`).bind(email, email));
@@ -704,14 +713,27 @@ async function authVerify(c) {
       throw e;
     }
     if (!results[0] || !results[0].meta || results[0].meta.changes !== 1) throw new HttpError(400, 'otp');
+    if (!results[1] || !results[1].meta || results[1].meta.changes !== 1) {
+      const latest = await byEmail(c, email);
+      if ((latest && latest.banned) || await identityBanned(c, 'email', email) || await identityBanned(c, 'university_id', pending.uni_id)) throw new HttpError(403, 'banned');
+      throw new HttpError(409, 'verify_retry');
+    }
     u = await byEmail(c, email);
   } else {
     // Backward compatibility for unverified accounts created before this migration.
     if (!u) throw new HttpError(404, 'notfound');
     if (u.banned || await identityBanned(c, 'email', u.email) || await identityBanned(c, 'university_id', u.uni_id)) throw new HttpError(403, 'banned');
     if (u.email_verified) throw new HttpError(409, 'exists');
-    const result = await c.env.DB.prepare('UPDATE users SET email_verified=1 WHERE id=? AND email_verified=0').bind(u.id).run();
-    if (!result.meta || result.meta.changes !== 1) throw new HttpError(409, 'exists');
+    const emailHash = await identityHash(c, 'email', u.email);
+    const uniHash = await identityHash(c, 'university_id', u.uni_id);
+    const result = await c.env.DB.prepare(`UPDATE users SET email_verified=1 WHERE id=? AND email_verified=0 AND banned=0
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))`)
+      .bind(u.id, emailHash, Date.now(), uniHash, Date.now()).run();
+    if (!result.meta || result.meta.changes !== 1) {
+      if (await identityBanned(c, 'email', u.email) || await identityBanned(c, 'university_id', u.uni_id)) throw new HttpError(403, 'banned');
+      throw new HttpError(409, 'exists');
+    }
     await c.env.DB.prepare('DELETE FROM otps WHERE email=? AND purpose=?').bind(email, 'verify').run();
     u.email_verified = 1;
   }
