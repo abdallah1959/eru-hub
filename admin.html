@@ -170,12 +170,12 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
 
   /* ================= private message reports ================= */
   async function tDmReports() {
-    $('pane').innerHTML = '<div class="card2"><div class="row"><b>🔒 بلاغات الرسائل الخاصة</b><button class="e-btn sm" id="dm-reports-refresh">تحديث</button></div><p class="meta">لا يتم عرض أي محادثة هنا إلا إذا قام أحد أطرافها بإرسال بلاغ صريح. السياق المعروض محدود بالرسائل المحفوظة داخل البلاغ.</p><div id="dm-report-list"><div class="empty">جارٍ تحميل البلاغات…</div></div></div>';
-    const load = async () => {
-      const result = await call('/api/admin/dm/reports', { limit: 50 });
-      const rows = result.reports || [];
-      const labels = { open:'مفتوح', reviewing:'قيد المراجعة', resolved:'تمت المعالجة', dismissed:'مرفوض' };
-      $('dm-report-list').innerHTML = rows.length ? rows.map(r => {
+    $('pane').innerHTML = '<div class="card2"><div class="row"><b>🔒 بلاغات الرسائل الخاصة</b><button class="e-btn sm" id="dm-reports-refresh">تحديث</button></div><p class="meta">لا يتم عرض أي محادثة هنا إلا إذا قام أحد أطرافها بإرسال بلاغ صريح. السياق المعروض محدود بالرسائل المحفوظة داخل البلاغ.</p><div id="dm-report-list"><div class="empty">جارٍ تحميل البلاغات…</div></div><div class="acts" id="dm-report-pagination"></div></div>';
+    const list = $('dm-report-list'), pager = $('dm-report-pagination');
+    let before = 0, loading = false, hasMore = false, allRows = [];
+    const labels = { open:'مفتوح', reviewing:'قيد المراجعة', resolved:'تمت المعالجة', dismissed:'مرفوض' };
+    const render = () => {
+      list.innerHTML = allRows.length ? allRows.map(r => {
         const transitions = r.status === 'open'
           ? [['reviewing','قيد المراجعة'],['resolved','تمت المعالجة'],['dismissed','مرفوض']]
           : r.status === 'reviewing'
@@ -188,7 +188,10 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
           '<div class="acts">' + (isOwner() ? '<button class="e-btn sm" data-dm-view="' + Number(r.id) + '">عرض السياق المحدود</button>' : '<span class="meta">عرض محتوى البلاغ متاح للمالك فقط</span>') + (canReview ? '<select data-dm-status="' + Number(r.id) + '">' + opts + '</select><button class="e-btn sm" data-dm-save="' + Number(r.id) + '">حفظ الحالة</button>' : '<span class="meta">تم إغلاق البلاغ ولا يمكن تغيير حالته</span>') + '</div>' +
           '<div id="dm-context-' + Number(r.id) + '" hidden></div></article>';
       }).join('') : '<div class="empty">لا توجد بلاغات رسائل خاصة.</div>';
-      $('dm-report-list').querySelectorAll('[data-dm-view]').forEach(btn => btn.onclick = async () => {
+      pager.innerHTML = hasMore ? '<button class="e-btn sm" id="dm-reports-more"' + (loading ? ' disabled' : '') + '>تحميل بلاغات أقدم</button>' : (allRows.length ? '<span class="meta">تم عرض كل البلاغات المتاحة.</span>' : '');
+      const more = $('dm-reports-more');
+      if (more) more.onclick = () => load(true).catch(bad);
+      list.querySelectorAll('[data-dm-view]').forEach(btn => btn.onclick = async () => {
         const id = Number(btn.dataset.dmView), box = $('dm-context-' + id);
         if (!box.hidden) { box.hidden = true; box.innerHTML = ''; return; }
         btn.disabled = true;
@@ -201,15 +204,30 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
         } catch (e) { bad(e); }
         finally { btn.disabled = false; }
       });
-      $('dm-report-list').querySelectorAll('[data-dm-save]').forEach(btn => btn.onclick = async () => {
+      list.querySelectorAll('[data-dm-save]').forEach(btn => btn.onclick = async () => {
         const id = Number(btn.dataset.dmSave), card = btn.closest('article'), status = card.querySelector('[data-dm-status]').value;
         btn.disabled = true;
-        try { await call('/api/admin/dm/report/review', { reportId: id, status }); E.toast('تم تحديث حالة البلاغ ✅'); await load(); }
+        try { await call('/api/admin/dm/report/review', { reportId: id, status }); E.toast('تم تحديث حالة البلاغ ✅'); await load(false, true); }
         catch (e) { bad(e); }
         finally { btn.disabled = false; }
       });
     };
-    $('dm-reports-refresh').onclick = () => load().catch(bad);
+    const load = async (append = false, reset = false) => {
+      if (loading) return;
+      loading = true;
+      if (reset) { before = 0; allRows = []; hasMore = false; }
+      pager.innerHTML = '<span class="meta">جارٍ تحميل البلاغات…</span>';
+      try {
+        const result = await call('/api/admin/dm/reports', { limit: 50, ...(append && before ? { before } : {}) });
+        const rows = result.reports || [];
+        allRows = append ? allRows.concat(rows) : rows;
+        before = rows.length ? Number(rows[rows.length - 1].id) : before;
+        hasMore = rows.length === 50;
+        render();
+      } finally { loading = false; }
+      render();
+    };
+    $('dm-reports-refresh').onclick = () => load(false, true).catch(bad);
     await load();
   }
 
