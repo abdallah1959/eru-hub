@@ -383,6 +383,18 @@ check('First-time university ID assignment excludes IDs reserved by pending regi
   assert.ok(update.includes("FROM pending_registrations WHERE lower(uni_id)=lower(?) AND email<>?"));
   assert.ok(update.includes("AND NOT EXISTS (SELECT 1 FROM pending_registrations WHERE lower(uni_id)=lower(?) AND email<>?)"));
 });
+check('Expired pending registrations release their university IDs and stale verification OTPs', () => {
+  const register = section(worker, 'async function authRegister(c)', 'async function authVerify(c)');
+  assert.ok(register.includes("DELETE FROM otps WHERE purpose='verify' AND email IN"));
+  assert.ok(register.includes('SELECT email FROM pending_registrations WHERE expires_at<=?'));
+  assert.ok(register.includes('DELETE FROM pending_registrations WHERE expires_at<=?'));
+  assert.ok(register.indexOf('DELETE FROM pending_registrations WHERE expires_at<=?') < register.indexOf('const duplicateUni ='));
+  const complete = section(worker, 'async function authComplete(c)', '/* ===================== Google / GitHub sign-in ===================== */');
+  assert.ok(complete.includes('pr.expires_at>?'));
+  const update = section(worker, 'async function meUpdate(c)', 'function sniffImage(');
+  assert.ok(update.includes('email<>? AND expires_at>?'));
+  assert.ok(update.includes('email<>? AND expires_at>?'));
+});
 check('Registration race reports a taken university ID and cleans its OTP', () => {
   const register = section(worker, 'async function authRegister(', 'async function authVerify(');
   const cleanup = register.indexOf("DELETE FROM otps WHERE email=? AND purpose=? AND code_hash=?");
