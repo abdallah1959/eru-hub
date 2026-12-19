@@ -438,6 +438,7 @@ check('University ID disputes require email OTP, enforce one active dispute per 
   assert.ok(review.includes("await requireAdmin(c)"));
   assert.ok(review.includes("WHERE changes()=1"));
   assert.ok(review.includes("'uni_id.dispute.review'"));
+  assert.ok(review.includes("AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)"), 'audit insert must recheck live reviewer authority');
   assert.match(schema, /CREATE UNIQUE INDEX IF NOT EXISTS idx_uni_id_disputes_open_id/);
 });
 check('Login and recovery resist account enumeration and charge rate limits before lookup', () => {
@@ -1128,6 +1129,8 @@ check('Owner bootstrap and invited-admin role activation are audited with their 
   assert.ok(apply.includes("throw new HttpError(500,'audit_failed')"));
   const add = section(worker, 'async function adminAddAdmin(c)', 'async function adminRemoveInvite(c)');
   assert.ok(add.includes("'admin.add'"));
+  assert.ok(add.includes("AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)"), 'admin promotion audit must recheck live Owner authority');
+  assert.ok(add.includes(".bind(me.id,String(u.id),Date.now(),u.id,me.id)"), 'admin promotion audit bind values must match its live Owner guard');
   assert.ok(add.includes("'admin.invite'"));
   assert.ok(add.includes('DB.batch(['));
   assert.ok(add.includes("throw new HttpError(500, 'audit_failed')"));
@@ -1186,6 +1189,7 @@ check('Push announcement creation and its audit entry are atomic before queueing
   assert.ok(send.includes('CAST(id AS TEXT),?,? FROM announcements'));
   assert.ok(send.includes('WHERE changes()=1'));
   assert.ok(send.includes("JSON.stringify({topic:'news'})"), 'audit should retain announcement category only');
+  assert.ok(send.includes("AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)"), 'push audit must recheck live sender authority');
   assert.ok(!send.includes("JSON.stringify({title})"), 'announcement title may contain personal data and must not be copied to audit');
   assert.match(send, /throw new HttpError\(500,\s*'audit_failed'\)/);
   assert.ok(send.indexOf('DB.batch([') < send.indexOf('enqueuePush('));
@@ -1205,6 +1209,7 @@ check('Exam schedule upsert and its audit record are committed together', () => 
   assert.ok(save.includes('ON CONFLICT(id) DO UPDATE'));
   assert.ok(save.includes("'exams.update'"));
   assert.ok(save.includes('WHERE changes()=1'));
+  assert.ok(save.includes("AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)"), 'exam audit must recheck live editor authority');
   assert.match(save, /throw new HttpError\(500,\s*'audit_failed'\)/);
   assert.ok(!save.includes("await audit(c, me, 'exams.update'"));
 });
