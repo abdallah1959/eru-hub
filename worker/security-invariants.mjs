@@ -1237,7 +1237,7 @@ check('New-device OTPs are scoped to one browser challenge and cannot be replaye
   assert.ok(verify.includes("email=? AND purpose=? AND code_hash=? AND expires_at>?"));
   assert.ok(verify.includes(".bind(t, ch.id, t, signals.uaHash, u.email, otpPurpose, otpHash"));
   assert.ok(verify.includes("DELETE FROM otps WHERE email=? AND purpose=? AND code_hash=?"));
-  const resend = section(worker, 'async function authDeviceResend(c)', '/* Authenticated device inventory');
+  const resend = section(worker, 'async function authDeviceResend(c)', '// Authenticated device inventory:');
   assert.ok(resend.includes('SELECT id,user_id,challenge_hash FROM auth_challenges'));
   assert.ok(resend.includes("'new_device:' + ch.challenge_hash"));
   const mail = section(worker, 'async function sendOtp(c, email, purpose, name)', 'async function checkOtp(c, email, purpose, code, consume = true)');
