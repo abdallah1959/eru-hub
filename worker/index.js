@@ -1097,7 +1097,11 @@ async function authDeviceVerify(c) {
     throw new HttpError(400, 'challenge_expired');
   }
   const u = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(ch.user_id).first();
-  if (!u || u.banned || !u.email_verified) throw new HttpError(403, 'auth');
+  if (!u || u.banned || !u.email_verified ||
+      await identityBanned(c, 'email', u.email) ||
+      await identityBanned(c, 'university_id', u.uni_id)) throw new HttpError(403, 'auth');
+  const emailHash = await identityHash(c, 'email', u.email);
+  const uniHash = u.uni_id ? await identityHash(c, 'university_id', u.uni_id) : null;
   let otpHash;
   try { otpHash = await checkOtp(c, u.email, 'new_device', b.code, false); }
   catch (e) {
@@ -1108,15 +1112,19 @@ async function authDeviceVerify(c) {
   const claim = c.env.DB.prepare(`UPDATE auth_challenges SET consumed_at=?
     WHERE id=? AND consumed_at IS NULL AND expires_at>? AND ua_hash=?
     AND EXISTS (SELECT 1 FROM otps WHERE email=? AND purpose='new_device' AND code_hash=? AND expires_at>?)
-    AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)`)
-    .bind(t, ch.id, t, signals.uaHash, u.email, otpHash, t, u.id);
+    AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)
+    AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))
+    AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?)))`)
+    .bind(t, ch.id, t, signals.uaHash, u.email, otpHash, t, u.id, emailHash, t, uniHash, uniHash, t);
   const consumeOtp = c.env.DB.prepare(`DELETE FROM otps WHERE email=? AND purpose='new_device' AND code_hash=?`).bind(u.email, otpHash);
   const insertDevice = c.env.DB.prepare(`INSERT INTO trusted_devices
     (user_id,token_hash,label,ua_hash,first_ip_hash,last_ip_hash,first_seen,last_seen,expires_at,revoked_at)
     SELECT ?,?,?, ?,?,?, ?,?,?,NULL
     WHERE EXISTS (SELECT 1 FROM auth_challenges WHERE id=? AND consumed_at=?)
-      AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)`)
-    .bind(u.id, ch.device_token_hash, 'متصفح موثوق', signals.uaHash, signals.ipHash, signals.ipHash, t, t, t + 90 * 86400000, ch.id, t, u.id);
+      AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))
+      AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?)))`)
+    .bind(u.id, ch.device_token_hash, 'متصفح موثوق', signals.uaHash, signals.ipHash, signals.ipHash, t, t, t + 90 * 86400000, ch.id, t, u.id, emailHash, t, uniHash, uniHash, t);
   const results = await c.env.DB.batch([claim, consumeOtp, insertDevice]);
   if (!results[0]?.meta || results[0].meta.changes !== 1) throw new HttpError(400, 'challenge_expired');
   // A ticket is returned only to the browser that initiated this challenge.
@@ -1141,7 +1149,9 @@ async function authDeviceResend(c) {
     .bind(await sha256hex(challengeId), Date.now()).first();
   if (!ch) throw new HttpError(400, 'challenge_expired');
   const u = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(ch.user_id).first();
-  if (!u || u.banned || !u.email_verified) throw new HttpError(403, 'auth');
+  if (!u || u.banned || !u.email_verified ||
+      await identityBanned(c, 'email', u.email) ||
+      await identityBanned(c, 'university_id', u.uni_id)) throw new HttpError(403, 'auth');
   await sendOtp(c, u.email, 'new_device', u.name);
   await c.env.DB.prepare('UPDATE auth_challenges SET expires_at=? WHERE id=? AND user_id=? AND consumed_at IS NULL')
     .bind(Date.now() + 10 * 60e3, ch.id, u.id).run();
