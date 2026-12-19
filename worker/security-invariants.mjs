@@ -185,20 +185,24 @@ check('Drive sync audit is persisted before external work and finalized with its
   assert.match(tick, /catch\s*\(e\)\s*\{[\s\S]*?throw e;\s*\}/);
   assert.ok(!tick.includes('return { found: fresh.length, announced: made, known: seenCount }') || tick.indexOf('throw e;') < tick.indexOf('return { found: fresh.length, announced: made, known: seenCount }'));
 });
-check('University-ID password recovery has per-ID throttling and ban-safe session creation', () => {
+check('University-ID password recovery rejects active email and university identity bans', () => {
   const reset = section(worker, 'async function authResetByUni(', 'async function authReset(');
-  assert.match(reset, /identityHash\(c,'university_id',uni\)/);
-  assert.match(reset, /rate\(c,'reset-uni:'\+key,5,3600000\)/);
-  assert.match(reset, /UPDATE users SET pass_hash=\? WHERE id=\? AND uni_id=\? AND banned=0/);
-  assert.match(reset, /if\(!updated\|\|updated\.banned\) throw new HttpError/);
+  assert.match(reset, /identityHash\\(c,'university_id',uni\\)/);
+  assert.match(reset, /rate\\(c,'reset-uni:'\\+key,5,3600000\\)/);
+  assert.ok(reset.includes("identityBanned(c,'email',current.email)"));
+  assert.ok(reset.includes("identityBanned(c,'university_id',uni)"));
+  assert.ok(reset.includes("identifier_type='email'") && reset.includes("identifier_type='university_id'"));
+  assert.match(reset, /results\\[0\\]\\.meta\\.changes!==1/);
   const emailReset = section(worker, 'async function authReset(', 'async function authLogout(');
-  assert.match(emailReset, /identityHash\(c, 'email', email\)/);
-  assert.match(emailReset, /rate\(c, 'reset-email:' \+ emailKey, 5, 3600e3\)/);
-  assert.match(emailReset, /UPDATE users SET pass_hash=\?, email_verified=1 WHERE id=\? AND banned=0/);
-  assert.match(emailReset, /resetResults\[0\]\.meta\.changes !== 1/);
+  assert.match(emailReset, /identityHash\\(c, 'email', email\\)/);
+  assert.match(emailReset, /rate\\(c, 'reset-email:' \\+ emailKey, 5, 3600e3\\)/);
+  assert.ok(emailReset.includes("identityBanned(c, 'email', u.email)"));
+  assert.ok(emailReset.includes("identityBanned(c, 'university_id', u.uni_id)"));
+  assert.ok(emailReset.includes("identifier_type='email'") && emailReset.includes("identifier_type='university_id'"));
+  assert.match(emailReset, /resetResults\\[0\\]\\.meta\\.changes !== 1/);
   const session = section(worker, 'async function sessionReply(', 'async function identityHash(');
-  assert.match(session, /INSERT INTO sessions \(token_hash,user_id,created_at,expires_at,ua\) SELECT \?,\?,\?,\?,\? WHERE EXISTS \(SELECT 1 FROM users WHERE id=\? AND banned=0\)/);
-  assert.match(session, /trusted_devices WHERE id=\? AND user_id=\? AND revoked_at IS NULL AND expires_at>\?\) AND EXISTS \(SELECT 1 FROM users WHERE id=\? AND banned=0\)/);
+  assert.match(session, /INSERT INTO sessions \\(token_hash,user_id,created_at,expires_at,ua\\) SELECT \\?,\\?,\\?,\\?,\\? WHERE EXISTS \\(SELECT 1 FROM users WHERE id=\\? AND banned=0\\)/);
+  assert.match(session, /trusted_devices WHERE id=\\? AND user_id=\\? AND revoked_at IS NULL AND expires_at>\\?\\) AND EXISTS \\(SELECT 1 FROM users WHERE id=\\? AND banned=0\\)/);
 });
 
 // Pending requests are preview-only; accepted message reads start each message TTL.
