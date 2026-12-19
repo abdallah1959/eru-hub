@@ -88,9 +88,9 @@
   /* Only allow same-origin relative links or explicit HTTPS destinations. */
   function safeHref(value) {
     const raw = String(value == null ? '' : value).trim();
-    if (!raw || raw.startsWith('//') || /[\\u0000-\\u001f\\u007f]/.test(raw)) return '';
+    if (!raw || raw.startsWith('//') || /[\u0000-\u001f\u007f]/.test(raw)) return '';
     try {
-      const absoluteHttps = /^https:\\/\\//i.test(raw);
+      const absoluteHttps = /^https:\/\//i.test(raw);
       if (/^[a-z][a-z0-9+.-]*:/i.test(raw) && !absoluteHttps) return '';
       const url = new URL(raw, location.href);
       if (url.username || url.password) return '';
