@@ -974,7 +974,7 @@ check('OAuth authorization state and login codes are browser-bound and one-time'
 });
 check('Facebook OAuth requires mailbox OTP and does not resend to banned email identities', () => {
   const callback = section(worker, 'async function oauthCallback(c, provider)', '/* ===================== profile, avatars');
-  const verify = section(worker, 'async function oauthFacebookVerify(c)', 'async function oauthFacebookResend(c)');
+  const verify = section(worker, 'async function oauthFacebookVerify(c)', 'async function oauthCallback(c, provider)');
   const resend = section(worker, 'async function oauthFacebookResend(c)', '/* ===================== profile, avatars');
   assert.ok(callback.includes("sendOtp(c, p.email, purpose, p.name)"));
   assert.ok(verify.includes("checkOtp(c, pending.email, 'oauth_facebook:' + tokenHash, code)"));
