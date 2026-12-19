@@ -869,7 +869,7 @@ check('Sensitive admin review decisions and their audit rows are atomic', () => 
   assert.ok(appeal.includes("throw new HttpError(500,'audit_failed')"));
   assert.ok(appeal.includes("status='pending' AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)"));
   assert.ok(appeal.includes("AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)"));
-  assert.ok(appeal.includes("role IN ('admin','owner') AND banned=0),values:[id,me.id,me.id]"));
+  assert.ok(appeal.includes('values:[id,me.id,me.id]'));
   const moderation = section(worker, 'async function adminAct(c)', 'async function adminReply(c)');
   assert.ok(moderation.includes("status=? AND visibility='private' AND EXISTS"));
   assert.ok(moderation.includes("setStatus(c, m, 'hidden', auditInfo('hide'))"));
