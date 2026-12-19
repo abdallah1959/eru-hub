@@ -455,7 +455,7 @@ check('Post/reply creation and report counters are guarded against concurrent vi
   const create = section(worker, 'async function createMessage(c, kind)', 'async function report(c)');
   const report = section(worker, 'async function report(c)', 'async function deleteOwn(c)');
   assert.ok(create.includes('await c.env.DB.batch(statements)'));
-  assert.ok(create.includes("WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)"));
+  assert.ok(create.includes("WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0 AND role=?)"));
   assert.ok(create.includes("status='approved' AND visibility='public'"));
   assert.ok(create.includes("WHERE id=? AND changes()=1 AND status='approved' AND visibility='public'"));
   assert.ok(create.includes("Number(results[0].meta.changes)!==1"));
