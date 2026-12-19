@@ -420,6 +420,22 @@ check('University ID disputes require email OTP, enforce one active dispute per 
   assert.ok(review.includes("'uni_id.dispute.review'"));
   assert.match(schema, /CREATE UNIQUE INDEX IF NOT EXISTS idx_uni_id_disputes_open_id/);
 });
+check('Login and recovery resist account enumeration and charge rate limits before lookup', () => {
+  const login = section(worker, 'async function authLogin(c)', 'async function beginDeviceChallenge(c, u)');
+  const forgot = section(worker, 'async function authForgot(c)', 'async function authForgotByUni(c)');
+  const forgotUni = section(worker, 'async function authForgotByUni(c)', 'async function authResetByUni(c)');
+  const resend = section(worker, 'async function authResend(c)', 'async function authVerify(c)');
+  assert.ok(login.includes("throw new HttpError(401, 'bad')"));
+  assert.ok(!login.includes("'oauth_only'"));
+  assert.ok(forgot.indexOf("rate(c, 'forgotip:'") < forgot.indexOf('byEmail(c, email)'));
+  assert.ok(forgot.indexOf("'forgot-target:'") < forgot.indexOf('byEmail(c, email)'));
+  assert.ok(forgotUni.includes('return c.send({ok:true})'));
+  assert.ok(!forgotUni.includes('emailHint'));
+  assert.ok(resend.indexOf("rate(c, 'resendip:'") < resend.indexOf('byEmail(c, email)'));
+  assert.ok(resend.indexOf("'resend-target:'") < resend.indexOf('byEmail(c, email)'));
+  assert.ok(!resend.includes("throw new HttpError(409, 'exists')"));
+  assert.ok(account.includes("go('reset', { uniId: value, email: '', emailHint: '' })"));
+});
 check('Registration race reports a taken university ID and cleans its OTP', () => {
   const register = section(worker, 'async function authRegister(', 'async function authVerify(');
   const cleanup = register.indexOf("DELETE FROM otps WHERE email=? AND purpose=? AND code_hash=?");
