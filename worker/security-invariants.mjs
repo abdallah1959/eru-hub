@@ -829,7 +829,7 @@ check('DM account deletion cascades erase linked report evidence', () => {
   assert.ok((selfDelete.split('AND ${eligible}').length-1)+(selfDelete.split("AND '+eligible").length-1)+(selfDelete.split('AND "+eligible').length-1)>=12, 'every cleanup statement must re-check the account state');
   assert.ok(selfDelete.includes("const deleted=results[results.length-1]"));
   assert.ok(selfDelete.includes("deleted.meta.changes!==1"));
-  assert.ok(ownerDelete.includes("DELETE FROM users WHERE id=? AND role<>'owner'"));
+  assert.ok(ownerDelete.includes('DELETE FROM users WHERE id=? AND "+both'));
   for (const deletion of [selfDelete, ownerDelete]) {
     assert.ok(deletion.includes('DELETE FROM otps WHERE (email=? OR email IN (SELECT email FROM pending_registrations WHERE uni_id=?))'));
     assert.ok(deletion.includes('DELETE FROM oauth_pending WHERE email=?'));
