@@ -1041,10 +1041,10 @@ async function authReset(c) {
       AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id'
         AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?)))`)
       .bind(hash, u.id, emailKey, resetAt, uniHash, uniHash, resetAt),
-    c.env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id),
-    c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(resetAt, u.id),
-    c.env.DB.prepare('DELETE FROM push_subs WHERE user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)').bind(u.id,u.id),
-    c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND purpose='new_device' AND consumed_at IS NULL").bind(resetAt, u.id),
+    c.env.DB.prepare('DELETE FROM sessions WHERE user_id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(u.id,u.id,hash),
+    c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(resetAt,u.id,u.id,hash),
+    c.env.DB.prepare('DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(u.id,u.id,u.id,hash),
+    c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND purpose='new_device' AND consumed_at IS NULL AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)").bind(resetAt,u.id,u.id,hash),
     c.env.DB.prepare('DELETE FROM login_codes WHERE user_id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(u.id,u.id,hash),
     c.env.DB.prepare('DELETE FROM otps WHERE email=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(u.email,u.id,hash),
     c.env.DB.prepare('DELETE FROM oauth_pending WHERE email=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(u.email,u.id,hash)
