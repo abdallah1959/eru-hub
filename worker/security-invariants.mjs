@@ -146,9 +146,10 @@ check('Account bans invalidate outstanding OTP, OAuth and pending-registration c
     assert.ok(action.includes('DELETE FROM oauth_pending WHERE email=?'));
     assert.ok(action.includes('DELETE FROM pending_registrations WHERE (email=? OR uni_id=?)'));
     assert.ok(action.includes("EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)"));
+    const ban = action.indexOf("case 'ban':");
+    const otpCleanup = action.indexOf('DELETE FROM otps', ban);
+    assert.ok(ban >= 0 && otpCleanup > ban, 'credential cleanup must run inside the ban branch');
   }
-  assert.ok(users.indexOf('DELETE FROM otps') < users.indexOf("case 'unban':"));
-  assert.ok(moderation.indexOf('DELETE FROM otps') < moderation.indexOf("case 'ban':") || moderation.includes("case 'ban':"));
 });
 
 check('Owner role mutations recheck live authority inside each database write', () => {
