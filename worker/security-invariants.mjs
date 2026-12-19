@@ -873,6 +873,10 @@ check('Sensitive admin review decisions and their audit rows are atomic', () => 
   const moderation = section(worker, 'async function adminAct(c)', 'async function adminReply(c)');
   assert.ok(moderation.includes("status=? AND visibility='private' AND EXISTS"));
   assert.ok(moderation.includes("setStatus(c, m, 'hidden', auditInfo('hide'))"));
+  const dmReview = section(worker, 'async function dmAdminReviewReport(c)', 'async function dmAdminReport(c)');
+  assert.ok(dmReview.includes("role IN ('admin','owner') AND banned=0"));
+  assert.ok(dmReview.includes("INSERT INTO audit"));
+  assert.ok(dmReview.includes("WHERE changes()=1"));
   const dispute = section(worker, 'async function adminUniIdDisputeReview(c)', 'async function authForgotByUni(c)');
   assert.ok(dispute.includes('await c.env.DB.batch(['));
   assert.ok(dispute.includes("INSERT INTO audit"));
