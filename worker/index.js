@@ -988,7 +988,7 @@ async function uniIdDisputeSubmit(c) {
 }
 async function adminUniIdDisputes(c) {
   const me=await requireAdmin(c),b=await bodyOf(c),limit=Math.max(1,Math.min(toInt(b.limit)||50,100)),before=toInt(b.before);
-  const rows=await c.env.DB.prepare("SELECT id,uni_id,reporter_email,reporter_name,reason,status,admin_note,created_at,updated_at,reviewed_by,reviewed_at FROM uni_id_disputes WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT ?")
+  const rows=await c.env.DB.prepare("SELECT id,uni_id,reporter_email,reporter_name,reason,status,admin_note,created_at FROM uni_id_disputes WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT ?")
     .bind(before,before,limit).all();
   const owner=me.role==='owner';
   return c.send({ok:true,disputes:(rows.results||[]).map(r=>{const {uni_id,reporter_email,...safe}=r;return {...safe,uniId:owner?uni_id:'••••'+uni_id.slice(-2),email:owner?reporter_email:maskEmail(reporter_email)};})});
@@ -3121,7 +3121,7 @@ async function appealSubmit(c) {
 async function adminAppeals(c) {
   const me=await requireAdmin(c);
   const b=await bodyOf(c),limit=Math.max(1,Math.min(toInt(b.limit)||50,100)),before=toInt(b.before);
-  const r=await c.env.DB.prepare("SELECT id,user_id,email,reason,status,admin_note,created_at,updated_at,reviewed_by,reviewed_at FROM ban_appeals WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT ?").bind(before,before,limit).all();
+  const r=await c.env.DB.prepare("SELECT id,user_id,email,reason,status,admin_note,created_at FROM ban_appeals WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT ?").bind(before,before,limit).all();
   return c.send({ok:true,appeals:(r.results||[]).map(x=>({...x,email:me.role==='owner'?x.email:maskEmail(x.email)}))});
 }
 async function adminAppealReview(c) {
@@ -3541,12 +3541,12 @@ async function dmAdminReport(c) {
   const me=await sentinelRequireOwner(c);
   const b=await bodyOf(c),id=toInt(b.reportId);
   if(!id) throw new HttpError(400,'report');
-  const r=await c.env.DB.prepare("SELECT id,conversation_id,reporter_user_id,message_id,reason,snapshot_json,status,created_at,reviewed_at,reviewed_by FROM dm_reports WHERE id=?").bind(id).first();
+  const r=await c.env.DB.prepare("SELECT message_id,snapshot_json FROM dm_reports WHERE id=?").bind(id).first();
   if(!r) throw new HttpError(404,'report_not_found');
   let snapshot={}; try{snapshot=JSON.parse(r.snapshot_json||'{}');}catch(_){}
   // Record access to user-reported message content without copying any message text to the audit log.
   await auditRequired(c,me,'dm.report.view',String(id),{hasReportedMessage:!!r.message_id});
-  return c.send({ok:true,report:{...r,snapshot}});
+  return c.send({ok:true,report:{snapshot}});
 }
 
 async function dmCleanupTick(env) {
