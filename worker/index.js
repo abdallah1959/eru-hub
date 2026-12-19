@@ -2858,11 +2858,14 @@ async function adminAddAdmin(c) {
   }
   if (!isEmail(id)) throw new HttpError(404, 'notfound');
   const inviteTime=Date.now();
+  // Keep the invitation address in the operational invite table, not in the audit log.
+  // A keyed identity hash allows correlation without retaining the raw email in audit.target.
+  const inviteAuditTarget='email_hmac:'+await identityHash(c,'email',id);
   const inviteResults = await DB.batch([
     DB.prepare(`INSERT OR REPLACE INTO admin_invites (email,invited_by,created_at)
       SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)`).bind(id, me.id, inviteTime, me.id),
     DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'admin.invite',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)")
-      .bind(me.id,id,inviteTime,me.id)
+      .bind(me.id,inviteAuditTarget,inviteTime,me.id)
   ]);
   if (!inviteResults[0]?.meta || inviteResults[0].meta.changes !== 1) throw new HttpError(409, 'role_changed');
   if (!inviteResults[1]?.meta || inviteResults[1].meta.changes !== 1) throw new HttpError(500, 'audit_failed');
@@ -2874,11 +2877,12 @@ async function adminRemoveInvite(c) {
   const b = await bodyOf(c);
   const email=oneLine(b.email).toLowerCase();
   const removeTime=Date.now();
+  const inviteAuditTarget='email_hmac:'+await identityHash(c,'email',email);
   const results=await c.env.DB.batch([
     c.env.DB.prepare(`DELETE FROM admin_invites WHERE email=?
       AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)`).bind(email, me.id),
     c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'admin.invite.remove',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)")
-      .bind(me.id,email,removeTime,me.id)
+      .bind(me.id,inviteAuditTarget,removeTime,me.id)
   ]);
   const result=results[0];
   if (!result?.meta) throw new HttpError(409, 'role_changed');
@@ -2899,7 +2903,7 @@ async function adminPushSend(c) {
     DB.prepare("INSERT INTO announcements (kind,title,body,url,created_at,created_by) SELECT 'news',?,?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
       .bind(title,body,url,createdAt,me.id,me.id),
     DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'push.send',CAST(id AS TEXT),?,? FROM announcements WHERE changes()=1 AND created_by=? AND created_at=? AND kind='news' ORDER BY id DESC LIMIT 1")
-      .bind(me.id,JSON.stringify({title}).slice(0,500),createdAt,me.id,createdAt)
+      .bind(me.id,JSON.stringify({topic:'news'}),createdAt,me.id,createdAt)
   ]);
   if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(500,'announcement_failed');
   if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
