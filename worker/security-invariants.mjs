@@ -304,6 +304,16 @@ check('Six-digit IDs are unique for users and pending registrations', () => {
   assert.match(schema, /CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uni_id_six_unique/);
   assert.match(schema, /CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_registrations_uni_id_six_unique/);
 });
+check('First-time university ID assignment rechecks identity bans and account status inside SQL', () => {
+  const complete = section(worker, 'async function authComplete(c)', '/* ===================== Google / GitHub sign-in ===================== */');
+  assert.ok(complete.includes("identifier_type='university_id'"));
+  assert.ok(complete.includes('identifier_hash=? AND active=1'));
+  assert.ok(complete.includes('WHERE id=? AND banned=0'));
+  const update = section(worker, 'async function meUpdate(c)', 'function sniffImage(');
+  assert.ok(update.includes('newUniHash'));
+  assert.ok(update.includes('AND identifier_hash=? AND active=1'));
+  assert.ok(update.includes('WHERE id=? AND banned=0'));
+});
 check('Registration race reports a taken university ID and cleans its OTP', () => {
   const register = section(worker, 'async function authRegister(', 'async function authVerify(');
   const cleanup = register.indexOf("DELETE FROM otps WHERE email=? AND purpose=? AND code_hash=?");
