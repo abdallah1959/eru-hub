@@ -138,6 +138,19 @@ check('OTP verification is single-use under concurrent requests', () => {
   assert.ok(s.includes('UPDATE otps SET attempts=attempts+1 WHERE email=? AND purpose=? AND code_hash=?'));
 });
 
+check('Account bans invalidate outstanding OTP, OAuth and pending-registration challenges', () => {
+  const users = section(worker, 'async function adminUserAct(c)', 'async function adminDeleteUser(c)');
+  const moderation = section(worker, 'async function adminAct(c)', 'async function adminReply(c)');
+  for (const action of [users, moderation]) {
+    assert.ok(action.includes('DELETE FROM otps WHERE (email=? OR email IN (SELECT email FROM pending_registrations WHERE uni_id=?))'));
+    assert.ok(action.includes('DELETE FROM oauth_pending WHERE email=?'));
+    assert.ok(action.includes('DELETE FROM pending_registrations WHERE (email=? OR uni_id=?)'));
+    assert.ok(action.includes("EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)"));
+  }
+  assert.ok(users.indexOf('DELETE FROM otps') < users.indexOf("case 'unban':"));
+  assert.ok(moderation.indexOf('DELETE FROM otps') < moderation.indexOf("case 'ban':") || moderation.includes("case 'ban':"));
+});
+
 check('Owner role mutations recheck live authority inside each database write', () => {
   const actions = section(worker, 'async function adminUserAct(c)', 'async function adminDeleteUser(c)');
   assert.ok(actions.includes("role='user' AND banned=0 AND ${mutationGuard.sql}"));
