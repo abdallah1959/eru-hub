@@ -402,6 +402,24 @@ check('Scheduled cleanup removes expired pending registrations and their verific
   assert.ok(cleanup.includes('SELECT email FROM pending_registrations WHERE expires_at<=?'));
   assert.ok(cleanup.includes(".bind(t)"));
 });
+check('University ID disputes require email OTP, enforce one active dispute per ID and protect reporter identity', () => {
+  const request = section(worker, 'async function uniIdDisputeRequest(c)', 'async function uniIdDisputeSubmit(c)');
+  const submit = section(worker, 'async function uniIdDisputeSubmit(c)', 'async function adminUniIdDisputes(c)');
+  const listing = section(worker, 'async function adminUniIdDisputes(c)', 'async function adminUniIdDisputeReview(c)');
+  const review = section(worker, 'async function adminUniIdDisputeReview(c)', '/* ---------- notifications ---------- */');
+  assert.ok(request.includes("rate(c,'uni-dispute-id:'+key,3,86400000"));
+  assert.ok(request.includes("sendOtp(c,email,'uni_dispute:'+key)"));
+  assert.ok(submit.includes("checkOtp(c,email,'uni_dispute:'+hash,code)"));
+  assert.ok(submit.includes("status IN ('pending','reviewing')"));
+  assert.ok(submit.includes('INSERT INTO uni_id_disputes'));
+  assert.ok(listing.includes("await requireAdmin(c)"));
+  assert.ok(listing.includes("owner?uni_id:'••••'+uni_id.slice(-2)"));
+  assert.ok(listing.includes("owner?reporter_email:maskEmail(reporter_email)"));
+  assert.ok(review.includes("await requireAdmin(c)"));
+  assert.ok(review.includes("WHERE changes()=1"));
+  assert.ok(review.includes("'uni_id.dispute.review'"));
+  assert.match(schema, /CREATE UNIQUE INDEX IF NOT EXISTS idx_uni_id_disputes_open_id/);
+});
 check('Registration race reports a taken university ID and cleans its OTP', () => {
   const register = section(worker, 'async function authRegister(', 'async function authVerify(');
   const cleanup = register.indexOf("DELETE FROM otps WHERE email=? AND purpose=? AND code_hash=?");
