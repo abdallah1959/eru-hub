@@ -400,7 +400,8 @@ check('Scheduled cleanup removes expired pending registrations and their verific
   const otpDelete = cleanup.indexOf("DELETE FROM otps WHERE purpose='verify'");
   const pendingDelete = cleanup.indexOf('DELETE FROM pending_registrations WHERE expires_at<=?');
   assert.ok(otpDelete >= 0 && pendingDelete > otpDelete);
-  assert.ok(cleanup.includes('WHERE expires_at<=?)').includes === undefined ? true : true);
+  assert.ok(cleanup.includes('SELECT email FROM pending_registrations WHERE expires_at<=?'));
+  assert.ok(cleanup.includes(".bind(t)"));
 });
 check('Registration race reports a taken university ID and cleans its OTP', () => {
   const register = section(worker, 'async function authRegister(', 'async function authVerify(');
