@@ -448,7 +448,24 @@ check('Post reactions are atomic, derived from reaction rows and recheck public 
   assert.ok(reaction.includes("p.status='approved' AND p.visibility='public'"));
   assert.ok(reaction.includes("WHERE id=? AND status='approved' AND visibility='public'"));
   assert.ok(reaction.includes("Number(results[1].meta.changes) !== 1"));
+  assert.ok(reaction.includes('ELSE 0 END)'));
   assert.ok(!reaction.includes("SELECT emoji FROM reactions WHERE message_id=? AND device_hash=?"));
+});
+check('Private user data, notifications and self-service mutations are scoped to the authenticated user', () => {
+  const avatar = section(worker, 'async function avatarGet(c)', 'async function meDelete(c)');
+  const card = section(worker, 'async function userCard(c)', '/* ===================== the wall:');
+  const notifications = section(worker, 'async function notificationsList(c)', 'async function dmPrivacyGet(c)');
+  const ownDelete = section(worker, 'async function deleteOwn(c)', '/* ---------- moderation helpers ---------- */');
+  const privacy = section(worker, 'async function dmPrivacySave(c)', 'async function dmNotificationPrefsGet(c)');
+  assert.ok(avatar.includes("privacy.profile_visibility === 'private'"));
+  assert.ok(avatar.includes('viewer.id !== id && !isAdminRole(viewer.role)'));
+  assert.ok(avatar.includes("'Cache-Control': 'private, no-store'"));
+  assert.ok(card.includes("privacy.profile_visibility === 'private'"));
+  assert.ok(card.includes("privacy.show_uni_id ? (u.uni_id || '') : ''"));
+  assert.ok(notifications.includes('WHERE user_id=?'));
+  assert.ok(notifications.includes('WHERE id=? AND user_id=?'));
+  assert.ok(ownDelete.includes('m.user_id !== me.id'));
+  assert.ok(privacy.includes('.bind(me.id,show,pv,dp,t)'));
 });
 check('Registration race reports a taken university ID and cleans its OTP', () => {
   const register = section(worker, 'async function authRegister(', 'async function authVerify(');
