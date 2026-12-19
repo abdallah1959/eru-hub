@@ -386,8 +386,9 @@ async function sentinelList(c) {
   if (severity) { where.push('severity = ?'); args.push(severity); }
   if (type) { where.push('event_type = ?'); args.push(type); }
   args.push(limit);
-  const rows = await c.env.DB.prepare(`SELECT id,event_type,severity,actor_user_id,country,region,path,
-    request_id,details_json,created_at,reviewed_at,reviewed_by FROM security_events
+  // Return only fields rendered by the Owner security panel; keep internal actor/request IDs server-side.
+  const rows = await c.env.DB.prepare(`SELECT id,event_type,severity,country,region,path,
+    details_json,created_at,reviewed_at FROM security_events
     WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT ?`).bind(...args).all();
   const stats = await c.env.DB.prepare(`SELECT COUNT(*) AS total,
     SUM(CASE WHEN reviewed_at IS NULL THEN 1 ELSE 0 END) AS unreviewed,
