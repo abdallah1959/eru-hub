@@ -22,7 +22,11 @@ function section(source, start, end) {
   return source.slice(a, b);
 }
 const checks = [];
-function check(name, fn) { fn(); checks.push(name); }
+function check(name, fn) {
+  const result = fn();
+  if (result && typeof result.then === 'function') checks.push(result.then(() => name));
+  else checks.push(name);
+}
 
 check('Privileged API mutations reject untrusted browser Origins and cross-site requests without Origin', async () => {
   const helper = section(worker, 'async function assertTrustedAdminOrigin(c)', 'async function requireAdmin(c)');
@@ -37,7 +41,7 @@ check('Privileged API mutations reject untrusted browser Origins and cross-site 
     sentinelEvent: async (...args) => { sandbox.events.push(args); },
     events: []
   };
-  vm.runInNewContext(helper + '\\nglobalThis.checkOrigin = assertTrustedAdminOrigin;', sandbox);
+  vm.runInNewContext(helper + '\nglobalThis.checkOrigin = assertTrustedAdminOrigin;', sandbox);
   const make = (origin, site, allow='https://eru-hub-staging-qa.pages.dev') => ({
     req: { headers: { get: name => name === 'Origin' ? origin : name === 'Sec-Fetch-Site' ? site : null }, method: 'POST' },
     env: { ALLOWED_ORIGINS: allow }, url: 'https://worker.example/api/admin/user-delete'
@@ -52,7 +56,7 @@ check('Privileged API mutations reject untrusted browser Origins and cross-site 
   assert.ok(sandbox.events.length >= 4, 'rejected origins should be recorded in Security Sentinel');
   const adminGate = section(worker, 'async function requireAdmin(c)', '/* ===================== security sentinel');
   const ownerGate = section(worker, 'async function sentinelRequireOwner(c)', 'async function sentinelList(c)');
-  assert.ok(adminGate.startsWith('async function requireAdmin(c) {\\n  await assertTrustedAdminOrigin(c);'));
+  assert.ok(adminGate.startsWith('async function requireAdmin(c) {\n  await assertTrustedAdminOrigin(c);'));
   assert.ok(ownerGate.includes('await assertTrustedAdminOrigin(c);'));
 });
 
@@ -1334,5 +1338,6 @@ check('New-device OTPs are scoped to one browser challenge and cannot be replaye
   assert.ok(mail.includes("purpose.startsWith('new_device:')"));
 });
 
-console.log(`Security invariant checks passed: ${checks.length}`);
-for (const name of checks) console.log(`- ${name}`);
+const passedChecks = await Promise.all(checks);
+console.log(`Security invariant checks passed: ${passedChecks.length}`);
+for (const name of passedChecks) console.log(`- ${name}`);
