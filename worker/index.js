@@ -1257,15 +1257,28 @@ async function oauthUser(c, provider, p) {
   // Never auto-link an existing account unless the provider explicitly verified this email.
   if (!p || p.emailVerified !== true || typeof p.email !== 'string' || !p.email.trim()) throw new HttpError(403, 'noemail');
   const DB = c.env.DB;
+  const emailHash = await identityHash(c, 'email', p.email);
+  if (await identityBanned(c, 'email', p.email)) throw new HttpError(403, 'banned');
   const ident = await DB.prepare('SELECT user_id FROM identities WHERE provider=? AND provider_id=?').bind(provider, p.id).first();
   let u = ident ? await DB.prepare('SELECT * FROM users WHERE id=?').bind(ident.user_id).first() : await byEmail(c, p.email);
   // A stale identity mapping must never fall through to email-based account linking.
   if (ident && !u) throw new HttpError(403, 'noemail');
+  if (u && u.banned) throw new HttpError(403, 'banned');
   if (provider === 'facebook' && ident && u && String(u.email || '').toLowerCase() !== String(p.email || '').toLowerCase()) throw new HttpError(409, 'identity_email_mismatch');
   if (u) {
-    if (!u.email_verified) { await DB.prepare('UPDATE users SET email_verified=1 WHERE id=?').bind(u.id).run(); u.email_verified = 1; }
+    if (!u.email_verified) {
+      const verified = await DB.prepare(`UPDATE users SET email_verified=1 WHERE id=? AND banned=0
+        AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=?
+          AND active=1 AND (expires_at IS NULL OR expires_at>?))`).bind(u.id, emailHash, Date.now()).run();
+      if (!verified.meta || verified.meta.changes !== 1) throw new HttpError(403, 'banned');
+      u.email_verified = 1;
+    }
     if (!ident) {
-      await DB.prepare('INSERT OR IGNORE INTO identities (provider,provider_id,user_id,created_at) VALUES (?,?,?,?)').bind(provider, p.id, u.id, Date.now()).run();
+      await DB.prepare(`INSERT OR IGNORE INTO identities (provider,provider_id,user_id,created_at)
+        SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)
+        AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=?
+          AND active=1 AND (expires_at IS NULL OR expires_at>?))`)
+        .bind(provider, p.id, u.id, Date.now(), u.id, emailHash, Date.now()).run();
       const linked = await DB.prepare('SELECT user_id FROM identities WHERE provider=? AND provider_id=?').bind(provider, p.id).first();
       // INSERT OR IGNORE can lose a uniqueness race; only continue if this provider ID
       // is actually linked to the account selected by the verified email.
@@ -1294,12 +1307,16 @@ async function oauthUser(c, provider, p) {
           (email,email_verified,username,name,role,profile_done,created_at)
           SELECT ?,1,?,?,?,0,?
           WHERE NOT EXISTS (SELECT 1 FROM identities WHERE provider=? AND provider_id=?)
-            AND NOT EXISTS (SELECT 1 FROM users WHERE email=?)`)
-          .bind(p.email, username, safeName, 'user', now, provider, p.id, p.email),
+            AND NOT EXISTS (SELECT 1 FROM users WHERE email=?)
+            AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=?
+              AND active=1 AND (expires_at IS NULL OR expires_at>?))`)
+          .bind(p.email, username, safeName, 'user', now, provider, p.id, p.email, emailHash, now),
         DB.prepare(`INSERT OR IGNORE INTO identities (provider,provider_id,user_id,created_at)
-          SELECT ?,?,id,? FROM users WHERE email=?
-            AND NOT EXISTS (SELECT 1 FROM identities WHERE provider=? AND provider_id=?)`)
-          .bind(provider, p.id, now, p.email, provider, p.id)
+          SELECT ?,?,id,? FROM users WHERE email=? AND banned=0
+            AND NOT EXISTS (SELECT 1 FROM identities WHERE provider=? AND provider_id=?)
+            AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=?
+              AND active=1 AND (expires_at IS NULL OR expires_at>?))`)
+          .bind(provider, p.id, now, p.email, provider, p.id, emailHash, now)
       ]);
     } catch (e) {
       // A uniqueness race may be recoverable if the winning request has committed.
