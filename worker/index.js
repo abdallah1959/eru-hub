@@ -1858,9 +1858,6 @@ async function react(c) {
   const id = toInt(b.id), want = b.emoji == null ? null : String(b.emoji), dh = 'u' + me.id;
   if (want !== null && !EMOJIS.includes(want)) throw new HttpError(400, 'bad');
   if (!id) throw new HttpError(404, 'notfound');
-  const visible = `EXISTS (SELECT 1 FROM messages m LEFT JOIN messages p ON p.id=m.parent_id
-    WHERE m.id=messages.id AND m.status='approved' AND m.visibility='public'
-      AND (m.parent_id IS NULL OR (p.status='approved' AND p.visibility='public')))`;
   const statements = [];
   if (want === null) {
     statements.push(c.env.DB.prepare(`DELETE FROM reactions WHERE message_id=? AND device_hash=?
