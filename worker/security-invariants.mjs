@@ -503,13 +503,15 @@ check('Open dispute reports are unique per university-ID hash', () => {
   assert.match(schema, /WHERE status IN \('pending','reviewing'\)/);
 });
 
-check('Reactions and public reports cannot target replies whose parent thread is hidden or private', () => {
+check('Reactions and public reports recheck parent-thread visibility inside their SQL writes', () => {
   const reaction = section(worker, 'async function react(c)', 'async function report(c)');
   const report = section(worker, 'async function report(c)', 'async function deleteOwn(c)');
-  assert.match(reaction, /p\.status AS parent_status,p\.visibility AS parent_visibility/);
-  assert.match(reaction, /m\.parent_id && \(m\.parent_status !== 'approved' \|\| m\.parent_visibility !== 'public'\)/);
-  assert.match(report, /p\.status AS parent_status,p\.visibility AS parent_visibility/);
-  assert.match(report, /m\.parent_id && \(m\.parent_status !== 'approved' \|\| m\.parent_visibility !== 'public'\)/);
+  assert.ok(reaction.includes('LEFT JOIN messages p ON p.id=m.parent_id'));
+  assert.ok(reaction.includes("p.status='approved' AND p.visibility='public'"));
+  assert.ok(reaction.includes('WHERE p.id=messages.parent_id AND p.status='));
+  assert.ok(report.includes('LEFT JOIN messages p ON p.id=m.parent_id'));
+  assert.ok(report.includes("p.status='approved' AND p.visibility='public'"));
+  assert.ok(report.includes('INSERT OR IGNORE INTO reports'));
 });
 check('Public reply listing and quote previews exclude non-public replies', () => {
   const replies = section(worker, 'async function repliesList(c)', 'async function whatsNew(c)');
