@@ -1423,6 +1423,7 @@ async function oauthFacebookResend(c) {
   const pending = await c.env.DB.prepare("SELECT email,name FROM oauth_pending WHERE token_hash=? AND provider='facebook' AND expires_at>?")
     .bind(tokenHash, Date.now()).first();
   if (!pending) throw new HttpError(400, 'oauth_pending_expired');
+  if (await identityBanned(c, 'email', pending.email)) throw new HttpError(403, 'banned');
   const emailKey = await identityHash(c, 'email', pending.email);
   await rate(c, 'oauth-facebook-email:' + emailKey, 3, 3600000, 'otp_slow');
   await sendOtp(c, pending.email, 'oauth_facebook:' + tokenHash, pending.name);
