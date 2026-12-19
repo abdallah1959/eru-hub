@@ -2401,7 +2401,8 @@ async function driveTick(env, ctxObj) {
         if (known) { seenCount++; continue; }
         const isFolder = f.mimeType === 'application/vnd.google-apps.folder';
         const p = (f.parents && f.parents[0]) ? await drivePath(env, f.parents[0], roots, ctr) : null;
-        const driveId = encodeURIComponent(String(f.id || ''));\n        if (!driveId) continue;\n        const link = isFolder ? `https://drive.google.com/drive/folders/${driveId}` : `https://drive.google.com/file/d/${driveId}/view`;
+        const driveId = encodeURIComponent(String(f.id || ''));
+        if (!driveId) continue;\n        const link = isFolder ? `https://drive.google.com/drive/folders/${driveId}` : `https://drive.google.com/file/d/${driveId}/view`;
         await env.DB.prepare('INSERT OR REPLACE INTO drive_files (file_id,name,is_folder,path,link,seen_at) VALUES (?,?,?,?,?,?)').bind(f.id, f.name, isFolder ? 1 : 0, p ? p.names.join(' › ') : null, link, Date.now()).run();
         if (p) fresh.push({ id: f.id, name: f.name, isFolder, path: p.names, top: p.top, link });
       }
