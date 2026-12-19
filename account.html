@@ -80,7 +80,7 @@
     ar: {
       t_login: 'أهلاً بيك تاني 👋', s_login: 'سجّل دخولك عشان تكتب وتتفاعل وتوصلك الإشعارات', t_register: 'انضم لمجتمع ERU ✨', s_register: 'حساب واحد لكل حاجة في الموقع',
       login: 'دخول', register: 'إنشاء حساب', id: 'البريد أو اسم المستخدم', pw: 'كلمة المرور', name: 'الاسم', uni: 'رقم الجامعة (ID)', email: 'البريد الإلكتروني', forgot: 'نسيت كلمة المرور؟', appeal: 'طلب مراجعة إيقاف الحساب',
-      or: 'أو كمّل بـ', google: 'المتابعة بجوجل', github: 'المتابعة بجيت هب', create: 'إنشاء الحساب', dispute: 'رقم الجامعة مستخدم؟ قدّم بلاغ مراجعة للإدارة.', uniHint: 'بيظهر للإدارة بس، ومبيظهرش لحد تاني.', pwHint: '8 حروف على الأقل.',
+      or: 'أو كمّل بـ', google: 'المتابعة بجوجل', github: 'المتابعة بجيت هب', facebook: 'المتابعة بفيسبوك', create: 'إنشاء الحساب', dispute: 'رقم الجامعة مستخدم؟ قدّم بلاغ مراجعة للإدارة.', uniHint: 'بيظهر للإدارة بس، ومبيظهرش لحد تاني.', pwHint: '8 حروف على الأقل.',
       m0: 'ضعيفة', m1: 'ضعيفة', m2: 'متوسطة', m3: 'قوية', m4: 'ممتازة 💪', show: 'إظهار', hide: 'إخفاء',
       t_verify: 'اكتب الرمز اللي وصلك 📬', s_verify: 'بعتنا رمز من 6 أرقام على', mailHint: 'لو مش لاقي الرسالة في صندوق الوارد (Inbox)، راجع الرسائل غير المرغوب فيها (Spam / Junk)، فقد تكون وصلت هناك. ولو لسه موصلتش، استنى دقيقة قبل إعادة إرسال الرمز.', t_fb_verify: 'تأكيد البريد لإكمال دخول Facebook', s_fb_verify: 'بعتنا رمز تأكيد على', resend: 'إعادة إرسال الرمز', resendIn: n => `إعادة الإرسال بعد ${n} ثانية`, change: 'غيّر البريد', verify: 'تأكيد', checking: 'بنتأكد…',
       t_forgot: 'نسيت كلمة المرور؟ 🔑', s_forgot: 'اكتب البريد أو رقم الجامعة لاستعادة الحساب', recover: 'البريد الإلكتروني أو رقم الجامعة', recoverSent: 'لو الرقم مرتبط بحساب، بعتنا رمز للبريد المسجل:', send: 'ابعتلي الرمز', back: '← رجوع للدخول',
@@ -288,8 +288,8 @@ function vFacebookVerify() {
       ev.preventDefault(); err(''); const value = $('em').value.trim(), b = $('go'); busy(b, true);
       try {
         if (/^[0-9]{6}$/.test(value)) {
-          const r = await E.api('/api/auth/forgot-id', { uniId: value, cf: S.cf });
-          go('reset', { uniId: value, email: '', emailHint: r.emailHint || '' });
+          await E.api('/api/auth/forgot-id', { uniId: value, cf: S.cf });
+          go('reset', { uniId: value, email: '', emailHint: '' });
         } else {
           const em = value.toLowerCase(); if (!/^\S+@\S+\.\S+$/.test(em)) { busy(b, false); return err(d('e_email')); }
           await E.api('/api/auth/forgot', { email: em, cf: S.cf });

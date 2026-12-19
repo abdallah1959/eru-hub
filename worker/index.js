@@ -264,9 +264,23 @@ async function authUser(c, required = true) {
     const hash = await sha256hex(tok), now = Date.now();
     const row = await c.env.DB.prepare(
       `SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?`).bind(hash, now).first();
-    if (row && !row.banned) {
+    const identityRestricted = !!(row && !row.banned &&
+      (await identityBanned(c, 'email', row.email) ||
+       await identityBanned(c, 'university_id', row.uni_id)));
+    if (row && !row.banned && !identityRestricted) {
       u = row;
     } else {
+      if (identityRestricted) {
+        // A newly restricted identity must not regain an old session/device after
+        // the restriction expires or is reviewed. Force a fresh authentication.
+        await c.env.DB.batch([
+          c.env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(row.id),
+          c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(now, row.id),
+          c.env.DB.prepare('DELETE FROM push_subs WHERE user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)').bind(row.id, row.id),
+          c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL").bind(now, row.id),
+          c.env.DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(row.id)
+        ]);
+      }
       // Expired sessions must not leave their last device's private push route active.
       const expired = await c.env.DB.prepare(`SELECT s.user_id,l.device_id FROM sessions s
         LEFT JOIN session_device_links l ON l.session_hash=s.token_hash
@@ -286,7 +300,33 @@ async function authUser(c, required = true) {
   if (!u && required) throw new HttpError(401, 'auth');
   return u;
 }
+/* Admin APIs are cross-origin by design, so allow only the exact configured
+ * frontend Origin. Requests from non-browser clients without Origin remain
+ * supported; a browser request explicitly marked cross-site without Origin
+ * is rejected. Never treat CORS '*' as an authenticated admin trust origin. */
+async function assertTrustedAdminOrigin(c) {
+  const origin = c.req.headers.get('Origin');
+  const fetchSite = (c.req.headers.get('Sec-Fetch-Site') || '').toLowerCase();
+  const allowed = (c.env.ALLOWED_ORIGINS || 'https://abdallah1959.github.io')
+    .split(',').map(value => value.trim()).filter(value => value && value !== '*');
+  let rejected = false;
+  if (origin !== null) {
+    try {
+      rejected = origin === 'null' || new URL(origin).origin !== origin || !allowed.includes(origin);
+    } catch (_) {
+      rejected = true;
+    }
+  } else if (fetchSite === 'cross-site') {
+    rejected = true;
+  }
+  if (!rejected) return;
+  await sentinelEvent(c, 'csrf_rejected', 'high', null, {
+    method: c.req.method, route: new URL(c.req.url).pathname
+  });
+  throw new HttpError(403, 'origin');
+}
 async function requireAdmin(c) {
+  await assertTrustedAdminOrigin(c);
   const u = await authUser(c);
   if (!isAdminRole(u.role)) {
     await sentinelEvent(c, 'permission_denied', 'high', u.id, {
@@ -350,6 +390,7 @@ async function sentinelEvent(c, type, severity = 'medium', actorUserId = null, d
 }
 
 async function sentinelRequireOwner(c) {
+  await assertTrustedAdminOrigin(c);
   const u = await authUser(c);
   if (!u || u.role !== 'owner') {
     await sentinelEvent(c, 'admin_action_denied', 'high', u ? u.id : null, {
@@ -372,8 +413,9 @@ async function sentinelList(c) {
   if (severity) { where.push('severity = ?'); args.push(severity); }
   if (type) { where.push('event_type = ?'); args.push(type); }
   args.push(limit);
-  const rows = await c.env.DB.prepare(`SELECT id,event_type,severity,actor_user_id,country,region,path,
-    request_id,details_json,created_at,reviewed_at,reviewed_by FROM security_events
+  // Return only fields rendered by the Owner security panel; keep internal actor/request IDs server-side.
+  const rows = await c.env.DB.prepare(`SELECT id,event_type,severity,country,region,path,
+    details_json,created_at,reviewed_at FROM security_events
     WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT ?`).bind(...args).all();
   const stats = await c.env.DB.prepare(`SELECT COUNT(*) AS total,
     SUM(CASE WHEN reviewed_at IS NULL THEN 1 ELSE 0 END) AS unreviewed,
@@ -390,9 +432,10 @@ async function sentinelReview(c) {
   const t=Date.now();
   const results = await c.env.DB.batch([
     c.env.DB.prepare(`UPDATE security_events SET reviewed_at=?, reviewed_by=?
-      WHERE id=? AND reviewed_at IS NULL`).bind(t, owner.id, id),
-    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM security_events WHERE id=? AND reviewed_at=? AND reviewed_by=?)")
-      .bind(owner.id,'security.event.review',String(id),null,t,id,t,owner.id)
+      WHERE id=? AND reviewed_at IS NULL
+        AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)`).bind(t, owner.id, id, owner.id),
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM security_events WHERE id=? AND reviewed_at=? AND reviewed_by=?) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)")
+      .bind(owner.id,'security.event.review',String(id),null,t,id,t,owner.id,owner.id)
   ]);
   const reviewed=!!(results[0]?.meta?.changes);
   if(reviewed&&!results[1]?.meta?.changes) throw new HttpError(500,'audit_failed');
@@ -437,17 +480,33 @@ async function applyRole(c, u) {
   const email = String(u.email || '').toLowerCase();
   if (!u.email_verified) return u;
   if (ownerEmails(c.env).map(x => String(x).toLowerCase()).includes(email)) {
-    await DB.prepare("UPDATE users SET role='owner' WHERE id=? AND lower(email)=? AND role!='owner'").bind(u.id, email).run();
+    const promotedAt=Date.now();
+    const results=await DB.batch([
+      DB.prepare("UPDATE users SET role='owner' WHERE id=? AND lower(email)=? AND role!='owner' AND email_verified=1 AND banned=0").bind(u.id, email),
+      DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT NULL,'owner.bootstrap',?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)")
+        .bind(String(u.id),JSON.stringify({source:'owner_email'}),promotedAt,u.id)
+    ]);
+    if(Number(results[0]?.meta?.changes)===1&&Number(results[1]?.meta?.changes)!==1)
+      throw new HttpError(500,'audit_failed');
   } else {
-    await DB.batch([
+    const acceptedAt=Date.now();
+    const results=await DB.batch([
       DB.prepare(`UPDATE users SET role='admin'
-        WHERE id=? AND lower(email)=? AND role='user'
+        WHERE id=? AND lower(email)=? AND role='user' AND email_verified=1 AND banned=0
           AND EXISTS (SELECT 1 FROM admin_invites WHERE lower(email)=?)`).bind(u.id, email, email),
+      DB.prepare(`INSERT INTO audit (user_id,action,target,meta,created_at)
+        SELECT (SELECT invited_by FROM admin_invites WHERE lower(email=?)), 'admin.invite.accept', ?, ?, ?
+        WHERE changes()=1
+          AND EXISTS (SELECT 1 FROM users WHERE id=? AND lower(email)=? AND role='admin' AND banned=0)
+          AND EXISTS (SELECT 1 FROM admin_invites WHERE lower(email=?))`)
+        .bind(email,String(u.id),JSON.stringify({source:'admin_invite'}),acceptedAt,u.id,email,email),
       DB.prepare(`DELETE FROM admin_invites
         WHERE lower(email)=? AND EXISTS (
           SELECT 1 FROM users WHERE id=? AND lower(email)=? AND role='admin'
         )`).bind(email, u.id, email)
     ]);
+    if(Number(results[0]?.meta?.changes)===1&&Number(results[1]?.meta?.changes)!==1)
+      throw new HttpError(500,'audit_failed');
   }
   const current = await DB.prepare('SELECT role FROM users WHERE id=?').bind(u.id).first();
   if (current) u.role = current.role;
@@ -502,7 +561,7 @@ async function sendOtp(c, email, purpose, name) {
   }
   const copy = purpose === 'verify'
     ? { subject: 'تأكيد البريد الإلكتروني — ERU Hub', title: 'أكّد بريدك الإلكتروني', body: `أهلاً ${name || ''}، اكتب الرمز ده في الموقع عشان نأكد إن البريد بتاعك.` }
-    : purpose === 'new_device'
+    : purpose.startsWith('new_device:')
       ? { subject: 'تسجيل دخول من جهاز جديد — ERU Hub', title: 'تأكيد جهاز جديد', body: `أهلاً ${name || ''}، فيه محاولة تسجيل دخول لحسابك من متصفح أو جهاز جديد. استخدم الرمز داخل ERU Hub لو إنت صاحب المحاولة.` }
       : purpose === 'appeal'
         ? { subject: 'طلب مراجعة إيقاف الحساب — ERU Hub', title: 'تأكيد طلب المراجعة', body: 'استخدم الرمز ده لتأكيد ملكيتك للبريد وإرسال طلب مراجعة إيقاف الحساب.' }
@@ -541,16 +600,28 @@ async function checkOtp(c, email, purpose, code, consume = true) {
 }
 
 async function sessionReply(c, u, extra, trustedToken, trustedDeviceId) {
+  if (!u || u.banned || await identityBanned(c, 'email', u.email) || await identityBanned(c, 'university_id', u.uni_id))
+    throw new HttpError(403, 'banned');
+  const emailHash = await identityHash(c, 'email', u.email);
+  const uniHash = u.uni_id ? await identityHash(c, 'university_id', u.uni_id) : null;
   await applyRole(c, u);
   const token = randomToken(32), t = Date.now(), sessionHash = await sha256hex(token);
   const expires = t + LIM.sessionDays * 86400000;
   const ua = (c.req.headers.get('User-Agent') || '').slice(0, 120);
   const statements = trustedDeviceId ? [
-    c.env.DB.prepare('INSERT INTO sessions (token_hash,user_id,created_at,expires_at,ua) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM trusted_devices WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>?) AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)').bind(sessionHash, u.id, t, expires, ua, trustedDeviceId, u.id, t, u.id),
+    c.env.DB.prepare(`INSERT INTO sessions (token_hash,user_id,created_at,expires_at,ua) SELECT ?,?,?,?,?
+      WHERE EXISTS (SELECT 1 FROM trusted_devices WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>?)
+      AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))
+      AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?)))`)
+      .bind(sessionHash, u.id, t, expires, ua, trustedDeviceId, u.id, t, u.id, emailHash, t, uniHash, uniHash, t),
     c.env.DB.prepare('INSERT INTO session_device_links (session_hash,device_id,created_at) SELECT ?,id,? FROM trusted_devices WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>? AND EXISTS (SELECT 1 FROM sessions WHERE token_hash=? AND user_id=?)').bind(sessionHash, t, trustedDeviceId, u.id, t, sessionHash, u.id),
     c.env.DB.prepare('UPDATE users SET last_login=? WHERE id=?').bind(t, u.id)
   ] : [
-    c.env.DB.prepare('INSERT INTO sessions (token_hash,user_id,created_at,expires_at,ua) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)').bind(sessionHash, u.id, t, expires, ua, u.id),
+    c.env.DB.prepare(`INSERT INTO sessions (token_hash,user_id,created_at,expires_at,ua) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))
+      AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?)))`)
+      .bind(sessionHash, u.id, t, expires, ua, u.id, emailHash, t, uniHash, uniHash, t),
     c.env.DB.prepare('UPDATE users SET last_login=? WHERE id=?').bind(t, u.id)
   ];
   const saved = await c.env.DB.batch(statements);
@@ -625,6 +696,15 @@ async function authRegister(c) {
   checkPasswordPolicy(b.password, email);
   await rate(c, 'reg:' + clientIp(c), 8, 3600e3);
 
+  // Expired pending registrations must not reserve a university ID forever.
+  // Remove their verification OTPs and rows before checking uniqueness.
+  const registrationNow = Date.now();
+  await c.env.DB.batch([
+    c.env.DB.prepare(`DELETE FROM otps WHERE purpose='verify' AND email IN
+      (SELECT email FROM pending_registrations WHERE expires_at<=?)`).bind(registrationNow),
+    c.env.DB.prepare('DELETE FROM pending_registrations WHERE expires_at<=?').bind(registrationNow)
+  ]);
+
   if (await identityBanned(c, 'email', email) || await identityBanned(c, 'university_id', uni)) throw new HttpError(403, 'banned');
   const duplicateUni = await c.env.DB.prepare(`SELECT 1 FROM users WHERE uni_id=? AND email<>? UNION ALL SELECT 1 FROM pending_registrations WHERE uni_id=? AND email<>? LIMIT 1`).bind(uni, email, uni, email).first();
   if (duplicateUni) throw new HttpError(409, 'uni_id_taken');
@@ -680,18 +760,27 @@ async function authVerify(c) {
     }
     if (u && (u.banned || u.email_verified)) throw new HttpError(u.banned ? 403 : 409, u.banned ? 'banned' : 'exists');
     const t = Date.now();
+    const emailHash = await identityHash(c, 'email', email);
+    const uniHash = await identityHash(c, 'university_id', pending.uni_id);
+    const emailAllowed = `NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email'
+      AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))`;
+    const uniAllowed = `NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id'
+      AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))`;
     const claim = c.env.DB.prepare(`UPDATE pending_registrations SET otp_hash='consumed'
       WHERE email=? AND otp_hash=? AND expires_at>?`).bind(email, verifiedOtpHash, t);
     const stmts = [claim];
     if (u) {
       stmts.push(c.env.DB.prepare(`UPDATE users SET name=?,pass_hash=?,uni_id=?,profile_done=1,email_verified=1
-        WHERE id=? AND email_verified=0 AND EXISTS (SELECT 1 FROM pending_registrations WHERE email=? AND otp_hash='consumed')`)
-        .bind(pending.name, pending.pass_hash, pending.uni_id, u.id, email));
+        WHERE id=? AND email_verified=0 AND banned=0
+          AND EXISTS (SELECT 1 FROM pending_registrations WHERE email=? AND otp_hash='consumed')
+          AND ${emailAllowed} AND ${uniAllowed}`)
+        .bind(pending.name, pending.pass_hash, pending.uni_id, u.id, email, emailHash, t, uniHash, t));
     } else {
       stmts.push(c.env.DB.prepare(`INSERT INTO users (email,email_verified,username,name,pass_hash,uni_id,role,profile_done,created_at)
         SELECT ?,1,?,?,?,?,'user',1,? WHERE EXISTS (SELECT 1 FROM pending_registrations WHERE email=? AND otp_hash='consumed')
-        AND NOT EXISTS (SELECT 1 FROM users WHERE email=?)`)
-        .bind(email, pending.username, pending.name, pending.pass_hash, pending.uni_id, t, email, email));
+        AND NOT EXISTS (SELECT 1 FROM users WHERE email=?)
+        AND ${emailAllowed} AND ${uniAllowed}`)
+        .bind(email, pending.username, pending.name, pending.pass_hash, pending.uni_id, t, email, email, emailHash, t, uniHash, t));
     }
     stmts.push(c.env.DB.prepare(`DELETE FROM otps WHERE email=? AND purpose='verify'
       AND EXISTS (SELECT 1 FROM pending_registrations WHERE email=? AND otp_hash='consumed')`).bind(email, email));
@@ -704,14 +793,27 @@ async function authVerify(c) {
       throw e;
     }
     if (!results[0] || !results[0].meta || results[0].meta.changes !== 1) throw new HttpError(400, 'otp');
+    if (!results[1] || !results[1].meta || results[1].meta.changes !== 1) {
+      const latest = await byEmail(c, email);
+      if ((latest && latest.banned) || await identityBanned(c, 'email', email) || await identityBanned(c, 'university_id', pending.uni_id)) throw new HttpError(403, 'banned');
+      throw new HttpError(409, 'verify_retry');
+    }
     u = await byEmail(c, email);
   } else {
     // Backward compatibility for unverified accounts created before this migration.
     if (!u) throw new HttpError(404, 'notfound');
     if (u.banned || await identityBanned(c, 'email', u.email) || await identityBanned(c, 'university_id', u.uni_id)) throw new HttpError(403, 'banned');
     if (u.email_verified) throw new HttpError(409, 'exists');
-    const result = await c.env.DB.prepare('UPDATE users SET email_verified=1 WHERE id=? AND email_verified=0').bind(u.id).run();
-    if (!result.meta || result.meta.changes !== 1) throw new HttpError(409, 'exists');
+    const emailHash = await identityHash(c, 'email', u.email);
+    const uniHash = await identityHash(c, 'university_id', u.uni_id);
+    const result = await c.env.DB.prepare(`UPDATE users SET email_verified=1 WHERE id=? AND email_verified=0 AND banned=0
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))`)
+      .bind(u.id, emailHash, Date.now(), uniHash, Date.now()).run();
+    if (!result.meta || result.meta.changes !== 1) {
+      if (await identityBanned(c, 'email', u.email) || await identityBanned(c, 'university_id', u.uni_id)) throw new HttpError(403, 'banned');
+      throw new HttpError(409, 'exists');
+    }
     await c.env.DB.prepare('DELETE FROM otps WHERE email=? AND purpose=?').bind(email, 'verify').run();
     u.email_verified = 1;
   }
@@ -725,17 +827,27 @@ async function authResend(c) {
   const email = oneLine(b.email).toLowerCase();
   const purpose = b.purpose === 'reset' ? 'reset' : 'verify';
   if (!isEmail(email)) throw new HttpError(400, 'email');
+  // Apply identical quotas before account lookup, including unknown addresses.
+  await rate(c, 'resendip:' + clientIp(c), 20, 3600e3, 'otp_slow');
+  await rate(c, 'resend-target:' + await identityHash(c, 'email', email), 5, 3600e3, 'otp_slow');
   const u = await byEmail(c, email);
   if (purpose === 'reset') {
-    if (u && !u.banned) await sendOtp(c, email, purpose, u.name);
-  } else if (u && !u.banned && !u.email_verified) {
-    await sendOtp(c, email, 'verify', u.name);
+    if (u && !u.banned && !await identityBanned(c, 'email', u.email) && !await identityBanned(c, 'university_id', u.uni_id)) {
+      try { await sendOtp(c, email, purpose, u.name); }
+      catch (_) {}
+    }
+  } else if (u && !u.banned && !u.email_verified &&
+      !await identityBanned(c, 'email', u.email) && !await identityBanned(c, 'university_id', u.uni_id)) {
+    try { await sendOtp(c, email, 'verify', u.name); }
+    catch (_) {}
   } else if (!u) {
     const pending = await c.env.DB.prepare('SELECT name FROM pending_registrations WHERE email=? AND expires_at>?').bind(email, Date.now()).first();
     if (pending) {
-      const otp = await sendOtp(c, email, 'verify', pending.name);
-      await c.env.DB.prepare('UPDATE pending_registrations SET otp_hash=?,attempts=0,expires_at=?,resend_after=?,updated_at=? WHERE email=?')
-        .bind(otp.hash, otp.expiresAt, Date.now() + 45000, Date.now(), email).run();
+      try {
+        const otp = await sendOtp(c, email, 'verify', pending.name);
+        await c.env.DB.prepare('UPDATE pending_registrations SET otp_hash=?,attempts=0,expires_at=?,resend_after=?,updated_at=? WHERE email=? AND expires_at>?')
+          .bind(otp.hash, otp.expiresAt, Date.now() + 45000, Date.now(), email, Date.now()).run();
+      } catch (_) {}
     }
   }
   return c.send({ ok: true });
@@ -780,17 +892,21 @@ async function authLogin(c) {
   if (!u || !u.pass_hash) {
     DUMMY_HASH = DUMMY_HASH || await hashPassword('dummy-password-for-timing', c.env);
     await verifyPassword(pw, DUMMY_HASH, c.env);
-    if (!u || u.pass_hash) await sentinelEvent(c, 'login_failed', 'medium', null, { reason: 'invalid_credentials' });
-    throw new HttpError(401, u && !u.pass_hash ? 'oauth_only' : 'bad');
+    await sentinelEvent(c, 'login_failed', 'medium', null, { reason: 'invalid_credentials' });
+    // Keep unknown usernames/emails and OAuth-only accounts indistinguishable
+    // until the user proves account control through a separate recovery flow.
+    throw new HttpError(401, 'bad');
   }
   const v = await verifyPassword(pw, u.pass_hash, c.env);
   if (!v.ok) {
     await sentinelEvent(c, 'login_failed', 'medium', null, { reason: 'invalid_credentials' });
     throw new HttpError(401, 'bad');
   }
-  if (u.banned) throw new HttpError(403, 'banned');
+  if (u.banned || await identityBanned(c, 'email', u.email) || await identityBanned(c, 'university_id', u.uni_id))
+    throw new HttpError(403, 'banned');
   if (!u.email_verified) {
-    try { await sendOtp(c, u.email, 'verify', u.name); } catch (e) { if (!(e instanceof HttpError)) throw e; }
+    try { await sendOtp(c, u.email, 'verify', u.name); }
+    catch (e) { if (!(e instanceof HttpError)) throw e; }
     throw new HttpError(403, 'unverified', { email: u.email });
   }
 
@@ -806,13 +922,15 @@ async function beginDeviceChallenge(c, u) {
   const ticketHash = await sha256hex(deviceTicket);
   const signals = await clientSignalHashes(c);
   const t = Date.now();
-  await c.env.DB.prepare(`INSERT INTO auth_challenges
+  const challengeSaved=await c.env.DB.prepare(`INSERT INTO auth_challenges
     (challenge_hash,user_id,device_token_hash,ip_hash,ua_hash,purpose,attempts,expires_at,created_at)
-    VALUES (?,?,?,?,?,'new_device',0,?,?)`)
-    .bind(challengeHash, u.id, ticketHash, signals.ipHash, signals.uaHash, t + 10 * 60e3, t).run();
+    SELECT ?,?,?,?,?, 'new_device',0,?,?
+    WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)`)
+    .bind(challengeHash, u.id, ticketHash, signals.ipHash, signals.uaHash, t + 10 * 60e3, t, u.id).run();
+  if(Number(challengeSaved.meta&&challengeSaved.meta.changes)!==1) throw new HttpError(403,'banned');
   await sentinelEvent(c, 'new_device_challenge', 'medium', u.id, { reason: 'untrusted_device' });
   try {
-    await sendOtp(c, u.email, 'new_device', u.name);
+    await sendOtp(c, u.email, 'new_device:' + challengeHash, u.name);
   } catch (e) {
     await c.env.DB.prepare('DELETE FROM auth_challenges WHERE challenge_hash=?').bind(challengeHash).run();
     throw e;
@@ -827,10 +945,13 @@ async function authForgot(c) {
   await captcha(c, b.cf);
   const email = oneLine(b.email).toLowerCase();
   if (!isEmail(email)) throw new HttpError(400, 'email');
+  // Quotas are charged before lookup so unknown and registered addresses behave alike.
+  await rate(c, 'forgotip:' + clientIp(c), 10, 3600e3, 'otp_slow');
+  await rate(c, 'forgot-target:' + await identityHash(c, 'email', email), 5, 3600e3, 'otp_slow');
   const u = await byEmail(c, email);
-  if (u && !u.banned) {
+  if (u && !u.banned && !await identityBanned(c, 'email', u.email) && !await identityBanned(c, 'university_id', u.uni_id)) {
     try { await sendOtp(c, email, 'reset', u.name); }
-    catch (e) { if (!(e instanceof HttpError) || e.code === 'mail' || e.code === 'mail_unconfigured') throw e; }
+    catch (_) {}
   }
   return c.send({ ok: true });   // same answer whether or not the account exists
 }
@@ -867,7 +988,7 @@ async function uniIdDisputeSubmit(c) {
 }
 async function adminUniIdDisputes(c) {
   const me=await requireAdmin(c),b=await bodyOf(c),limit=Math.max(1,Math.min(toInt(b.limit)||50,100)),before=toInt(b.before);
-  const rows=await c.env.DB.prepare("SELECT id,uni_id,reporter_email,reporter_name,reason,status,admin_note,created_at,updated_at,reviewed_by,reviewed_at FROM uni_id_disputes WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT ?")
+  const rows=await c.env.DB.prepare("SELECT id,uni_id,reporter_email,reporter_name,reason,status,admin_note,created_at FROM uni_id_disputes WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT ?")
     .bind(before,before,limit).all();
   const owner=me.role==='owner';
   return c.send({ok:true,disputes:(rows.results||[]).map(r=>{const {uni_id,reporter_email,...safe}=r;return {...safe,uniId:owner?uni_id:'••••'+uni_id.slice(-2),email:owner?reporter_email:maskEmail(reporter_email)};})});
@@ -881,8 +1002,8 @@ async function adminUniIdDisputeReview(c) {
   const results=await c.env.DB.batch([
     c.env.DB.prepare("UPDATE uni_id_disputes SET status=?,admin_note=?,updated_at=?,reviewed_by=?,reviewed_at=? WHERE id=? AND "+from+" AND EXISTS (SELECT 1 FROM users WHERE id=? AND "+actorRole+" AND banned=0)")
       .bind(status,note,t,me.id,t,id,me.id),
-    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM uni_id_disputes WHERE id=? AND status=? AND reviewed_by=? AND reviewed_at=? AND updated_at=?)")
-      .bind(me.id,'uni_id.dispute.review',String(id),JSON.stringify({status}).slice(0,500),t,id,status,me.id,t,t)
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM uni_id_disputes WHERE id=? AND status=? AND reviewed_by=? AND reviewed_at=? AND updated_at=?) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(me.id,'uni_id.dispute.review',String(id),JSON.stringify({status}).slice(0,500),t,id,status,me.id,t,t,me.id)
   ]);
   if(!results[0]||!results[0].meta||results[0].meta.changes!==1) {
     const row=await c.env.DB.prepare("SELECT status FROM uni_id_disputes WHERE id=?").bind(id).first();
@@ -900,11 +1021,14 @@ async function authForgotByUni(c) {
   await rate(c,'forgot-uni-ip:'+clientIp(c),5,3600000);
   await rate(c,'forgot-uni:'+key,3,3600000);
   const u=await c.env.DB.prepare("SELECT id,email,name,banned,email_verified FROM users WHERE uni_id=? LIMIT 1").bind(uni).first();
-  if(u&&!u.banned&&u.email_verified) {
+  const eligible = !!(u && !u.banned && u.email_verified &&
+    !await identityBanned(c, 'email', u.email) && !await identityBanned(c, 'university_id', uni));
+  if(eligible) {
     try { await sendOtp(c,u.email,'uni_reset',u.name); }
-    catch(e) { if(!(e instanceof HttpError)||e.code==='mail'||e.code==='mail_unconfigured') throw e; }
+    catch(_) {}
   }
-  return c.send({ok:true,emailHint:u&&!u.banned&&u.email_verified?maskEmail(u.email):null});
+  // Never reveal whether a university ID exists or disclose its registered email.
+  return c.send({ok:true});
 }
 async function authResetByUni(c) {
   const b=await bodyOf(c),uni=validUni(b.uniId),key=await identityHash(c,'university_id',uni);
@@ -915,19 +1039,30 @@ async function authResetByUni(c) {
   checkPasswordPolicy(b.password,u.email);
   await checkOtp(c,u.email,'uni_reset',b.code);
   const current=await c.env.DB.prepare("SELECT * FROM users WHERE id=? AND uni_id=?").bind(u.id,uni).first();
-  if(!current||current.banned) throw new HttpError(400,'otp');
+  if(!current||current.banned || await identityBanned(c,'email',current.email) || await identityBanned(c,'university_id',uni))
+    throw new HttpError(403,'banned');
+  const emailHash=await identityHash(c,'email',current.email);
+  const uniHash=await identityHash(c,'university_id',uni);
   const hash=await hashPassword(b.password,c.env),resetAt=Date.now();
-  await c.env.DB.batch([
-    c.env.DB.prepare('UPDATE users SET pass_hash=? WHERE id=? AND uni_id=? AND banned=0').bind(hash,u.id,uni),
-    c.env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id),
-    c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(resetAt,u.id),
-     c.env.DB.prepare('UPDATE push_subs SET user_id=NULL WHERE user_id=?').bind(u.id),
-    c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND purpose='new_device' AND consumed_at IS NULL").bind(resetAt,u.id),
-    c.env.DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(u.id)
+  const results=await c.env.DB.batch([
+    c.env.DB.prepare(`UPDATE users SET pass_hash=? WHERE id=? AND uni_id=? AND banned=0
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=?
+        AND active=1 AND (expires_at IS NULL OR expires_at>?))
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id' AND identifier_hash=?
+        AND active=1 AND (expires_at IS NULL OR expires_at>?))`)
+      .bind(hash,u.id,uni,emailHash,resetAt,uniHash,resetAt),
+    c.env.DB.prepare('DELETE FROM sessions WHERE user_id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(u.id,u.id,hash),
+    c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(resetAt,u.id,u.id,hash),
+    c.env.DB.prepare('DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(u.id,u.id,u.id,hash),
+    c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)").bind(resetAt,u.id,u.id,hash),
+    c.env.DB.prepare('DELETE FROM login_codes WHERE user_id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(u.id,u.id,hash),
+    c.env.DB.prepare('DELETE FROM otps WHERE email=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(current.email,u.id,hash),
+    c.env.DB.prepare('DELETE FROM oauth_pending WHERE email=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(current.email,u.id,hash)
   ]);
-  const updated=await c.env.DB.prepare('SELECT banned FROM users WHERE id=? AND uni_id=?').bind(u.id,uni).first();
-  if(!updated||updated.banned) throw new HttpError(400,'otp');
-  return sessionReply(c,current);
+  if(!results[0]?.meta || results[0].meta.changes!==1) throw new HttpError(403,'banned');
+  const updated=await c.env.DB.prepare('SELECT * FROM users WHERE id=? AND uni_id=? AND banned=0').bind(u.id,uni).first();
+  if(!updated) throw new HttpError(403,'banned');
+  return sessionReply(c,updated);
 }
 async function authReset(c) {
   const b = await bodyOf(c);
@@ -939,16 +1074,25 @@ async function authReset(c) {
   await checkOtp(c, email, 'reset', b.code);
   const u = await byEmail(c, email);
   if (!u) throw new HttpError(404, 'notfound');
-  if (u.banned) throw new HttpError(403, 'banned');
+  if (u.banned || await identityBanned(c, 'email', u.email) || await identityBanned(c, 'university_id', u.uni_id))
+    throw new HttpError(403, 'banned');
+  const uniHash = u.uni_id ? await identityHash(c, 'university_id', u.uni_id) : null;
   const hash = await hashPassword(b.password, c.env);
   const resetAt = Date.now();
   const resetResults = await c.env.DB.batch([
-    c.env.DB.prepare('UPDATE users SET pass_hash=?, email_verified=1 WHERE id=? AND banned=0').bind(hash, u.id),
-    c.env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id),
-    c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(resetAt, u.id),
-    c.env.DB.prepare('UPDATE push_subs SET user_id=NULL WHERE user_id=?').bind(u.id),
-    c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND purpose='new_device' AND consumed_at IS NULL").bind(resetAt, u.id),
-    c.env.DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(u.id)
+    c.env.DB.prepare(`UPDATE users SET pass_hash=?, email_verified=1 WHERE id=? AND banned=0
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=?
+        AND active=1 AND (expires_at IS NULL OR expires_at>?))
+      AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id'
+        AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?)))`)
+      .bind(hash, u.id, emailKey, resetAt, uniHash, uniHash, resetAt),
+    c.env.DB.prepare('DELETE FROM sessions WHERE user_id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(u.id,u.id,hash),
+    c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(resetAt,u.id,u.id,hash),
+    c.env.DB.prepare('DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(u.id,u.id,u.id,hash),
+    c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND purpose='new_device' AND consumed_at IS NULL AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)").bind(resetAt,u.id,u.id,hash),
+    c.env.DB.prepare('DELETE FROM login_codes WHERE user_id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(u.id,u.id,hash),
+    c.env.DB.prepare('DELETE FROM otps WHERE email=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(u.email,u.id,hash),
+    c.env.DB.prepare('DELETE FROM oauth_pending WHERE email=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND pass_hash=? AND banned=0)').bind(u.email,u.id,hash)
   ]);
   if (!resetResults[0]?.meta || resetResults[0].meta.changes !== 1) throw new HttpError(400, 'otp');
   u.email_verified = 1;
@@ -988,10 +1132,14 @@ async function authLogoutAll(c) {
   await c.env.DB.batch([
     c.env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id),
     c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(revokedAt, u.id),
+    // A global sign-out also invalidates in-flight sign-ins, so an older OTP/device
+    // challenge or one-time OAuth exchange cannot silently create a fresh session.
+    c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL").bind(revokedAt, u.id),
+    c.env.DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(u.id),
     // Stop server-side delivery to every browser after a global sign-out.
     // The browser may retain its native push subscription; it can be claimed
     // again by the next authenticated sign-in through pushSubscribe().
-    c.env.DB.prepare('UPDATE push_subs SET user_id=NULL WHERE user_id=?').bind(u.id)
+    c.env.DB.prepare('DELETE FROM push_subs WHERE user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)').bind(u.id,u.id)
   ]);
   return c.send({ ok: true });
 }
@@ -1038,9 +1186,14 @@ async function authDeviceVerify(c) {
     throw new HttpError(400, 'challenge_expired');
   }
   const u = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(ch.user_id).first();
-  if (!u || u.banned || !u.email_verified) throw new HttpError(403, 'auth');
+  if (!u || u.banned || !u.email_verified ||
+      await identityBanned(c, 'email', u.email) ||
+      await identityBanned(c, 'university_id', u.uni_id)) throw new HttpError(403, 'auth');
+  const emailHash = await identityHash(c, 'email', u.email);
+  const uniHash = u.uni_id ? await identityHash(c, 'university_id', u.uni_id) : null;
   let otpHash;
-  try { otpHash = await checkOtp(c, u.email, 'new_device', b.code, false); }
+  const otpPurpose = 'new_device:' + challengeHash;
+  try { otpHash = await checkOtp(c, u.email, otpPurpose, b.code, false); }
   catch (e) {
     await sentinelEvent(c, 'device_verify_failed', 'medium', u.id, { reason: e.code === 'otp_locked' ? 'otp_locked' : 'invalid_otp' });
     throw e;
@@ -1048,14 +1201,20 @@ async function authDeviceVerify(c) {
   const t = Date.now();
   const claim = c.env.DB.prepare(`UPDATE auth_challenges SET consumed_at=?
     WHERE id=? AND consumed_at IS NULL AND expires_at>? AND ua_hash=?
-    AND EXISTS (SELECT 1 FROM otps WHERE email=? AND purpose='new_device' AND code_hash=? AND expires_at>?)`)
-    .bind(t, ch.id, t, signals.uaHash, u.email, otpHash, t);
-  const consumeOtp = c.env.DB.prepare(`DELETE FROM otps WHERE email=? AND purpose='new_device' AND code_hash=?`).bind(u.email, otpHash);
+    AND EXISTS (SELECT 1 FROM otps WHERE email=? AND purpose=? AND code_hash=? AND expires_at>?)
+    AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)
+    AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))
+    AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?)))`)
+    .bind(t, ch.id, t, signals.uaHash, u.email, otpPurpose, otpHash, t, u.id, emailHash, t, uniHash, uniHash, t);
+  const consumeOtp = c.env.DB.prepare(`DELETE FROM otps WHERE email=? AND purpose=? AND code_hash=?`).bind(u.email, otpPurpose, otpHash);
   const insertDevice = c.env.DB.prepare(`INSERT INTO trusted_devices
     (user_id,token_hash,label,ua_hash,first_ip_hash,last_ip_hash,first_seen,last_seen,expires_at,revoked_at)
     SELECT ?,?,?, ?,?,?, ?,?,?,NULL
-    WHERE EXISTS (SELECT 1 FROM auth_challenges WHERE id=? AND consumed_at=?)`)
-    .bind(u.id, ch.device_token_hash, 'متصفح موثوق', signals.uaHash, signals.ipHash, signals.ipHash, t, t, t + 90 * 86400000, ch.id, t);
+    WHERE EXISTS (SELECT 1 FROM auth_challenges WHERE id=? AND consumed_at=?)
+      AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))
+      AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?)))`)
+    .bind(u.id, ch.device_token_hash, 'متصفح موثوق', signals.uaHash, signals.ipHash, signals.ipHash, t, t, t + 90 * 86400000, ch.id, t, u.id, emailHash, t, uniHash, uniHash, t);
   const results = await c.env.DB.batch([claim, consumeOtp, insertDevice]);
   if (!results[0]?.meta || results[0].meta.changes !== 1) throw new HttpError(400, 'challenge_expired');
   // A ticket is returned only to the browser that initiated this challenge.
@@ -1075,13 +1234,15 @@ async function authDeviceResend(c) {
   const challengeId = typeof b.challengeId === 'string' ? b.challengeId : '';
   if (challengeId.length < 20 || challengeId.length > 100) throw new HttpError(400, 'bad');
   await rate(c, 'deviceresend:' + clientIp(c), 10, 3600e3, 'otp_slow');
-  const ch = await c.env.DB.prepare(`SELECT id,user_id FROM auth_challenges
+  const ch = await c.env.DB.prepare(`SELECT id,user_id,challenge_hash FROM auth_challenges
     WHERE challenge_hash=? AND purpose='new_device' AND consumed_at IS NULL AND expires_at>?`)
     .bind(await sha256hex(challengeId), Date.now()).first();
   if (!ch) throw new HttpError(400, 'challenge_expired');
   const u = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(ch.user_id).first();
-  if (!u || u.banned || !u.email_verified) throw new HttpError(403, 'auth');
-  await sendOtp(c, u.email, 'new_device', u.name);
+  if (!u || u.banned || !u.email_verified ||
+      await identityBanned(c, 'email', u.email) ||
+      await identityBanned(c, 'university_id', u.uni_id)) throw new HttpError(403, 'auth');
+  await sendOtp(c, u.email, 'new_device:' + ch.challenge_hash, u.name);
   await c.env.DB.prepare('UPDATE auth_challenges SET expires_at=? WHERE id=? AND user_id=? AND consumed_at IS NULL')
     .bind(Date.now() + 10 * 60e3, ch.id, u.id).run();
   return c.send({ ok: true });
@@ -1115,17 +1276,24 @@ async function authComplete(c) {
   const u = await authUser(c);
   const b = await bodyOf(c);
   const uni = validUni(b.uniId);
+  const uniHash = await identityHash(c, 'university_id', uni);
   if (await identityBanned(c, 'university_id', uni)) throw new HttpError(403, 'banned');
   const name = b.name ? validName(c, b.name, u) : u.name;
-  // The index on users.uni_id is intentionally non-unique; enforce ownership
-  // in the same conditional write to prevent duplicate university IDs.
+  // Identity-ban and duplicate checks are repeated inside the write to close
+  // the race between the preflight check and assigning this recovery identity.
   const updated = await c.env.DB.prepare(`UPDATE users SET uni_id=?, name=?, profile_done=1
-    WHERE id=? AND NOT EXISTS (
-      SELECT 1 FROM users AS other WHERE lower(other.uni_id)=lower(?) AND other.id<>?
-    )`).bind(uni, name, u.id, uni, u.id).run();
+    WHERE id=? AND banned=0
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id'
+        AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))
+      AND NOT EXISTS (
+        SELECT 1 FROM users AS other WHERE lower(other.uni_id)=lower(?) AND other.id<>?
+      )
+      AND NOT EXISTS (SELECT 1 FROM pending_registrations pr WHERE lower(pr.uni_id)=lower(?) AND pr.email<>? AND pr.expires_at>?)`).bind(uni, name, u.id, uniHash, Date.now(), uni, u.id, uni, u.email, Date.now()).run();
   if (!updated.meta || updated.meta.changes !== 1) {
     const owner = await c.env.DB.prepare('SELECT id FROM users WHERE lower(uni_id)=lower(?) AND id<>? LIMIT 1').bind(uni, u.id).first();
     if (owner) throw new HttpError(409, 'uni_exists');
+    const current = await c.env.DB.prepare('SELECT banned FROM users WHERE id=?').bind(u.id).first();
+    if (!current || current.banned || await identityBanned(c, 'university_id', uni)) throw new HttpError(403, 'banned');
     throw new HttpError(409, 'profile_retry');
   }
   const nu = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(u.id).first();
@@ -1225,15 +1393,35 @@ async function oauthUser(c, provider, p) {
   // Never auto-link an existing account unless the provider explicitly verified this email.
   if (!p || p.emailVerified !== true || typeof p.email !== 'string' || !p.email.trim()) throw new HttpError(403, 'noemail');
   const DB = c.env.DB;
+  const emailHash = await identityHash(c, 'email', p.email);
+  if (await identityBanned(c, 'email', p.email)) throw new HttpError(403, 'banned');
   const ident = await DB.prepare('SELECT user_id FROM identities WHERE provider=? AND provider_id=?').bind(provider, p.id).first();
   let u = ident ? await DB.prepare('SELECT * FROM users WHERE id=?').bind(ident.user_id).first() : await byEmail(c, p.email);
   // A stale identity mapping must never fall through to email-based account linking.
   if (ident && !u) throw new HttpError(403, 'noemail');
+  if (u && u.banned) throw new HttpError(403, 'banned');
   if (provider === 'facebook' && ident && u && String(u.email || '').toLowerCase() !== String(p.email || '').toLowerCase()) throw new HttpError(409, 'identity_email_mismatch');
   if (u) {
-    if (!u.email_verified) { await DB.prepare('UPDATE users SET email_verified=1 WHERE id=?').bind(u.id).run(); u.email_verified = 1; }
+    const uniHash = u.uni_id ? await identityHash(c, 'university_id', u.uni_id) : null;
+    if (uniHash && await identityBanned(c, 'university_id', u.uni_id)) throw new HttpError(403, 'banned');
+    if (!u.email_verified) {
+      const verified = await DB.prepare(`UPDATE users SET email_verified=1 WHERE id=? AND banned=0
+        AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=?
+          AND active=1 AND (expires_at IS NULL OR expires_at>?))
+        AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id'
+          AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?)))`)
+        .bind(u.id, emailHash, Date.now(), uniHash, uniHash, Date.now()).run();
+      if (!verified.meta || verified.meta.changes !== 1) throw new HttpError(403, 'banned');
+      u.email_verified = 1;
+    }
     if (!ident) {
-      await DB.prepare('INSERT OR IGNORE INTO identities (provider,provider_id,user_id,created_at) VALUES (?,?,?,?)').bind(provider, p.id, u.id, Date.now()).run();
+      await DB.prepare(`INSERT OR IGNORE INTO identities (provider,provider_id,user_id,created_at)
+        SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)
+        AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=?
+          AND active=1 AND (expires_at IS NULL OR expires_at>?))
+        AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id'
+          AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?)))`)
+        .bind(provider, p.id, u.id, Date.now(), u.id, emailHash, Date.now(), uniHash, uniHash, Date.now()).run();
       const linked = await DB.prepare('SELECT user_id FROM identities WHERE provider=? AND provider_id=?').bind(provider, p.id).first();
       // INSERT OR IGNORE can lose a uniqueness race; only continue if this provider ID
       // is actually linked to the account selected by the verified email.
@@ -1262,12 +1450,16 @@ async function oauthUser(c, provider, p) {
           (email,email_verified,username,name,role,profile_done,created_at)
           SELECT ?,1,?,?,?,0,?
           WHERE NOT EXISTS (SELECT 1 FROM identities WHERE provider=? AND provider_id=?)
-            AND NOT EXISTS (SELECT 1 FROM users WHERE email=?)`)
-          .bind(p.email, username, safeName, 'user', now, provider, p.id, p.email),
+            AND NOT EXISTS (SELECT 1 FROM users WHERE email=?)
+            AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=?
+              AND active=1 AND (expires_at IS NULL OR expires_at>?))`)
+          .bind(p.email, username, safeName, 'user', now, provider, p.id, p.email, emailHash, now),
         DB.prepare(`INSERT OR IGNORE INTO identities (provider,provider_id,user_id,created_at)
-          SELECT ?,?,id,? FROM users WHERE email=?
-            AND NOT EXISTS (SELECT 1 FROM identities WHERE provider=? AND provider_id=?)`)
-          .bind(provider, p.id, now, p.email, provider, p.id)
+          SELECT ?,?,id,? FROM users WHERE email=? AND banned=0
+            AND NOT EXISTS (SELECT 1 FROM identities WHERE provider=? AND provider_id=?)
+            AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=?
+              AND active=1 AND (expires_at IS NULL OR expires_at>?))`)
+          .bind(provider, p.id, now, p.email, provider, p.id, emailHash, now)
       ]);
     } catch (e) {
       // A uniqueness race may be recoverable if the winning request has committed.
@@ -1301,6 +1493,7 @@ async function oauthFacebookResend(c) {
   const pending = await c.env.DB.prepare("SELECT email,name FROM oauth_pending WHERE token_hash=? AND provider='facebook' AND expires_at>?")
     .bind(tokenHash, Date.now()).first();
   if (!pending) throw new HttpError(400, 'oauth_pending_expired');
+  if (await identityBanned(c, 'email', pending.email)) throw new HttpError(403, 'banned');
   const emailKey = await identityHash(c, 'email', pending.email);
   await rate(c, 'oauth-facebook-email:' + emailKey, 3, 3600000, 'otp_slow');
   await sendOtp(c, pending.email, 'oauth_facebook:' + tokenHash, pending.name);
@@ -1391,6 +1584,8 @@ async function meUpdate(c) {
   const u = await authUser(c);
   const b = await bodyOf(c);
   const sets = [], vals = [];
+  let newUniHash = null;
+  let newUsername = null;
   if (b.name !== undefined) { sets.push('name=?'); vals.push(validName(c, b.name, u)); }
   if (b.bio !== undefined) { const bio = clean(b.bio).replace(/\n{2,}/g, '\n').slice(0, LIM.bio); sets.push('bio=?'); vals.push(bio); }
   if (b.uniId !== undefined) {
@@ -1401,8 +1596,10 @@ async function meUpdate(c) {
       throw new HttpError(409, 'uni_id_locked');
     }
     if (!currentUni) {
+      newUniHash = await identityHash(c, 'university_id', nextUni);
       if (await identityBanned(c, 'university_id', nextUni)) throw new HttpError(403, 'banned');
-      const existingUni = await c.env.DB.prepare('SELECT id FROM users WHERE lower(uni_id)=lower(?) AND id<>? LIMIT 1').bind(nextUni, u.id).first();
+      const existingUni = await c.env.DB.prepare('SELECT id FROM users WHERE lower(uni_id)=lower(?) AND id<>? UNION ALL SELECT 1 AS id FROM pending_registrations WHERE lower(uni_id)=lower(?) AND email<>? AND expires_at>? LIMIT 1')
+        .bind(nextUni, u.id, nextUni, u.email, Date.now()).first();
       if (existingUni) throw new HttpError(409, 'uni_id_taken');
       sets.push('uni_id=?', 'profile_done=1'); vals.push(nextUni);
     }
@@ -1413,10 +1610,28 @@ async function meUpdate(c) {
     if (un !== u.username) {
       const hit = await c.env.DB.prepare('SELECT 1 FROM users WHERE username=? AND id<>?').bind(un, u.id).first();
       if (hit) throw new HttpError(409, 'username_taken');
-      sets.push('username=?'); vals.push(un);
+      sets.push('username=?'); vals.push(un); newUsername = un;
     }
   }
-  if (sets.length) await c.env.DB.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id=?`).bind(...vals, u.id).run();
+  if (sets.length) {
+    const identityGuard = newUniHash
+      ? ` AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id'
+          AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?) )
+          AND NOT EXISTS (SELECT 1 FROM pending_registrations WHERE lower(uni_id)=lower(?) AND email<>? AND expires_at>?)
+          AND NOT EXISTS (SELECT 1 FROM users other WHERE lower(other.uni_id)=lower(?) AND other.id<>?)`
+      : '';
+    const usernameGuard = newUsername !== null ? ' AND NOT EXISTS (SELECT 1 FROM users other WHERE other.username=? AND other.id<>?)' : '';
+    const writeVals = [
+      ...vals, u.id,
+      ...(newUniHash ? [newUniHash, Date.now(), oneLine(b.uniId), u.email, Date.now(), oneLine(b.uniId), u.id] : []),
+      ...(newUsername !== null ? [newUsername, u.id] : [])
+    ];
+    const saved = await c.env.DB.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id=? AND banned=0${identityGuard}${usernameGuard}`).bind(...writeVals).run();
+    if (!saved.meta || saved.meta.changes !== 1) {
+      if (newUniHash && await identityBanned(c, 'university_id', oneLine(b.uniId))) throw new HttpError(403, 'banned');
+      throw new HttpError(409, 'profile_retry');
+    }
+  }
   const nu = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(u.id).first();
   return c.send({ ok: true, user: selfUser(c, nu) });
 }
@@ -1438,24 +1653,41 @@ async function meAvatar(c) {
   if (!mime) throw new HttpError(400, 'image');
   await rate(c, 'avatar:' + u.id, 12, 3600e3);
   const ver = (u.avatar_ver || 0) + 1;
-  await c.env.DB.batch([
-    c.env.DB.prepare('INSERT INTO avatars (user_id,mime,data,ver) VALUES (?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET mime=excluded.mime, data=excluded.data, ver=excluded.ver').bind(u.id, mime, b64(bytes), ver),
-    c.env.DB.prepare('UPDATE users SET avatar_ver=?, avatar_ext=NULL WHERE id=?').bind(ver, u.id)
+  const saved = await c.env.DB.batch([
+    c.env.DB.prepare('INSERT INTO avatars (user_id,mime,data,ver) SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0) ON CONFLICT(user_id) DO UPDATE SET mime=excluded.mime, data=excluded.data, ver=excluded.ver')
+      .bind(u.id, mime, b64(bytes), ver, u.id),
+    c.env.DB.prepare('UPDATE users SET avatar_ver=?, avatar_ext=NULL WHERE id=? AND banned=0 AND changes()=1').bind(ver, u.id)
   ]);
+  if (!saved[0]?.meta || saved[0].meta.changes !== 1 || !saved[1]?.meta || saved[1].meta.changes !== 1)
+    throw new HttpError(409, 'profile_retry');
   const nu = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(u.id).first();
   return c.send({ ok: true, user: selfUser(c, nu) });
 }
 async function meAvatarRemove(c) {
   const u = await authUser(c);
-  await c.env.DB.batch([c.env.DB.prepare('DELETE FROM avatars WHERE user_id=?').bind(u.id), c.env.DB.prepare('UPDATE users SET avatar_ver=0, avatar_ext=NULL WHERE id=?').bind(u.id)]);
+  const results = await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM avatars WHERE user_id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)').bind(u.id, u.id),
+    c.env.DB.prepare('UPDATE users SET avatar_ver=0, avatar_ext=NULL WHERE id=? AND banned=0').bind(u.id)
+  ]);
+  if (!results[1]?.meta || results[1].meta.changes !== 1) throw new HttpError(409, 'profile_retry');
   const nu = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(u.id).first();
   return c.send({ ok: true, user: selfUser(c, nu) });
 }
 async function avatarGet(c) {
   const id = toInt(c.url.searchParams.get('u'));
-  const row = id && await c.env.DB.prepare('SELECT mime,data FROM avatars WHERE user_id=?').bind(id).first();
-  if (!row) return new Response('', { status: 404, headers: { ...c.cors, 'Cache-Control': 'public, max-age=300' } });
-  return new Response(unb64(row.data), { headers: { ...c.cors, 'Content-Type': row.mime, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'cross-origin' } });
+  if (!id) return new Response('', { status: 404, headers: { ...c.cors, 'Cache-Control': 'private, no-store' } });
+  const owner = await c.env.DB.prepare('SELECT id,banned FROM users WHERE id=?').bind(id).first();
+  if (!owner || owner.banned) return new Response('', { status: 404, headers: { ...c.cors, 'Cache-Control': 'private, no-store' } });
+  const privacy = await c.env.DB.prepare('SELECT profile_visibility FROM user_privacy_settings WHERE user_id=?').bind(id).first();
+  if (privacy && privacy.profile_visibility === 'private') {
+    const viewer = await authUser(c, false);
+    if (!viewer || (viewer.id !== id && !isAdminRole(viewer.role)))
+      return new Response('', { status: 404, headers: { ...c.cors, 'Cache-Control': 'private, no-store' } });
+  }
+  const row = await c.env.DB.prepare('SELECT mime,data FROM avatars WHERE user_id=?').bind(id).first();
+  if (!row) return new Response('', { status: 404, headers: { ...c.cors, 'Cache-Control': 'private, no-store' } });
+  // Do not let a shared cache retain an avatar after its owner switches the profile to private.
+  return new Response(unb64(row.data), { headers: { ...c.cors, 'Content-Type': row.mime, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'cross-origin' } });
 }
 async function meDelete(c) {
   const u = await authUser(c);
@@ -1463,21 +1695,34 @@ async function meDelete(c) {
   if (u.role === 'owner') throw new HttpError(400, 'owner_cannot_delete');
   if (u.pass_hash) { const v = await verifyPassword(String(b.password || ''), u.pass_hash, c.env); if (!v.ok) throw new HttpError(401, 'bad'); }
   else if (b.confirm !== 'DELETE') throw new HttpError(400, 'confirm');
-  const dh = 'u' + u.id, DB = c.env.DB;
-  await DB.batch([
-    DB.prepare(`DELETE FROM messages WHERE user_id=? AND visibility='private'`).bind(u.id),
-    DB.prepare(`UPDATE messages SET user_id=NULL, anon=1, nick='حساب محذوف', avatar='👤', device_hash='deleted' WHERE user_id=?`).bind(u.id),
-    DB.prepare('DELETE FROM reactions WHERE device_hash=?').bind(dh), DB.prepare('DELETE FROM reports WHERE device_hash=?').bind(dh),
+  const dh = 'u' + u.id, DB = c.env.DB, eligible="EXISTS (SELECT 1 FROM users WHERE id=? AND role<>'owner' AND banned=0)";
+  const results=await DB.batch([
+    DB.prepare(`DELETE FROM messages WHERE user_id=? AND visibility='private' AND ${eligible}`).bind(u.id,u.id),
+    DB.prepare(`UPDATE messages SET user_id=NULL, anon=1, nick='حساب محذوف', avatar='👤', device_hash='deleted' WHERE user_id=? AND ${eligible}`).bind(u.id,u.id),
+    DB.prepare('DELETE FROM reactions WHERE device_hash=? AND '+eligible).bind(dh,u.id),
+    DB.prepare('DELETE FROM reports WHERE device_hash=? AND '+eligible).bind(dh,u.id),
     // Remove surviving participants' DM alerts before account deletion cascades conversations.
-    DB.prepare("DELETE FROM notifications WHERE kind IN ('dm_request','dm_accepted','dm_rejected','dm_message') AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.conversationId') END IN (SELECT id FROM dm_conversations WHERE user_low_id=? OR user_high_id=?)").bind(u.id,u.id),
-    DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id),
-    DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(Date.now(),u.id),
-    DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL').bind(Date.now(),u.id),
-    DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(u.id),
-    DB.prepare('DELETE FROM push_subs WHERE user_id=?').bind(u.id),
-    DB.prepare('DELETE FROM avatars WHERE user_id=?').bind(u.id), DB.prepare('DELETE FROM identities WHERE user_id=?').bind(u.id),
-    DB.prepare('DELETE FROM users WHERE id=?').bind(u.id)
+    DB.prepare("DELETE FROM notifications WHERE kind IN ('dm_request','dm_accepted','dm_rejected','dm_message') AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.conversationId') END IN (SELECT id FROM dm_conversations WHERE user_low_id=? OR user_high_id=?) AND "+eligible).bind(u.id,u.id,u.id),
+    DB.prepare('DELETE FROM sessions WHERE user_id=? AND '+eligible).bind(u.id,u.id),
+    DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND '+eligible).bind(Date.now(),u.id,u.id),
+    DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND '+eligible).bind(Date.now(),u.id,u.id),
+    DB.prepare('DELETE FROM login_codes WHERE user_id=? AND '+eligible).bind(u.id,u.id),
+    // A deleted account must not leave an in-flight Facebook mailbox verification or registration OTP.
+    DB.prepare('DELETE FROM otps WHERE (email=? OR email IN (SELECT email FROM pending_registrations WHERE uni_id=?)) AND '+eligible).bind(u.email,u.uni_id||'',u.id),
+    DB.prepare('DELETE FROM oauth_pending WHERE email=? AND '+eligible).bind(u.email,u.id),
+    DB.prepare('DELETE FROM pending_registrations WHERE (email=? OR uni_id=?) AND '+eligible).bind(u.email,u.uni_id||'',u.id),
+    DB.prepare('DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND '+eligible).bind(u.id,u.id,u.id),
+    DB.prepare('DELETE FROM avatars WHERE user_id=? AND '+eligible).bind(u.id,u.id),
+    DB.prepare('DELETE FROM identities WHERE user_id=? AND '+eligible).bind(u.id,u.id),
+    // Re-check the protected role and account state in every cleanup statement and at deletion.
+    DB.prepare("DELETE FROM users WHERE id=? AND role<>'owner' AND banned=0").bind(u.id),
+    // The audit table deliberately has no user FK: retain a minimal self-deletion event after the account row is gone.
+    DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.delete.self',?,NULL,? WHERE changes()=1")
+      .bind(u.id,String(u.id),Date.now())
   ]);
+  const deleted=results[results.length-2],auditResult=results[results.length-1];
+  if(!deleted||!deleted.meta||deleted.meta.changes!==1) throw new HttpError(409,'account_changed');
+  if(!auditResult||!auditResult.meta||auditResult.meta.changes!==1) throw new HttpError(500,'audit_failed');
   return c.send({ ok: true });
 }
 async function userCard(c) {
@@ -1511,7 +1756,7 @@ const MSG_SQL = `SELECT m.*, u.name AS un, u.username AS uu, u.role AS ur, u.ava
   FROM messages m
   LEFT JOIN users u ON u.id=m.user_id
   LEFT JOIN user_privacy_settings up ON up.user_id=u.id
-  LEFT JOIN messages q ON q.id=m.quote_id AND q.status='approved'
+  LEFT JOIN messages q ON q.id=m.quote_id AND q.status='approved' AND q.visibility='public'
   LEFT JOIN users qu ON qu.id=q.user_id
   LEFT JOIN user_privacy_settings qp ON qp.user_id=qu.id`;
 
@@ -1578,7 +1823,7 @@ async function repliesList(c) {
   const parent = toInt(b.parent) || toInt(c.url.searchParams.get('parent'));
   const par = parent && await c.env.DB.prepare('SELECT id,status,visibility,parent_id FROM messages WHERE id=?').bind(parent).first();
   if (!par || par.parent_id !== null || par.status !== 'approved' || par.visibility !== 'public') throw new HttpError(404, 'notfound');
-  const rows = (await c.env.DB.prepare(`${MSG_SQL} WHERE m.parent_id=? AND m.status='approved' ORDER BY m.id ASC LIMIT 100`).bind(parent).all()).results;
+  const rows = (await c.env.DB.prepare(`${MSG_SQL} WHERE m.parent_id=? AND m.status='approved' AND m.visibility='public' ORDER BY m.id ASC LIMIT 100`).bind(parent).all()).results;
   const mineR = await myReactions(c, me, rows.map(r => r.id));
   return c.send({ items: rows.map(r => pub(c, r, me, mineR)) });
 }
@@ -1642,7 +1887,7 @@ async function createMessage(c, kind) {
     if (!par || par.parent_id !== null || par.status !== 'approved' || par.visibility !== 'public') throw new HttpError(404, 'notfound');
     const qid = toInt(b.quote);
     if (qid) {
-      const qm = await c.env.DB.prepare(`SELECT id,nick,body FROM messages WHERE id=? AND parent_id=? AND status='approved'`).bind(qid, parentId).first();
+      const qm = await c.env.DB.prepare(`SELECT id,nick,body FROM messages WHERE id=? AND parent_id=? AND status='approved' AND visibility='public'`).bind(qid, parentId).first();
       if (qm) { quoteId = qm.id; quote = { id: qm.id, nick: qm.nick, body: qm.body.slice(0, 90) }; }
     }
   }
@@ -1650,14 +1895,23 @@ async function createMessage(c, kind) {
   const status = admin ? 'approved' : isPost ? 'pending' : (flagged ? 'pending' : 'approved');
   const t = Date.now();
   const pubAt = status === 'approved' && (!isPost || !priv) ? t : null;
-  const ins = await c.env.DB.prepare(
-    `INSERT INTO messages (parent_id,quote_id,tag,body,nick,avatar,hue,device_hash,ip_hash,is_admin,visibility,status,flagged,created_at,pub_at,user_id,anon)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
-  ).bind(parentId, quoteId, tag, body, ident.nick, ident.avatar, ident.hue, dh, ih, admin ? 1 : 0, visibility, status, flagged, t, pubAt, me.id, anon ? 1 : 0).run();
-  const id = ins.meta.last_row_id;
+  const statements = [
+    c.env.DB.prepare(`INSERT INTO messages (parent_id,quote_id,tag,body,nick,avatar,hue,device_hash,ip_hash,is_admin,visibility,status,flagged,created_at,pub_at,user_id,anon)
+      SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
+      WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0 AND role=? AND profile_done=1)
+        AND (? IS NULL OR EXISTS (SELECT 1 FROM messages WHERE id=? AND parent_id IS NULL AND status='approved' AND visibility='public'))`)
+      .bind(parentId,quoteId,tag,body,ident.nick,ident.avatar,ident.hue,dh,ih,admin?1:0,visibility,status,flagged,t,pubAt,me.id,anon?1:0,me.id,me.role,parentId,parentId)
+  ];
+  if (!isPost && status === 'approved') {
+    statements.push(c.env.DB.prepare(`UPDATE messages SET reply_count=reply_count+1,score=score+2
+      WHERE id=? AND changes()=1 AND status='approved' AND visibility='public'`).bind(parentId));
+  }
+  const results = await c.env.DB.batch(statements);
+  if (!results[0]?.meta || Number(results[0].meta.changes)!==1) throw new HttpError(isPost?403:404,isPost?'forbidden':'notfound');
+  if (statements.length>1 && (!results[1]?.meta || Number(results[1].meta.changes)!==1)) throw new HttpError(409,'parent_changed');
+  const id = results[0].meta.last_row_id;
 
   if (!isPost && status === 'approved') {
-    await c.env.DB.prepare('UPDATE messages SET reply_count=reply_count+1, score=score+2 WHERE id=?').bind(parentId).run();
     if (par.user_id && par.user_id !== me.id) {
       await notifyUser(c, par.user_id, admin ? '🛡️ رد من الإدارة على رسالتك' : '💬 حد رد على رسالتك', `${anon ? 'طالب مجهول' : me.name}: ${body.slice(0, 80)}`, siteUrl(c.env) + '#vw', 'replies');
     }
@@ -1676,46 +1930,87 @@ async function react(c) {
   const b = await bodyOf(c);
   const id = toInt(b.id), want = b.emoji == null ? null : String(b.emoji), dh = 'u' + me.id;
   if (want !== null && !EMOJIS.includes(want)) throw new HttpError(400, 'bad');
-  const m = id && await c.env.DB.prepare(`SELECT m.id,m.parent_id,m.status,m.visibility,m.user_id,p.status AS parent_status,p.visibility AS parent_visibility
-    FROM messages m LEFT JOIN messages p ON p.id=m.parent_id WHERE m.id=?`).bind(id).first();
-  if (!m || m.status !== 'approved' || m.visibility !== 'public' ||
-      (m.parent_id && (m.parent_status !== 'approved' || m.parent_visibility !== 'public'))) throw new HttpError(404, 'notfound');
-  const cur = await c.env.DB.prepare('SELECT emoji FROM reactions WHERE message_id=? AND device_hash=?').bind(id, dh).first();
-  const old = cur ? cur.emoji : null;
-  if (old !== want) {
-    const bump = (e, d) => c.env.DB.prepare(
-      `UPDATE messages SET react_json=json_set(react_json,'$."${e}"',MAX(0,COALESCE(json_extract(react_json,'$."${e}"'),0)+?)), score=MAX(0,score+?) WHERE id=?`
-    ).bind(d, m.parent_id === null ? d : 0, id);
-    const st = [];
-    if (old) st.push(bump(old, -1));
-    if (want) st.push(bump(want, 1));
-    if (!want) st.push(c.env.DB.prepare('DELETE FROM reactions WHERE message_id=? AND device_hash=?').bind(id, dh));
-    else st.push(c.env.DB.prepare('INSERT INTO reactions (message_id,device_hash,emoji,created_at) VALUES (?,?,?,?) ON CONFLICT(message_id,device_hash) DO UPDATE SET emoji=excluded.emoji').bind(id, dh, want, Date.now()));
-    await c.env.DB.batch(st);
+  if (!id) throw new HttpError(404, 'notfound');
+  const statements = [];
+  if (want === null) {
+    statements.push(c.env.DB.prepare(`DELETE FROM reactions WHERE message_id=? AND device_hash=?
+      AND EXISTS (SELECT 1 FROM messages m LEFT JOIN messages p ON p.id=m.parent_id
+        WHERE m.id=? AND m.status='approved' AND m.visibility='public'
+          AND (m.parent_id IS NULL OR (p.status='approved' AND p.visibility='public')))`)
+      .bind(id, dh, id));
+  } else {
+    statements.push(c.env.DB.prepare(`INSERT INTO reactions (message_id,device_hash,emoji,created_at)
+      SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM messages m LEFT JOIN messages p ON p.id=m.parent_id
+        WHERE m.id=? AND m.status='approved' AND m.visibility='public'
+          AND (m.parent_id IS NULL OR (p.status='approved' AND p.visibility='public')))
+      ON CONFLICT(message_id,device_hash) DO UPDATE SET emoji=excluded.emoji,created_at=excluded.created_at
+      WHERE reactions.emoji<>excluded.emoji`)
+      .bind(id, dh, want, Date.now(), id));
   }
+  // Rebuild the public counters from the authoritative reaction rows in the same
+  // D1 batch. This avoids lost increments when two requests race on the same post.
+  statements.push(c.env.DB.prepare(`UPDATE messages
+    SET react_json=COALESCE((SELECT json_group_object(emoji,n) FROM
+      (SELECT emoji,COUNT(*) AS n FROM reactions WHERE message_id=messages.id GROUP BY emoji)),'{}'),
+      score=MAX(0,score+CASE WHEN parent_id IS NULL THEN
+        (SELECT COUNT(*) FROM reactions WHERE message_id=messages.id)
+        - COALESCE((SELECT SUM(CAST(value AS INTEGER)) FROM json_each(messages.react_json)),0)
+        ELSE 0 END)
+    WHERE id=? AND status='approved' AND visibility='public'
+      AND (parent_id IS NULL OR EXISTS (SELECT 1 FROM messages p
+        WHERE p.id=messages.parent_id AND p.status='approved' AND p.visibility='public'))`).bind(id));
+  // D1 executes this batch transactionally: the reaction row and aggregate counters
+  // observe one serialized state, and hidden/deleted content fails both guarded writes.
+  const results = await c.env.DB.batch(statements);
+  if (!results[1]?.meta || Number(results[1].meta.changes) !== 1) throw new HttpError(404, 'notfound');
   const row = await c.env.DB.prepare('SELECT react_json FROM messages WHERE id=?').bind(id).first();
+  if (!row) throw new HttpError(404, 'notfound');
   return c.send({ ok: true, reactions: safeJson(row.react_json), my: want });
 }
-
 async function report(c) {
   const me = await authUser(c);
   const b = await bodyOf(c);
   const id = toInt(b.id), dh = 'u' + me.id;
   const reason = REASONS.includes(b.reason) ? b.reason : 'other';
-  const m = id && await c.env.DB.prepare(`SELECT m.*, u.role AS ur,p.status AS parent_status,p.visibility AS parent_visibility
-    FROM messages m LEFT JOIN users u ON u.id=m.user_id LEFT JOIN messages p ON p.id=m.parent_id WHERE m.id=?`).bind(id).first();
-  if (!m || m.status !== 'approved' || m.visibility !== 'public' || m.is_admin || isAdminRole(m.ur) ||
-      (m.parent_id && (m.parent_status !== 'approved' || m.parent_visibility !== 'public'))) throw new HttpError(404, 'notfound');
-  // Use the shared atomic D1 limiter; count-then-insert allowed concurrent requests to exceed the daily quota.
+  if (!id) throw new HttpError(404, 'notfound');
   await rate(c, 'report:' + me.id, LIM.reportsPerDay, 864e5, 'daily');
-  const ins = await c.env.DB.prepare('INSERT OR IGNORE INTO reports (message_id,device_hash,reason,created_at) VALUES (?,?,?,?)').bind(id, dh, reason, Date.now()).run();
-  if (!ins.meta.changes) return c.send({ ok: true, dup: true });
-  await c.env.DB.prepare('UPDATE messages SET report_count=report_count+1 WHERE id=?').bind(id).run();
-  const cnt = (await c.env.DB.prepare('SELECT report_count FROM messages WHERE id=?').bind(id).first()).report_count;
-  let hidden = false;
-  if (cnt >= LIM.autoHide) { await setStatus(c, { ...m, report_count: cnt }, 'hidden'); hidden = true; }
-  if (cnt === 1 || hidden) tg(c, `${hidden ? '🙈 اتخفت أوتوماتيك' : '⚑ بلاغ جديد'} (${cnt}) — ${REASON_LABEL[reason]}\n${m.nick}: ${m.body.slice(0, 200)}\n\n${adminLink(c)}`);
-  return c.send({ ok: true, hidden });
+  const now = Date.now();
+  const visible = `EXISTS (SELECT 1 FROM messages m
+    LEFT JOIN users u ON u.id=m.user_id
+    LEFT JOIN messages p ON p.id=m.parent_id
+    WHERE m.id=? AND m.status='approved' AND m.visibility='public'
+      AND m.is_admin=0 AND (u.role IS NULL OR u.role='user')
+      AND (m.parent_id IS NULL OR (p.status='approved' AND p.visibility='public')))`;
+  const results = await c.env.DB.batch([
+    c.env.DB.prepare(`INSERT OR IGNORE INTO reports (message_id,device_hash,reason,created_at)
+      SELECT ?,?,?,? WHERE ${visible} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)`).bind(id,dh,reason,now,id,me.id),
+    c.env.DB.prepare(`UPDATE messages SET report_count=report_count+1
+      WHERE id=? AND changes()=1 AND status='approved' AND visibility='public'
+        AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)`).bind(id,me.id),
+    c.env.DB.prepare(`UPDATE messages SET status='hidden'
+      WHERE id=? AND changes()=1 AND report_count>=? AND status='approved' AND visibility='public'`)
+      .bind(id,LIM.autoHide),
+    c.env.DB.prepare(`UPDATE messages SET reply_count=MAX(0,reply_count-1),score=MAX(0,score-2)
+      WHERE id=(SELECT parent_id FROM messages WHERE id=?) AND changes()=1`).bind(id)
+  ]);
+  const inserted = Number(results[0]?.meta?.changes||0);
+  if (!inserted) {
+    const current = await c.env.DB.prepare(`SELECT 1 FROM messages m
+      LEFT JOIN users u ON u.id=m.user_id LEFT JOIN messages p ON p.id=m.parent_id
+      WHERE m.id=? AND m.status='approved' AND m.visibility='public' AND m.is_admin=0
+        AND (u.role IS NULL OR u.role='user')
+        AND (m.parent_id IS NULL OR (p.status='approved' AND p.visibility='public'))`).bind(id).first();
+    if (!current) throw new HttpError(404,'notfound');
+    return c.send({ok:true,dup:true});
+  }
+  if (!results[1]?.meta || Number(results[1].meta.changes)!==1) throw new HttpError(409,'message_changed');
+  const cntRow = await c.env.DB.prepare('SELECT report_count FROM messages WHERE id=?').bind(id).first();
+  const hidden = Number(results[2]?.meta?.changes||0)===1;
+  if (cntRow && (cntRow.report_count===1 || hidden)) {
+    const m = await c.env.DB.prepare('SELECT nick,body FROM messages WHERE id=?').bind(id).first();
+    if (m) tg(c, `${hidden ? '🙈 اتخفت أوتوماتيك' : '⚑ بلاغ جديد'} (${cntRow.report_count}) — ${REASON_LABEL[reason]}\\n${m.nick}: ${m.body.slice(0,200)}\\n\\n${adminLink(c)}`);
+  }
+  return c.send({ok:true,hidden});
 }
 async function deleteOwn(c) {
   const me = await authUser(c);
@@ -1727,26 +2022,43 @@ async function deleteOwn(c) {
 }
 
 /* ---------- moderation helpers ---------- */
-async function setStatus(c, m, ns) {
+function adminAuditInsertStatement(DB, actor, action, target, meta) {
+  return DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+    .bind(actor.id,action,target==null?null:String(target),meta?JSON.stringify(meta).slice(0,500):null,Date.now(),actor.id);
+}
+async function setStatus(c, m, ns, auditInfo=null) {
   const wasLive = m.status === 'approved' && m.visibility === 'public';
   const nowLive = ns === 'approved' && m.visibility === 'public';
-  const st = [c.env.DB.prepare('UPDATE messages SET status=?, pub_at=? WHERE id=?').bind(ns, nowLive && !wasLive ? Date.now() : m.pub_at, m.id)];
+  const DB=c.env.DB;
+  const st = [auditInfo
+    ? DB.prepare("UPDATE messages SET status=?, pub_at=? WHERE id=? AND status=? AND visibility=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(ns, nowLive && !wasLive ? Date.now() : m.pub_at, m.id,m.status,m.visibility,auditInfo.actor.id)
+    : DB.prepare('UPDATE messages SET status=?, pub_at=? WHERE id=? AND status=? AND visibility=?').bind(ns, nowLive && !wasLive ? Date.now() : m.pub_at, m.id,m.status,m.visibility)];
+  if(auditInfo) st.push(adminAuditInsertStatement(DB,auditInfo.actor,auditInfo.action,m.id,auditInfo.meta));
   if (m.parent_id && wasLive !== nowLive) {
     const d = nowLive ? 1 : -1;
-    st.push(c.env.DB.prepare('UPDATE messages SET reply_count=MAX(0,reply_count+?), score=MAX(0,score+?) WHERE id=?').bind(d, 2 * d, m.parent_id));
+    st.push(DB.prepare('UPDATE messages SET reply_count=MAX(0,reply_count+?), score=MAX(0,score+?) WHERE id=? AND changes()=1 AND EXISTS (SELECT 1 FROM messages WHERE id=? AND status=?)').bind(d, 2 * d, m.parent_id,m.id,ns));
   }
-  await c.env.DB.batch(st);
+  const results=await DB.batch(st);
+  if(!results[0]?.meta||Number(results[0].meta.changes)!==1) throw new HttpError(409,'message_changed');
+  if(auditInfo&&(!results[1]?.meta||results[1].meta.changes!==1)) throw new HttpError(500,'audit_failed');
 }
-async function deleteMessage(c, m) {
+async function deleteMessage(c, m, auditInfo=null) {
   const wasLive = m.status === 'approved' && m.visibility === 'public';
   const DB = c.env.DB;
+  const actorSql=auditInfo?" AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)":"";
+  const actorValues=auditInfo?[auditInfo.actor.id]:[];
   const st = [
-    DB.prepare('DELETE FROM reactions WHERE message_id IN (SELECT id FROM messages WHERE id=? OR parent_id=?)').bind(m.id, m.id),
-    DB.prepare('DELETE FROM reports WHERE message_id IN (SELECT id FROM messages WHERE id=? OR parent_id=?)').bind(m.id, m.id),
-    DB.prepare('DELETE FROM messages WHERE id=? OR parent_id=?').bind(m.id, m.id)
+    DB.prepare('DELETE FROM reactions WHERE message_id IN (SELECT id FROM messages WHERE id=? OR parent_id=?)'+actorSql).bind(m.id,m.id,...actorValues),
+    DB.prepare('DELETE FROM reports WHERE message_id IN (SELECT id FROM messages WHERE id=? OR parent_id=?)'+actorSql).bind(m.id,m.id,...actorValues),
+    DB.prepare('DELETE FROM messages WHERE (id=? OR parent_id=?)'+actorSql).bind(m.id,m.id,...actorValues)
   ];
-  if (m.parent_id && wasLive) st.push(DB.prepare('UPDATE messages SET reply_count=MAX(0,reply_count-1), score=MAX(0,score-2) WHERE id=?').bind(m.parent_id));
-  await DB.batch(st);
+  if(auditInfo) st.push(DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()>0 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+    .bind(auditInfo.actor.id,auditInfo.action,String(m.id),auditInfo.meta?JSON.stringify(auditInfo.meta).slice(0,500):null,Date.now(),auditInfo.actor.id));
+  if (m.parent_id && wasLive) st.push(auditInfo
+    ? DB.prepare('UPDATE messages SET reply_count=MAX(0,reply_count-1), score=MAX(0,score-2) WHERE id=? AND changes()=1').bind(m.parent_id)
+    : DB.prepare('UPDATE messages SET reply_count=MAX(0,reply_count-1), score=MAX(0,score-2) WHERE id=?').bind(m.parent_id));
+  const results=await DB.batch(st);
+  if(auditInfo&&(!results[3]?.meta||results[3].meta.changes!==1)) throw new HttpError(500,'audit_failed');
 }
 
 /* ===================== notifications: Web Push + news feed ===================== */
@@ -1842,15 +2154,24 @@ async function sendOnePush(env, sub, body, eph, opts = {}) {
 /* ---- who gets a job ---- */
 function audienceSql(job) {
   const topic = `(',' || topics || ',') LIKE ?`;
-  if (String(job.audience).startsWith('user:')) return { sql: `${topic} AND user_id=?`, params: [`%,${job.topic},%`, toInt(String(job.audience).slice(5))] };
-  return { sql: topic, params: [`%,${job.topic},%`] };
+  // Keep category preferences authoritative at both queue time and delivery time.
+  // These identifiers are selected only from this fixed allowlist, never from request data.
+  const preferenceColumn = job.topic === 'dm' ? 'dm_enabled'
+    : job.topic === 'replies' ? 'wall_enabled'
+    : 'news_drive_enabled';
+  const preference = ` AND NOT EXISTS (SELECT 1 FROM notification_preferences np WHERE np.user_id=push_subs.user_id AND np.${preferenceColumn}=0)`;
+  if (String(job.audience).startsWith('user:')) return { sql: `${topic} AND user_id=?${preference}`, params: [`%,${job.topic},%`, toInt(String(job.audience).slice(5))] };
+  return { sql: topic + preference, params: [`%,${job.topic},%`] };
 }
 async function processChunk(env, jobId, ids) {
   const DB = env.DB;
   const job = await DB.prepare('SELECT * FROM push_jobs WHERE id=?').bind(jobId).first();
   if (!job || !ids.length) return { sent: 0, failed: 0 };
   const ph = ids.map(() => '?').join(',');
-  const subs = (await DB.prepare(`SELECT * FROM push_subs WHERE id IN (${ph})`).bind(...ids).all()).results;
+  // Revalidate the audience at delivery time, not only when the job was queued.
+  // User-targeted jobs must not reach subscriptions detached by logout or password reset.
+  const { sql, params } = audienceSql(job);
+  const subs = (await DB.prepare(`SELECT * FROM push_subs WHERE id IN (${ph}) AND ${sql}`).bind(...ids, ...params).all()).results;
   const body = enc.encode(JSON.stringify({ title: job.title, body: job.body, url: job.url || siteUrl(env), tag: `${job.topic}-${job.id}`, ts: Date.now() })).slice(0, 3000);
   const eph = await newEphemeral();              // one ephemeral key per chunk keeps CPU low
   let sent = 0, failed = 0; const dead = [], bumped = [];
@@ -1934,7 +2255,8 @@ async function pushSubscribe(c) {
   if (!validPushEndpoint(s.endpoint) || !s.keys || typeof s.keys.p256dh !== 'string' || typeof s.keys.auth !== 'string') throw new HttpError(400, 'bad');
   if (unb64u(s.keys.p256dh).length !== 65 || unb64u(s.keys.auth).length !== 16) throw new HttpError(400, 'bad');
   await rate(c, 'sub:' + clientIp(c), 20, 3600e3);
-  const topics = Array.isArray(b.topics) ? [...new Set(b.topics.filter(t => TOPICS.includes(t)))].join(',') : 'news,drive,replies,dm';
+  const topicsProvided = Array.isArray(b.topics);
+  const topics = topicsProvided ? [...new Set(b.topics.filter(t => TOPICS.includes(t)))].join(',') : 'news,drive,replies,dm';
   const now = Date.now();
   const token = me ? await tokenOf(c) : null;
   const sessionHash = token ? await sha256hex(token) : null;
@@ -1954,10 +2276,11 @@ async function pushSubscribe(c) {
     `INSERT INTO push_subs (endpoint,p256dh,auth,user_id,topics,created_at,ua) VALUES (?,?,?,?,?,?,?)
      ON CONFLICT(endpoint) DO UPDATE SET
        p256dh=excluded.p256dh, auth=excluded.auth,
-       user_id=COALESCE(excluded.user_id,push_subs.user_id), topics=excluded.topics,
+       user_id=COALESCE(excluded.user_id,push_subs.user_id),
+       topics=CASE WHEN ?=1 THEN excluded.topics ELSE push_subs.topics END,
        fails=0
      WHERE push_subs.user_id IS NULL OR push_subs.user_id=excluded.user_id`
-  ).bind(s.endpoint, s.keys.p256dh, s.keys.auth, linked ? me.id : null, topics, now, (c.req.headers.get('User-Agent') || '').slice(0, 100)).run();
+  ).bind(s.endpoint, s.keys.p256dh, s.keys.auth, linked ? me.id : null, topics, now, (c.req.headers.get('User-Agent') || '').slice(0, 100), topicsProvided ? 1 : 0).run();
   if (!saved.meta || saved.meta.changes !== 1) throw new HttpError(409, 'push_owner');
   if (linked) {
     await c.env.DB.prepare(`INSERT INTO push_device_links (endpoint,device_id,created_at)
@@ -1976,7 +2299,7 @@ async function pushUnsubscribe(c) {
   const me = await authUser(c);
   const b = await bodyOf(c);
   if (typeof b.endpoint !== 'string' || !validPushEndpoint(b.endpoint)) throw new HttpError(400, 'bad');
-  await c.env.DB.prepare('DELETE FROM push_subs WHERE endpoint=? AND user_id=?').bind(b.endpoint, me.id).run();
+  await c.env.DB.prepare(`DELETE FROM push_subs WHERE endpoint=? AND (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?))`).bind(b.endpoint, me.id, me.id).run();
   return c.send({ ok: true });
 }
 async function pushTopics(c) {
@@ -2078,7 +2401,9 @@ async function driveTick(env, ctxObj) {
         if (known) { seenCount++; continue; }
         const isFolder = f.mimeType === 'application/vnd.google-apps.folder';
         const p = (f.parents && f.parents[0]) ? await drivePath(env, f.parents[0], roots, ctr) : null;
-        const link = f.webViewLink || (isFolder ? `https://drive.google.com/drive/folders/${f.id}` : `https://drive.google.com/file/d/${f.id}/view`);
+        const driveId = encodeURIComponent(String(f.id || ''));
+        if (!driveId) continue;
+        const link = isFolder ? `https://drive.google.com/drive/folders/${driveId}` : `https://drive.google.com/file/d/${driveId}/view`;
         await env.DB.prepare('INSERT OR REPLACE INTO drive_files (file_id,name,is_folder,path,link,seen_at) VALUES (?,?,?,?,?,?)').bind(f.id, f.name, isFolder ? 1 : 0, p ? p.names.join(' › ') : null, link, Date.now()).run();
         if (p) fresh.push({ id: f.id, name: f.name, isFolder, path: p.names, top: p.top, link });
       }
@@ -2088,7 +2413,8 @@ async function driveTick(env, ctxObj) {
     }
   } catch (e) {
     console.error('driveTick', String(e && e.message || e));
-    if (String(e && e.message) !== 'budget') { await kvSet(env, 'drive_error', `${Date.now()}|${String(e.message || e).slice(0, 120)}`); }
+    if (String(e && e.message) !== 'budget') await kvSet(env, 'drive_error', `${Date.now()}|sync_failed`);
+    throw e;
   }
   await kvSet(env, 'drive_last', Date.now());
   const made = await announceDriveBatch(ctxObj, env, fresh);
@@ -2181,35 +2507,72 @@ async function adminAct(c) {
   const b = await bodyOf(c), DB = c.env.DB;
   const m = await DB.prepare('SELECT * FROM messages WHERE id=?').bind(toInt(b.id)).first();
   if (!m) throw new HttpError(404, 'notfound');
+  const auditInfo = action => ({ actor: me, action: 'msg.' + action, meta: null });
   switch (b.action) {
     case 'approve':
-      if (m.visibility === 'private') await DB.prepare(`UPDATE messages SET status='approved' WHERE id=?`).bind(m.id).run();
-      else {
-        await setStatus(c, m, 'approved');
+      if (m.visibility === 'private') {
+        const results=await DB.batch([
+          DB.prepare("UPDATE messages SET status='approved' WHERE id=? AND status=? AND visibility='private' AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(m.id,m.status,me.id),
+          adminAuditInsertStatement(DB,me,'msg.approve',m.id,null)
+        ]);
+        if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'message_changed');
+        if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+      } else {
+        await setStatus(c, m, 'approved', auditInfo('approve'));
         if (!m.parent_id && m.user_id) await notifyUser(c, m.user_id, '✅ رسالتك اتنشرت', m.body.slice(0, 80), siteUrl(c.env) + '#vw', 'replies');
       }
       break;
-    case 'hide': await setStatus(c, m, 'hidden'); break;
-    case 'dismiss':
-      await DB.batch([DB.prepare('DELETE FROM reports WHERE message_id=?').bind(m.id), DB.prepare('UPDATE messages SET report_count=0 WHERE id=?').bind(m.id)]);
-      if (m.status === 'hidden') await setStatus(c, m, 'approved');
+    case 'hide':
+      await setStatus(c, m, 'hidden', auditInfo('hide'));
       break;
-    case 'publish':
+    case 'dismiss': {
+      const restored=m.status==='hidden'&&m.visibility==='public',t=Date.now();
+      const statements=[
+        DB.prepare("UPDATE messages SET report_count=0,status=CASE WHEN status='hidden' THEN 'approved' ELSE status END,pub_at=CASE WHEN status='hidden' AND visibility='public' THEN ? ELSE pub_at END WHERE id=? AND status=? AND visibility=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(t,m.id,m.status,m.visibility,me.id),
+        adminAuditInsertStatement(DB,me,'msg.dismiss',m.id,null)
+      ];
+      if(restored&&m.parent_id) statements.push(DB.prepare("UPDATE messages SET reply_count=reply_count+1,score=score+2 WHERE id=? AND changes()=1 AND EXISTS (SELECT 1 FROM messages WHERE id=? AND status='approved' AND visibility='public')").bind(m.parent_id,m.id));
+      statements.push(DB.prepare("DELETE FROM reports WHERE message_id=? AND EXISTS (SELECT 1 FROM messages WHERE id=? AND report_count=0)").bind(m.id,m.id));
+      const results=await DB.batch(statements);
+      if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'message_changed');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+      break;
+    }
+    case 'publish': {
       if (m.parent_id) throw new HttpError(400, 'bad');
-      await DB.prepare(`UPDATE messages SET visibility='public', status='approved', pub_at=? WHERE id=?`).bind(Date.now(), m.id).run();
+      const results=await DB.batch([
+        DB.prepare("UPDATE messages SET visibility='public',status='approved',pub_at=? WHERE id=? AND parent_id IS NULL AND status=? AND visibility=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(Date.now(),m.id,m.status,m.visibility,me.id),
+        adminAuditInsertStatement(DB,me,'msg.publish',m.id,null)
+      ]);
+      if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'message_changed');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
       break;
-    case 'pin': case 'unpin':
+    }
+    case 'pin': case 'unpin': {
       if (m.parent_id) throw new HttpError(400, 'bad');
-      await DB.prepare('UPDATE messages SET pinned=? WHERE id=?').bind(b.action === 'pin' ? 1 : 0, m.id).run();
+      const results=await DB.batch([
+        DB.prepare("UPDATE messages SET pinned=? WHERE id=? AND parent_id IS NULL AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(b.action === 'pin' ? 1 : 0,m.id,me.id),
+        adminAuditInsertStatement(DB,me,'msg.'+b.action,m.id,null)
+      ]);
+      if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'message_changed');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
       break;
+    }
     case 'progress': {
       const v = b.value == null || b.value === '' ? null : String(b.value);
       if (v !== null && !PROGRESS.includes(v)) throw new HttpError(400, 'bad');
-      await DB.prepare('UPDATE messages SET progress=? WHERE id=?').bind(v, m.id).run();
+      const results=await DB.batch([
+        DB.prepare("UPDATE messages SET progress=? WHERE id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(v,m.id,me.id),
+        adminAuditInsertStatement(DB,me,'msg.progress',m.id,{progress:v})
+      ]);
+      if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'message_changed');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
       if (v && m.user_id) await notifyUser(c, m.user_id, v === 'done' ? '🎉 اقتراحك اتنفّذ!' : v === 'studying' ? '👀 اقتراحك بيتدرس' : '📝 تحديث على رسالتك', m.body.slice(0, 80), siteUrl(c.env) + '#vw', 'replies');
       break;
     }
-    case 'delete': await deleteMessage(c, m); break;
+    case 'delete':
+      await deleteMessage(c, m, auditInfo('delete'));
+      break;
     case 'ban': {
       if (!m.user_id) throw new HttpError(400, 'bad');
       const target = await DB.prepare('SELECT * FROM users WHERE id=?').bind(m.user_id).first();
@@ -2223,20 +2586,54 @@ async function adminAct(c) {
       const revokedAt=Date.now();
       const results=await DB.batch([
         DB.prepare('UPDATE users SET banned=1 WHERE id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
+        DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.ban',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)")
+          .bind(me.id,String(target.id),Date.now(),target.id),
+        DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'msg.ban',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM messages WHERE id=?) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+          .bind(me.id,String(m.id),Date.now(),m.id,me.id),
         DB.prepare('DELETE FROM sessions WHERE user_id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
-         DB.prepare('UPDATE push_subs SET user_id=NULL WHERE user_id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
+        DB.prepare('DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND '+banGuard.sql).bind(target.id,target.id,...banGuard.values),
         DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND '+banGuard.sql).bind(revokedAt,target.id,...banGuard.values),
         DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND '+banGuard.sql).bind(revokedAt,target.id,...banGuard.values),
         DB.prepare('DELETE FROM login_codes WHERE user_id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
+        // Invalidate credentials issued before the ban so unban cannot revive an old OTP flow.
+        DB.prepare(`DELETE FROM otps WHERE (email=? OR email IN (SELECT email FROM pending_registrations WHERE uni_id=?))
+          AND ${banGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(target.email,target.uni_id||'',...banGuard.values,target.id),
+        DB.prepare(`DELETE FROM oauth_pending WHERE email=? AND ${banGuard.sql}
+          AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(target.email,...banGuard.values,target.id),
+        DB.prepare(`DELETE FROM pending_registrations WHERE (email=? OR uni_id=?)
+          AND ${banGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(target.email,target.uni_id||'',...banGuard.values,target.id),
+
+        DB.prepare(`UPDATE dm_conversations SET status='blocked',updated_at=?
+          WHERE status IN ('request','accepted') AND (user_low_id=? OR user_high_id=?)
+            AND ${banGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(revokedAt,target.id,target.id,...banGuard.values,target.id),
+        DB.prepare(`UPDATE dm_members SET state='left'
+          WHERE conversation_id IN (SELECT id FROM dm_conversations WHERE status='blocked' AND (user_low_id=? OR user_high_id=?))
+            AND ${banGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(target.id,target.id,...banGuard.values,target.id),
+        DB.prepare(`DELETE FROM dm_messages WHERE expires_at IS NULL
+          AND conversation_id IN (SELECT id FROM dm_conversations WHERE status='blocked' AND (user_low_id=? OR user_high_id=?))
+            AND ${banGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(target.id,target.id,...banGuard.values,target.id),
+        DB.prepare(`DELETE FROM notifications
+          WHERE kind IN ('dm_request','dm_accepted','dm_rejected','dm_message')
+            AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.conversationId') END IN
+              (SELECT id FROM dm_conversations WHERE status='blocked' AND (user_low_id=? OR user_high_id=?))
+            AND ${banGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(target.id,target.id,...banGuard.values,target.id),
         ...identityStatements
       ]);
       if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'user_changed');
-      if (m.status !== 'hidden') await setStatus(c, m, 'hidden');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+      if(!results[2]?.meta||results[2].meta.changes!==1) throw new HttpError(500,'audit_failed');
+      if (m.status !== 'hidden') await setStatus(c, m, 'hidden', auditInfo('hide'));
       break;
     }
     default: throw new HttpError(400, 'bad');
   }
-  await audit(c, me, 'msg.' + b.action, m.id);
   return c.send({ ok: true });
 }
 async function adminReply(c) {
@@ -2249,29 +2646,42 @@ async function adminReply(c) {
   let quoteId = null; const qid = toInt(b.quote);
   if (qid) { const qm = await DB.prepare('SELECT id FROM messages WHERE id=? AND parent_id=?').bind(qid, par.id).first(); if (qm) quoteId = qm.id; }
   const live = par.status === 'approved' && par.visibility === 'public', t = Date.now();
-  const ins = await DB.prepare(
-    `INSERT INTO messages (parent_id,quote_id,tag,body,nick,avatar,hue,device_hash,ip_hash,is_admin,visibility,status,created_at,pub_at,user_id,anon)
-     VALUES (?,?,?,?,?,?,?,?,?,1,?,'approved',?,?,?,0)`
-  ).bind(par.id, quoteId, par.tag, body, me.name, '🛡️', 45, 'u' + me.id, 'admin', par.visibility, t, t, me.id).run();
-  if (live) await DB.prepare('UPDATE messages SET reply_count=reply_count+1, score=score+2 WHERE id=?').bind(par.id).run();
+  const statements=[
+    DB.prepare(`INSERT INTO messages (parent_id,quote_id,tag,body,nick,avatar,hue,device_hash,ip_hash,is_admin,visibility,status,created_at,pub_at,user_id,anon)
+     SELECT ?,?,?,?,?,?,?,?,?,1,?,'approved',?,?,?,0
+     WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)
+       AND EXISTS (SELECT 1 FROM messages WHERE id=? AND parent_id IS NULL AND status=? AND visibility=?)`)
+      .bind(par.id,quoteId,par.tag,body,me.name,'🛡️',45,'u'+me.id,'admin',par.visibility,t,t,me.id,me.id,par.id,par.status,par.visibility),
+    DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'msg.reply',CAST(last_insert_rowid() AS TEXT),NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(me.id,Date.now(),me.id)
+  ];
+  if(live) statements.push(DB.prepare("UPDATE messages SET reply_count=reply_count+1,score=score+2 WHERE id=? AND changes()=1 AND status='approved' AND visibility='public'").bind(par.id));
+  const results=await DB.batch(statements);
+  if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(403,'forbidden');
+  if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+  if(live&&(!results[2]?.meta||results[2].meta.changes!==1)) throw new HttpError(409,'parent_changed');
+  const replyId=results[0].meta.last_row_id;
   if (par.user_id) await notifyUser(c, par.user_id, `🛡️ رد من ${me.name}`, body.slice(0, 90), siteUrl(c.env) + '#vw', 'replies');
-  await audit(c, me, 'msg.reply', par.id);
-  return c.send({ ok: true, id: ins.meta.last_row_id });
+  return c.send({ ok: true, id: replyId });
 }
 async function adminPost(c) {
   const me = await requireAdmin(c);
-  const b = await bodyOf(c);
+  const b = await bodyOf(c), DB=c.env.DB;
   const body = clean(b.body);
   if (body.length < 2 || body.length > LIM.body) throw new HttpError(400, 'short');
   const tag = TAGS.includes(b.tag) ? b.tag : 'opinion', t = Date.now();
-  const ins = await c.env.DB.prepare(
-    `INSERT INTO messages (tag,body,nick,avatar,hue,device_hash,ip_hash,is_admin,visibility,status,pinned,created_at,pub_at,user_id,anon)
-     VALUES (?,?,?,?,?,?,?,1,'public','approved',?,?,?,?,0)`
-  ).bind(tag, body, me.name, '🛡️', 45, 'u' + me.id, 'admin', b.pin ? 1 : 0, t, t, me.id).run();
-  await audit(c, me, 'msg.post', ins.meta.last_row_id);
-  return c.send({ ok: true, id: ins.meta.last_row_id });
+  const results=await DB.batch([
+    DB.prepare(`INSERT INTO messages (tag,body,nick,avatar,hue,device_hash,ip_hash,is_admin,visibility,status,pinned,created_at,pub_at,user_id,anon)
+     SELECT ?,?,?,?,?,?,?,1,'public','approved',?,?,?,?,0
+     WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)`)
+      .bind(tag,body,me.name,'🛡️',45,'u'+me.id,'admin',b.pin?1:0,t,t,me.id,me.id),
+    DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'msg.post',CAST(last_insert_rowid() AS TEXT),NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(me.id,Date.now(),me.id)
+  ]);
+  if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(403,'forbidden');
+  if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+  return c.send({ ok: true, id: results[0].meta.last_row_id });
 }
-
 /* ---------- people ---------- */
 function userRow(u, extra) {
   return { id: u.id, name: u.name, username: u.username, email: u.email, uniId: u.uni_id || '', role: u.role, banned: !!u.banned, verified: !!u.email_verified,
@@ -2316,14 +2726,46 @@ async function adminUserAct(c) {
       const revokedAt=Date.now();
       const results=await DB.batch([
         DB.prepare('UPDATE users SET banned=1 WHERE id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
+        DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.ban',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)")
+          .bind(me.id,String(u.id),Date.now(),u.id),
         DB.prepare('DELETE FROM sessions WHERE user_id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
-         DB.prepare('UPDATE push_subs SET user_id=NULL WHERE user_id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
+         DB.prepare('DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND '+mutationGuard.sql).bind(u.id,u.id,...mutationGuard.values),
         DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND '+mutationGuard.sql).bind(revokedAt,u.id,...mutationGuard.values),
         DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND '+mutationGuard.sql).bind(revokedAt,u.id,...mutationGuard.values),
         DB.prepare('DELETE FROM login_codes WHERE user_id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
+        // Invalidate credentials issued before the ban so unban cannot revive an old OTP flow.
+        DB.prepare(`DELETE FROM otps WHERE (email=? OR email IN (SELECT email FROM pending_registrations WHERE uni_id=?))
+          AND ${mutationGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(u.email,u.uni_id||'',...mutationGuard.values,u.id),
+        DB.prepare(`DELETE FROM oauth_pending WHERE email=? AND ${mutationGuard.sql}
+          AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(u.email,...mutationGuard.values,u.id),
+        DB.prepare(`DELETE FROM pending_registrations WHERE (email=? OR uni_id=?)
+          AND ${mutationGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(u.email,u.uni_id||'',...mutationGuard.values,u.id),
+
+        DB.prepare(`UPDATE dm_conversations SET status='blocked',updated_at=?
+          WHERE status IN ('request','accepted') AND (user_low_id=? OR user_high_id=?)
+            AND ${mutationGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(revokedAt,u.id,u.id,...mutationGuard.values,u.id),
+        DB.prepare(`UPDATE dm_members SET state='left'
+          WHERE conversation_id IN (SELECT id FROM dm_conversations WHERE status='blocked' AND (user_low_id=? OR user_high_id=?))
+            AND ${mutationGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(u.id,u.id,...mutationGuard.values,u.id),
+        DB.prepare(`DELETE FROM dm_messages WHERE expires_at IS NULL
+          AND conversation_id IN (SELECT id FROM dm_conversations WHERE status='blocked' AND (user_low_id=? OR user_high_id=?))
+            AND ${mutationGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(u.id,u.id,...mutationGuard.values,u.id),
+        DB.prepare(`DELETE FROM notifications
+          WHERE kind IN ('dm_request','dm_accepted','dm_rejected','dm_message')
+            AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.conversationId') END IN
+              (SELECT id FROM dm_conversations WHERE status='blocked' AND (user_low_id=? OR user_high_id=?))
+            AND ${mutationGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(u.id,u.id,...mutationGuard.values,u.id),
         ...identityStatements
       ]);
       if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'user_changed');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
       break;
     }
     case 'unban': {
@@ -2332,28 +2774,40 @@ async function adminUserAct(c) {
       const identityStatements=await identityBanClearStatements(c,u,mutationGuard);
       const results=await DB.batch([
         DB.prepare('UPDATE users SET banned=0 WHERE id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
+        DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.unban',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)")
+          .bind(me.id,String(u.id),Date.now(),u.id),
         ...identityStatements
       ]);
       if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'user_changed');
+      if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
       break;
     }
     case 'promote': {
       if (!ownerOnly) throw new HttpError(403, 'owner_only');
-      const changed = await DB.prepare(`UPDATE users SET role='admin'
-        WHERE id=? AND role='user' AND banned=0 AND ${mutationGuard.sql}`).bind(u.id,...mutationGuard.values).run();
-      if (!changed.meta || changed.meta.changes !== 1) throw new HttpError(409, 'role_changed');
+      const results = await DB.batch([
+        DB.prepare(`UPDATE users SET role='admin'
+          WHERE id=? AND role='user' AND banned=0 AND ${mutationGuard.sql}`).bind(u.id,...mutationGuard.values),
+        DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.promote',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='admin')")
+          .bind(me.id,String(u.id),Date.now(),u.id)
+      ]);
+      if (!results[0]?.meta || results[0].meta.changes !== 1) throw new HttpError(409, 'role_changed');
+      if (!results[1]?.meta || results[1].meta.changes !== 1) throw new HttpError(500, 'audit_failed');
       break;
     }
     case 'demote': {
       if (!ownerOnly) throw new HttpError(403, 'owner_only');
-      const changed = await DB.prepare(`UPDATE users SET role='user'
-        WHERE id=? AND role='admin' AND ${mutationGuard.sql}`).bind(u.id,...mutationGuard.values).run();
-      if (!changed.meta || changed.meta.changes !== 1) throw new HttpError(409, 'role_changed');
+      const results = await DB.batch([
+        DB.prepare(`UPDATE users SET role='user'
+          WHERE id=? AND role='admin' AND ${mutationGuard.sql}`).bind(u.id,...mutationGuard.values),
+        DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.demote',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='user')")
+          .bind(me.id,String(u.id),Date.now(),u.id)
+      ]);
+      if (!results[0]?.meta || results[0].meta.changes !== 1) throw new HttpError(409, 'role_changed');
+      if (!results[1]?.meta || results[1].meta.changes !== 1) throw new HttpError(500, 'audit_failed');
       break;
     }
     default: throw new HttpError(400, 'bad');
   }
-  await audit(c, me, 'user.' + b.action, u.id);
   return c.send({ ok: true });
 }
 async function adminDeleteUser(c) {
@@ -2361,7 +2815,7 @@ async function adminDeleteUser(c) {
   if(me.role!=='owner') throw new HttpError(403,'owner_only');
   const b=await bodyOf(c),id=toInt(b.id),DB=c.env.DB;
   if(!id||id===me.id) throw new HttpError(400,'self');
-  const target=await DB.prepare('SELECT id,role FROM users WHERE id=?').bind(id).first();
+  const target=await DB.prepare('SELECT id,role,email,uni_id FROM users WHERE id=?').bind(id).first();
   if(!target) throw new HttpError(404,'notfound');
   if(target.role==='owner') throw new HttpError(403,'forbidden');
   const actorGuard="EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)";
@@ -2374,28 +2828,25 @@ async function adminDeleteUser(c) {
     DB.prepare("DELETE FROM reactions WHERE device_hash=? AND "+both).bind(...bind('u'+id)),
     DB.prepare("DELETE FROM reports WHERE device_hash=? AND "+both).bind(...bind('u'+id)),
     // Remove surviving participants' DM alerts before account deletion cascades conversations.
-    DB.prepare("DELETE FROM notifications WHERE kind IN ('dm_request','dm_accepted','dm_rejected','dm_message') AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.conversationId') END IN (SELECT id FROM dm_conversations WHERE user_low_id=? OR user_high_id=?) AND "+actorGuard).bind(id,id,me.id),
-    DB.prepare("DELETE FROM sessions WHERE user_id=? AND "+actorGuard).bind(id,me.id),
-    DB.prepare("UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND "+actorGuard).bind(Date.now(),id,me.id),
-    DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND "+actorGuard).bind(Date.now(),id,me.id),
-    DB.prepare("DELETE FROM login_codes WHERE user_id=? AND "+actorGuard).bind(id,me.id),
-    DB.prepare("DELETE FROM push_subs WHERE user_id=? AND "+actorGuard).bind(id,me.id),
-    DB.prepare("DELETE FROM avatars WHERE user_id=? AND "+actorGuard).bind(id,me.id),
-    DB.prepare("DELETE FROM identities WHERE user_id=? AND "+actorGuard).bind(id,me.id),
-    DB.prepare("DELETE FROM users WHERE id=? AND role<>'owner' AND "+actorGuard).bind(id,me.id)
+    DB.prepare("DELETE FROM notifications WHERE kind IN ('dm_request','dm_accepted','dm_rejected','dm_message') AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.conversationId') END IN (SELECT id FROM dm_conversations WHERE user_low_id=? OR user_high_id=?) AND "+both).bind(id,id,me.id,id),
+    DB.prepare("DELETE FROM sessions WHERE user_id=? AND "+both).bind(id,me.id,id),
+    DB.prepare("UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND "+both).bind(Date.now(),id,me.id,id),
+    DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND "+both).bind(Date.now(),id,me.id,id),
+    DB.prepare("DELETE FROM login_codes WHERE user_id=? AND "+both).bind(id,me.id,id),
+    DB.prepare("DELETE FROM otps WHERE (email=? OR email IN (SELECT email FROM pending_registrations WHERE uni_id=?)) AND "+both).bind(target.email,target.uni_id||'',...bind()),
+    DB.prepare("DELETE FROM oauth_pending WHERE email=? AND "+both).bind(target.email,...bind()),
+    DB.prepare("DELETE FROM pending_registrations WHERE (email=? OR uni_id=?) AND "+both).bind(target.email,target.uni_id||'',...bind()),
+    DB.prepare("DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND "+both).bind(id,id,me.id,id),
+    DB.prepare("DELETE FROM avatars WHERE user_id=? AND "+both).bind(id,me.id,id),
+    DB.prepare("DELETE FROM identities WHERE user_id=? AND "+both).bind(id,me.id,id),
+    DB.prepare("DELETE FROM users WHERE id=? AND "+both).bind(id,me.id,id),
+    DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.delete',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)")
+      .bind(me.id,String(id),Date.now(),me.id)
   ]);
-  const deleted=results[results.length-1];
+  const deleted=results[results.length-2], auditResult=results[results.length-1];
   if(!deleted||!deleted.meta||deleted.meta.changes!==1) throw new HttpError(409,'user_changed');
-  await audit(c,me,'user.delete',id);
+  if(!auditResult||!auditResult.meta||auditResult.meta.changes!==1) throw new HttpError(500,'audit_failed');
   return c.send({ok:true,deleted:true});
-}
-async function publicTeam(c) {
-  const rows = (await c.env.DB.prepare(
-    "SELECT id,name,username,role,avatar_ver,avatar_ext FROM users WHERE role IN ('owner','admin') AND banned=0 AND email_verified=1 ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END, name COLLATE NOCASE"
-  ).all()).results;
-  return c.send({ items: rows.map(u => ({
-    name: u.name, username: u.username, role: u.role, avatar: avatarUrl(c, u)
-  })) });
 }
 async function adminAdmins(c) {
   const me = await requireAdmin(c);
@@ -2416,24 +2867,38 @@ async function adminAddAdmin(c) {
   let u = id.includes('@') ? await byEmail(c, id) : await DB.prepare('SELECT * FROM users WHERE username=? OR lower(uni_id)=? LIMIT 1').bind(id, id).first();
   if (u) {
     if (u.banned) throw new HttpError(400, 'banned');
-    const changed = await DB.prepare(`UPDATE users SET role='admin'
-      WHERE id=? AND role='user' AND banned=0
-        AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)`).bind(u.id, me.id).run();
+    const results = await DB.batch([
+      DB.prepare(`UPDATE users SET role='admin'
+        WHERE id=? AND role='user' AND banned=0
+          AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)`).bind(u.id, me.id),
+      DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'admin.add',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='admin' AND banned=0) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)")
+        .bind(me.id,String(u.id),Date.now(),u.id,me.id)
+    ]);
+    const changed=results[0];
     if (!changed.meta || changed.meta.changes !== 1) {
       const current = await DB.prepare('SELECT role,banned,name FROM users WHERE id=?').bind(u.id).first();
       if (!current || current.banned || current.role !== 'admin' && current.role !== 'owner') {
         throw new HttpError(409, 'role_changed');
       }
       if (current.role === 'owner') throw new HttpError(403, 'forbidden');
+    } else if (!results[1]?.meta || results[1].meta.changes !== 1) {
+      throw new HttpError(500, 'audit_failed');
     }
-    await audit(c, me, 'admin.add', u.id);
     return c.send({ ok: true, user: u.name });
   }
   if (!isEmail(id)) throw new HttpError(404, 'notfound');
-  const invited = await DB.prepare(`INSERT OR REPLACE INTO admin_invites (email,invited_by,created_at)
-    SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)`).bind(id, me.id, Date.now(), me.id).run();
-  if (!invited.meta || invited.meta.changes !== 1) throw new HttpError(409, 'role_changed');
-  await audit(c, me, 'admin.invite', id);
+  const inviteTime=Date.now();
+  // Keep the invitation address in the operational invite table, not in the audit log.
+  // A keyed identity hash allows correlation without retaining the raw email in audit.target.
+  const inviteAuditTarget='email_hmac:'+await identityHash(c,'email',id);
+  const inviteResults = await DB.batch([
+    DB.prepare(`INSERT OR REPLACE INTO admin_invites (email,invited_by,created_at)
+      SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)`).bind(id, me.id, inviteTime, me.id),
+    DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'admin.invite',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)")
+      .bind(me.id,inviteAuditTarget,inviteTime,me.id)
+  ]);
+  if (!inviteResults[0]?.meta || inviteResults[0].meta.changes !== 1) throw new HttpError(409, 'role_changed');
+  if (!inviteResults[1]?.meta || inviteResults[1].meta.changes !== 1) throw new HttpError(500, 'audit_failed');
   return c.send({ ok: true, invited: id });
 }
 async function adminRemoveInvite(c) {
@@ -2441,10 +2906,17 @@ async function adminRemoveInvite(c) {
   if (me.role !== 'owner') throw new HttpError(403, 'owner_only');
   const b = await bodyOf(c);
   const email=oneLine(b.email).toLowerCase();
-  const result=await c.env.DB.prepare(`DELETE FROM admin_invites WHERE email=?
-    AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)`).bind(email, me.id).run();
-  if (!result.meta) throw new HttpError(409, 'role_changed');
-  if(result.meta&&result.meta.changes) await audit(c,me,'admin.invite.remove',email);
+  const removeTime=Date.now();
+  const inviteAuditTarget='email_hmac:'+await identityHash(c,'email',email);
+  const results=await c.env.DB.batch([
+    c.env.DB.prepare(`DELETE FROM admin_invites WHERE email=?
+      AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)`).bind(email, me.id),
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'admin.invite.remove',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)")
+      .bind(me.id,inviteAuditTarget,removeTime,me.id)
+  ]);
+  const result=results[0];
+  if (!result?.meta) throw new HttpError(409, 'role_changed');
+  if(Number(result.meta.changes)>0 && (!results[1]?.meta || results[1].meta.changes!==1)) throw new HttpError(500,'audit_failed');
   return c.send({ ok: true, removed: !!(result.meta&&result.meta.changes) });
 }
 
@@ -2456,9 +2928,18 @@ async function adminPushSend(c) {
   if (title.length < 2 || body.length < 2) throw new HttpError(400, 'short');
   const url = typeof b.url === 'string' && /^https?:\/\//.test(b.url) ? b.url.slice(0, 400) : null;
   await rate(c, 'pushsend:' + me.id, 20, 3600e3);
-  const r = await announce(c, { kind: 'news', title, body, url, by: me.id, push: true });
-  await audit(c, me, 'push.send', r.id, { title });
-  return c.send({ ok: true, announcement: r.id, job: r.job, pushEnabled: pushReady(c.env) });
+  const createdAt=Date.now(), DB=c.env.DB;
+  const results=await DB.batch([
+    DB.prepare("INSERT INTO announcements (kind,title,body,url,created_at,created_by) SELECT 'news',?,?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(title,body,url,createdAt,me.id,me.id),
+    DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'push.send',CAST(id AS TEXT),?,? FROM announcements WHERE changes()=1 AND created_by=? AND created_at=? AND kind='news' AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0) ORDER BY id DESC LIMIT 1")
+      .bind(me.id,JSON.stringify({topic:'news'}),createdAt,me.id,createdAt,me.id)
+  ]);
+  if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(500,'announcement_failed');
+  if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
+  const announcementId=results[0].meta.last_row_id;
+  const job=pushReady(c.env)?await enqueuePush(c,{title,body,url,topic:'news',by:me.id}):null;
+  return c.send({ ok: true, announcement: announcementId, job, pushEnabled: pushReady(c.env) });
 }
 async function adminPushJobs(c) {
   await requireAdmin(c);
@@ -2470,9 +2951,15 @@ async function adminPushJobs(c) {
 async function adminAnnounceDelete(c) {
   const me = await requireAdmin(c);
   const b = await bodyOf(c);
-  await c.env.DB.prepare('DELETE FROM announcements WHERE id=?').bind(toInt(b.id)).run();
-  await audit(c, me, 'announce.delete', b.id);
-  return c.send({ ok: true });
+  const id=toInt(b.id);
+  const results=await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM announcements WHERE id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(id,me.id),
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'announce.delete',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(me.id,String(id),Date.now(),me.id)
+  ]);
+  if(!results[0]?.meta) throw new HttpError(409,'announcement_changed');
+  if(Number(results[0].meta.changes)>0&&(!results[1]?.meta||results[1].meta.changes!==1)) throw new HttpError(500,'audit_failed');
+  return c.send({ ok: true, removed: !!results[0].meta.changes });
 }
 
 /* ---------- drive + health ---------- */
@@ -2488,9 +2975,27 @@ async function adminDriveStatus(c) {
 async function adminDriveCheck(c) {
   const me = await requireAdmin(c);
   await rate(c, 'drivecheck', 12, 600e3);
-  const r = await driveTick(c.env, c);
-  await audit(c, me, 'drive.check', null, r);
-  return c.send({ ok: true, result: r });
+  const DB=c.env.DB, startedAt=Date.now();
+  const started=await DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'drive.check',NULL,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+    .bind(me.id,JSON.stringify({state:'started'}),startedAt,me.id).run();
+  if(!started?.meta||started.meta.changes!==1||!started.meta.last_row_id) throw new HttpError(500,'audit_failed');
+  const auditId=started.meta.last_row_id;
+  let result;
+  try {
+    result=await driveTick(c.env,c);
+  } catch(e) {
+    // Keep provider exception text out of the audit record; it may contain sensitive details.
+    const failure={state:'failed',error:'drive_sync_failed'};
+    const saved=await DB.prepare("UPDATE audit SET meta=? WHERE rowid=? AND user_id=? AND action='drive.check' AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(JSON.stringify(failure),auditId,me.id,me.id).run();
+    if(!saved?.meta||saved.meta.changes!==1) throw new HttpError(500,'audit_failed');
+    throw e;
+  }
+  const outcome=result?.skipped?'skipped':result?.init?'initialized':'completed';
+  const completed=await DB.prepare("UPDATE audit SET meta=? WHERE rowid=? AND user_id=? AND action='drive.check' AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+    .bind(JSON.stringify({state:outcome,result}).slice(0,500),auditId,me.id,me.id).run();
+  if(!completed?.meta||completed.meta.changes!==1) throw new HttpError(500,'audit_failed');
+  return c.send({ ok: true, result });
 }
 async function adminStatus(c) {
   await requireAdmin(c);
@@ -2556,11 +3061,17 @@ async function adminExamsSave(c) {
   if (incoming.size !== DEFAULT_EXAMS.length) throw new HttpError(400, 'exam_data');
   const exams = DEFAULT_EXAMS.map(base => ({ ...base, ...incoming.get(base.id) }));
   const updatedAt = Date.now();
-  await c.env.DB.prepare(
-    `INSERT INTO exam_settings (id,data,updated_at,updated_by) VALUES (1,?,?,?)
-     ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at, updated_by=excluded.updated_by`
-  ).bind(JSON.stringify(exams), updatedAt, me.id).run();
-  await audit(c, me, 'exams.update', null, { count: exams.length });
+  const results=await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO exam_settings (id,data,updated_at,updated_by)
+       SELECT 1,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)
+       ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at, updated_by=excluded.updated_by`
+    ).bind(JSON.stringify(exams), updatedAt, me.id, me.id),
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'exams.update',NULL,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM exam_settings WHERE id=1 AND updated_at=? AND updated_by=?) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(me.id,JSON.stringify({count:exams.length}),updatedAt,updatedAt,me.id,me.id)
+  ]);
+  if(!results[0]?.meta||results[0].meta.changes!==1) throw new HttpError(409,'exam_update_failed');
+  if(!results[1]?.meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
   return c.send({ ok: true, exams, updatedAt });
 }
 
@@ -2610,7 +3121,7 @@ async function appealSubmit(c) {
 async function adminAppeals(c) {
   const me=await requireAdmin(c);
   const b=await bodyOf(c),limit=Math.max(1,Math.min(toInt(b.limit)||50,100)),before=toInt(b.before);
-  const r=await c.env.DB.prepare("SELECT id,user_id,email,reason,status,admin_note,created_at,updated_at,reviewed_by,reviewed_at FROM ban_appeals WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT ?").bind(before,before,limit).all();
+  const r=await c.env.DB.prepare("SELECT id,user_id,email,reason,status,admin_note,created_at FROM ban_appeals WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT ?").bind(before,before,limit).all();
   return c.send({ok:true,appeals:(r.results||[]).map(x=>({...x,email:me.role==='owner'?x.email:maskEmail(x.email)}))});
 }
 async function adminAppealReview(c) {
@@ -2621,24 +3132,39 @@ async function adminAppealReview(c) {
   if(row.status!=='pending') throw new HttpError(409,'appeal_reviewed');
   const t=Date.now();
   const statements=[
-    c.env.DB.prepare("UPDATE ban_appeals SET status=?,admin_note=?,updated_at=?,reviewed_by=?,reviewed_at=? WHERE id=? AND status='pending'").bind(status,note,t,me.id,t,id),
-    // The audit insert is in the same D1 batch and only follows the winning transition.
-    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM ban_appeals WHERE id=? AND status=? AND reviewed_by=? AND reviewed_at=? AND updated_at=?)")
-      .bind(me.id,'ban.appeal.'+status,String(id),JSON.stringify({userId:row.user_id}).slice(0,500),t,id,status,me.id,t,t)
+    c.env.DB.prepare("UPDATE ban_appeals SET status=?,admin_note=?,updated_at=?,reviewed_by=?,reviewed_at=? WHERE id=? AND status='pending' AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)").bind(status,note,t,me.id,t,id,me.id),
+    // The audit insert is in the same D1 batch and only follows the winning transition and a still-authorized actor.
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM ban_appeals WHERE id=? AND status=? AND reviewed_by=? AND reviewed_at=? AND updated_at=?) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(me.id,'ban.appeal.'+status,String(id),JSON.stringify({userId:row.user_id}).slice(0,500),t,id,status,me.id,t,t,me.id)
   ];
+  let restorationAttempted=false;
   if(status==='approved'&&row.user_id) {
     const appealedUser=await c.env.DB.prepare('SELECT email,uni_id FROM users WHERE id=?').bind(row.user_id).first();
     if(appealedUser) {
       // Every side effect is guarded by the winning approval row. A losing concurrent
       // review must never unban the account or clear its identity bans.
-      const guard={sql:"EXISTS (SELECT 1 FROM ban_appeals WHERE id=? AND status='approved' AND reviewed_by=?)",values:[id,me.id]};
-      statements.push(c.env.DB.prepare("UPDATE users SET banned=0 WHERE id=? AND "+guard.sql).bind(row.user_id,...guard.values),...await identityBanClearStatements(c,appealedUser,guard));
+      const guard={sql:"EXISTS (SELECT 1 FROM ban_appeals WHERE id=? AND status='approved' AND reviewed_by=?) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)",values:[id,me.id,me.id]};
+      const emailHash=await identityHash(c,'email',appealedUser.email);
+      const uniHash=appealedUser.uni_id?await identityHash(c,'university_id',appealedUser.uni_id):null;
+      // Approval may clear only this account-ban layer. Independent identity restrictions
+      // remain effective and keep the account itself blocked from password login.
+      restorationAttempted=true;
+      const independentBanSql=`NOT EXISTS (
+        SELECT 1 FROM identity_bans
+        WHERE active=1 AND reason<>'account_ban'
+          AND (expires_at IS NULL OR expires_at>?)
+          AND ((identifier_type='email' AND identifier_hash=?)
+            OR (identifier_type='university_id' AND identifier_hash=?))
+      )`;
+      statements.push(c.env.DB.prepare("UPDATE users SET banned=0 WHERE id=? AND "+guard.sql+" AND "+independentBanSql)
+        .bind(row.user_id,...guard.values,Date.now(),emailHash,uniHash),...await identityBanClearStatements(c,appealedUser,guard));
     }
   }
   const results=await c.env.DB.batch(statements);
   if(!results[0]||!results[0].meta||results[0].meta.changes!==1) throw new HttpError(409,'appeal_reviewed');
   if(!results[1]||!results[1].meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
-  return c.send({ok:true,status});
+  const accountRestored=restorationAttempted?Number(results[2]?.meta?.changes)===1:null;
+  return c.send({ok:true,status,accountRestored});
 }
 async function notificationsList(c) {
   const me=await authUser(c),b=await bodyOf(c),limit=Math.max(1,Math.min(toInt(b.limit)||40,60)),before=toInt(b.before);
@@ -2702,9 +3228,29 @@ async function dmNotify(c,uid,kind,title,url,payload) {
   try {
     const pref=await c.env.DB.prepare("SELECT dm_enabled FROM notification_preferences WHERE user_id=?").bind(uid).first();
     if(pref&&pref.dm_enabled===0) return;
-    await c.env.DB.prepare("INSERT OR IGNORE INTO notifications (user_id,kind,title,body,url,payload_json,created_at) VALUES (?,?,?,'',?,?,?)")
-      .bind(uid,kind,title,url,JSON.stringify(payload||{}),Date.now()).run();
-    await notifyUser(c,uid,title,'لديك إشعار جديد في الرسائل الخاصة',url,'dm');
+    const cid=toInt(payload&&payload.conversationId),mid=toInt(payload&&payload.messageId);
+    if(!cid) return;
+    const inserted=await c.env.DB.prepare(`INSERT OR IGNORE INTO notifications (user_id,kind,title,body,url,payload_json,created_at)
+      SELECT ?,?,?,'',?,?,?
+      WHERE EXISTS (
+        SELECT 1 FROM dm_conversations dc
+        JOIN dm_members mine ON mine.conversation_id=dc.id AND mine.user_id=?
+        JOIN dm_members other ON other.conversation_id=dc.id AND other.user_id<>mine.user_id
+        JOIN users recipient ON recipient.id=mine.user_id AND recipient.banned=0
+        WHERE dc.id=? AND (
+          (?='dm_request' AND dc.status='request' AND mine.state='pending')
+          OR (?='dm_accepted' AND dc.status='accepted' AND mine.state='accepted')
+          OR (?='dm_rejected' AND dc.status='rejected' AND mine.state='rejected')
+          OR (?='dm_message' AND dc.status='accepted' AND mine.state='accepted'
+            AND EXISTS (SELECT 1 FROM dm_messages m WHERE m.id=? AND m.conversation_id=dc.id AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>?))
+          )
+        )
+        AND NOT EXISTS (SELECT 1 FROM user_blocks ub WHERE (ub.blocker_user_id=mine.user_id AND ub.blocked_user_id=other.user_id) OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=mine.user_id))
+      )`)
+      .bind(uid,kind,title,url,JSON.stringify(payload||{}),Date.now(),uid,cid,kind,kind,kind,kind,mid,Date.now()).run();
+    // A duplicate in-app notification must not fan out another web push.
+    if(Number(inserted.meta&&inserted.meta.changes)===1)
+      await notifyUser(c,uid,title,'لديك إشعار جديد في الرسائل الخاصة',url,'dm');
   } catch(e) { console.error('dm notification',String(e&&e.message||e)); }
 }
 async function dmRequest(c) {
@@ -2720,7 +3266,11 @@ async function dmRequest(c) {
   const policy=p?p.dm_policy:'requests';
   if(policy==='closed') throw new HttpError(403,'dm_closed');
   const low=Math.min(me.id,recipient.id),high=Math.max(me.id,recipient.id);
-  const old=await db.prepare("SELECT id,status FROM dm_conversations WHERE user_low_id=? AND user_high_id=? AND status IN ('request','accepted') LIMIT 1").bind(low,high).first();
+  const old=await db.prepare(`SELECT id,status FROM dm_conversations
+    WHERE user_low_id=? AND user_high_id=? AND status IN ('request','accepted')
+      AND NOT EXISTS (SELECT 1 FROM user_blocks ub
+        WHERE (ub.blocker_user_id=? AND ub.blocked_user_id=?) OR (ub.blocker_user_id=? AND ub.blocked_user_id=?))
+    LIMIT 1`).bind(low,high,me.id,recipient.id,recipient.id,me.id).first();
   if(old) {
     if(old.status==='accepted') return c.send({ok:true,conversationId:old.id,status:'accepted',existing:true});
     const own=await db.prepare("SELECT state FROM dm_members WHERE conversation_id=? AND user_id=?").bind(old.id,me.id).first();
@@ -2729,10 +3279,19 @@ async function dmRequest(c) {
   const accepted=policy==='everyone';
   let ins;
   try {
-    ins=await db.prepare("INSERT INTO dm_conversations (user_low_id,user_high_id,status,created_at,updated_at,accepted_at,last_message_at) VALUES (?,?,?,?,?,?,?)")
-      .bind(low,high,accepted?'accepted':'request',t,t,accepted?t:null,t).run();
+    ins=await db.prepare(`INSERT INTO dm_conversations (user_low_id,user_high_id,status,created_at,updated_at,accepted_at,last_message_at)
+      SELECT ?,?,?,?,?,?,?
+      WHERE (SELECT COUNT(*) FROM users WHERE id IN (?,?) AND banned=0)=2
+        AND NOT EXISTS (SELECT 1 FROM user_blocks ub
+          WHERE (ub.blocker_user_id=? AND ub.blocked_user_id=?) OR (ub.blocker_user_id=? AND ub.blocked_user_id=?))`)
+      .bind(low,high,accepted?'accepted':'request',t,t,accepted?t:null,t,me.id,recipient.id,me.id,recipient.id,recipient.id,me.id).run();
+    if(Number(ins.meta&&ins.meta.changes)!==1) throw new HttpError(403,'dm_unavailable');
   } catch(e) {
-    const raced=await db.prepare("SELECT id,status FROM dm_conversations WHERE user_low_id=? AND user_high_id=? AND status IN ('request','accepted') LIMIT 1").bind(low,high).first();
+    const raced=await db.prepare(`SELECT id,status FROM dm_conversations
+      WHERE user_low_id=? AND user_high_id=? AND status IN ('request','accepted')
+        AND NOT EXISTS (SELECT 1 FROM user_blocks ub
+          WHERE (ub.blocker_user_id=? AND ub.blocked_user_id=?) OR (ub.blocker_user_id=? AND ub.blocked_user_id=?))
+      LIMIT 1`).bind(low,high,me.id,recipient.id,recipient.id,me.id).first();
     if(raced&&raced.status==='accepted') return c.send({ok:true,conversationId:raced.id,status:'accepted',existing:true});
     if(raced) throw new HttpError(409,'request_pending',{conversationId:raced.id});
     throw e;
@@ -2740,17 +3299,27 @@ async function dmRequest(c) {
   const cid=Number(ins.meta&&ins.meta.last_row_id);
   if(!cid) throw new HttpError(500,'dm_create');
   try {
-    await db.batch([
-      db.prepare("INSERT INTO dm_members (conversation_id,user_id,state,joined_at) VALUES (?,?,?,?),(?,?,?,?)")
-        .bind(cid,me.id,'accepted',t,cid,recipient.id,accepted?'accepted':'pending',t),
-      db.prepare("INSERT INTO dm_messages (conversation_id,sender_id,body,created_at,expires_at) VALUES (?,?,?,?,?)")
-        .bind(cid,me.id,body,t,null)
+    const activeStatus=accepted?'accepted':'request';
+    const guardSql=`EXISTS (SELECT 1 FROM dm_conversations dc
+        WHERE dc.id=? AND dc.status=? AND (SELECT COUNT(*) FROM users WHERE id IN (?,?) AND banned=0)=2
+          AND NOT EXISTS (SELECT 1 FROM user_blocks ub
+            WHERE (ub.blocker_user_id=? AND ub.blocked_user_id=?) OR (ub.blocker_user_id=? AND ub.blocked_user_id=?)))`;
+    const guardArgs=[cid,activeStatus,me.id,recipient.id,me.id,recipient.id,recipient.id,me.id];
+    const created=await db.batch([
+      db.prepare(`INSERT INTO dm_members (conversation_id,user_id,state,joined_at) SELECT ?,?,?,? WHERE ${guardSql}`)
+        .bind(cid,me.id,'accepted',t,...guardArgs),
+      db.prepare(`INSERT INTO dm_members (conversation_id,user_id,state,joined_at) SELECT ?,?,?,? WHERE ${guardSql}`)
+        .bind(cid,recipient.id,accepted?'accepted':'pending',t,...guardArgs),
+      db.prepare(`INSERT INTO dm_messages (conversation_id,sender_id,body,created_at,expires_at) SELECT ?,?,?,?,NULL WHERE ${guardSql}`)
+        .bind(cid,me.id,body,t,...guardArgs)
     ]);
+    const openingMessageId=Number(created[2]?.meta?.last_row_id)||0;
+    if(created.some(x=>Number(x?.meta?.changes)!==1)||!openingMessageId) throw new HttpError(403,'dm_unavailable');
   } catch(e) {
     await db.prepare("DELETE FROM dm_conversations WHERE id=?").bind(cid).run();
     throw e;
   }
-  await dmNotify(c,recipient.id,'dm_request','طلب مراسلة جديد','chat.html?c='+cid,{conversationId:cid});
+  await dmNotify(c,recipient.id,accepted?'dm_message':'dm_request',accepted?'رسالة جديدة':'طلب مراسلة جديد','chat.html?c='+cid,accepted?{conversationId:cid,messageId:openingMessageId}:{conversationId:cid});
   return c.send({ok:true,conversationId:cid,status:accepted?'accepted':'request'});
 }
 async function dmRespond(c) {
@@ -2763,7 +3332,12 @@ async function dmRespond(c) {
   const other=await dmOtherUser(db,id,me.id);
   if(action==='accept') {
     await db.batch([
-      db.prepare("UPDATE dm_conversations SET status='accepted',accepted_at=?,updated_at=? WHERE id=? AND status='request' AND EXISTS (SELECT 1 FROM dm_members WHERE conversation_id=? AND user_id=? AND state='pending')").bind(t,t,id,id,me.id),
+      db.prepare(`UPDATE dm_conversations SET status='accepted',accepted_at=?,updated_at=?
+        WHERE id=? AND status='request'
+          AND EXISTS (SELECT 1 FROM dm_members WHERE conversation_id=? AND user_id=? AND state='pending')
+          AND NOT EXISTS (SELECT 1 FROM dm_members mine JOIN dm_members other ON other.conversation_id=mine.conversation_id AND other.user_id<>mine.user_id
+            JOIN user_blocks ub ON (ub.blocker_user_id=mine.user_id AND ub.blocked_user_id=other.user_id) OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=mine.user_id)
+            WHERE mine.conversation_id=? AND mine.user_id=?)`).bind(t,t,id,id,me.id,id,me.id),
       db.prepare("UPDATE dm_members SET state='accepted' WHERE conversation_id=? AND EXISTS (SELECT 1 FROM dm_conversations WHERE id=? AND status='accepted')").bind(id,id),
       // The incoming-request alert is obsolete once the recipient accepts.
       db.prepare("DELETE FROM notifications WHERE user_id=? AND kind='dm_request' AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.conversationId') END=?").bind(me.id,id)
@@ -2781,13 +3355,15 @@ async function dmRespond(c) {
   const after=await db.prepare("SELECT status FROM dm_conversations WHERE id=?").bind(id).first();
   const expected=action==='accept'?'accepted':'rejected';
   if(!after||after.status!==expected) throw new HttpError(409,'request_changed');
-  await dmNotify(c,other,action==='accept'?'dm_accepted':'dm_rejected',action==='accept'?'تم قبول طلب المراسلة':'لم يتم قبول طلب المراسلة','chat.html?c='+id,{conversationId:id});
+  await dmNotify(c,other,action==='accept'?'dm_accepted':'dm_rejected',action==='accept'?'تم قبول طلب المراسلة':'لم يتم قبول طلب المراسلة',action==='accept'?'chat.html?c='+id:'chat.html',{conversationId:id});
   // Expiry starts only when each incoming message is first read, never on acceptance.
   return c.send({ok:true,status:expected});
 }
 async function dmConversations(c) {
   const me=await authUser(c),t=Date.now();
-  const rows=await c.env.DB.prepare("SELECT dc.id,dc.status,dc.created_at,dc.accepted_at,dc.last_message_at,mine.state AS my_state,other.id AS other_id,other.username AS other_username,other.name AS other_name,other.avatar_ver AS av,other.avatar_ext AS ae,(SELECT COUNT(*) FROM dm_messages m WHERE m.conversation_id=dc.id AND m.sender_id<>? AND m.read_at IS NULL AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>?)) AS unread FROM dm_conversations dc JOIN dm_members mine ON mine.conversation_id=dc.id AND mine.user_id=? JOIN dm_members om ON om.conversation_id=dc.id AND om.user_id<>mine.user_id JOIN users other ON other.id=om.user_id WHERE dc.status IN ('request','accepted') AND mine.state IN ('accepted','pending') ORDER BY COALESCE(dc.last_message_at,dc.created_at) DESC LIMIT 100")
+  const rows=await c.env.DB.prepare(`SELECT dc.id,dc.status,dc.created_at,dc.accepted_at,dc.last_message_at,mine.state AS my_state,other.id AS other_id,other.username AS other_username,other.name AS other_name,other.avatar_ver AS av,other.avatar_ext AS ae,(SELECT COUNT(*) FROM dm_messages m WHERE m.conversation_id=dc.id AND m.sender_id<>? AND m.read_at IS NULL AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>?)) AS unread FROM dm_conversations dc JOIN dm_members mine ON mine.conversation_id=dc.id AND mine.user_id=? JOIN dm_members om ON om.conversation_id=dc.id AND om.user_id<>mine.user_id JOIN users other ON other.id=om.user_id WHERE dc.status IN ('request','accepted') AND mine.state IN ('accepted','pending')
+      AND NOT EXISTS (SELECT 1 FROM user_blocks ub WHERE (ub.blocker_user_id=mine.user_id AND ub.blocked_user_id=om.user_id) OR (ub.blocker_user_id=om.user_id AND ub.blocked_user_id=mine.user_id))
+    ORDER BY COALESCE(dc.last_message_at,dc.created_at) DESC LIMIT 100`)
     .bind(me.id,t,me.id).all();
   return c.send({ok:true,conversations:(rows.results||[]).map(r=>({id:r.id,status:r.status,myState:r.my_state,createdAt:r.created_at,acceptedAt:r.accepted_at,lastMessageAt:r.last_message_at,unread:r.unread,other:{id:r.other_id,username:r.other_username,name:r.other_name,avatar:r.av>0?'/api/avatar?u='+r.other_id+'&v='+r.av:r.ae||null}}))});
 }
@@ -2807,17 +3383,39 @@ async function dmMessages(c) {
   if(await dmBlocked(db,me.id,await dmOtherUser(db,id,me.id))) throw new HttpError(403,'dm_unavailable');
   // A pending request exposes only its opening message. Viewing it is not a read receipt.
   if(access.status==='request') {
-    const rows=await db.prepare("SELECT m.id,m.sender_id,m.body,m.created_at,m.delivered_at,m.read_at FROM dm_messages m WHERE m.conversation_id=? AND m.deleted_at IS NULL AND m.expires_at IS NULL ORDER BY m.id ASC LIMIT 1")
-      .bind(id).all();
+    const rows=await db.prepare(`SELECT m.id,m.sender_id,m.body,m.created_at,m.delivered_at,m.read_at FROM dm_messages m
+      WHERE m.conversation_id=? AND m.deleted_at IS NULL AND m.expires_at IS NULL
+        AND EXISTS (SELECT 1 FROM dm_conversations dc JOIN dm_members dm ON dm.conversation_id=dc.id
+          WHERE dc.id=m.conversation_id AND dc.status='request' AND dm.user_id=? AND dm.state IN ('accepted','pending')
+          AND NOT EXISTS (SELECT 1 FROM dm_members other JOIN user_blocks ub
+            ON (ub.blocker_user_id=dm.user_id AND ub.blocked_user_id=other.user_id)
+            OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=dm.user_id)
+            WHERE other.conversation_id=dc.id AND other.user_id<>dm.user_id))
+      ORDER BY m.id ASC LIMIT 1`).bind(id,me.id).all();
     return c.send({ok:true,conversationId:id,requestPending:true,messages:(rows.results||[]).map(m=>({id:m.id,senderId:m.sender_id,body:m.body,createdAt:m.created_at,deliveredAt:m.delivered_at,readAt:null,reactionCount:0,myReaction:null}))});
   }
   const conv=await dmActiveConversation(c,me.id,id),t=Date.now();
   await db.batch([
-    db.prepare("UPDATE dm_members SET last_read_at=? WHERE conversation_id=? AND user_id=?").bind(t,id,me.id),
-    db.prepare("UPDATE dm_messages SET read_at=?,expires_at=? WHERE conversation_id=? AND sender_id<>? AND read_at IS NULL AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at>?)").bind(t,t+DM_TTL,id,me.id,t)
+    db.prepare(`UPDATE dm_members SET last_read_at=? WHERE conversation_id=? AND user_id=? AND state='accepted'
+      AND EXISTS (SELECT 1 FROM dm_conversations dc WHERE dc.id=? AND dc.status='accepted')`).bind(t,id,me.id,id),
+    db.prepare(`UPDATE dm_messages SET read_at=?,expires_at=? WHERE conversation_id=? AND sender_id<>? AND read_at IS NULL AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at>?)
+      AND EXISTS (SELECT 1 FROM dm_conversations dc JOIN dm_members dm ON dm.conversation_id=dc.id
+        WHERE dc.id=dm_messages.conversation_id AND dc.status='accepted' AND dm.user_id=? AND dm.state='accepted'
+          AND NOT EXISTS (SELECT 1 FROM dm_members other JOIN user_blocks ub
+            ON (ub.blocker_user_id=dm.user_id AND ub.blocked_user_id=other.user_id)
+            OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=dm.user_id)
+            WHERE other.conversation_id=dc.id AND other.user_id<>dm.user_id))`).bind(t,t+DM_TTL,id,me.id,t,me.id)
   ]);
-  const rows=await db.prepare("SELECT m.id,m.sender_id,m.body,m.created_at,m.delivered_at,m.read_at,(SELECT COUNT(*) FROM dm_message_reactions r WHERE r.message_id=m.id) AS reaction_count,(SELECT r.emoji FROM dm_message_reactions r WHERE r.message_id=m.id AND r.user_id=?) AS my_reaction FROM dm_messages m WHERE m.conversation_id=? AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>?) AND (?=0 OR m.id<?) ORDER BY m.id DESC LIMIT 50")
-    .bind(me.id,id,t,before,before).all();
+  const rows=await db.prepare(`SELECT m.id,m.sender_id,m.body,m.created_at,m.delivered_at,m.read_at,(SELECT COUNT(*) FROM dm_message_reactions r WHERE r.message_id=m.id) AS reaction_count,(SELECT r.emoji FROM dm_message_reactions r WHERE r.message_id=m.id AND r.user_id=?) AS my_reaction
+    FROM dm_messages m
+    WHERE m.conversation_id=? AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>?) AND (?=0 OR m.id<?)
+      AND EXISTS (SELECT 1 FROM dm_conversations dc JOIN dm_members dm ON dm.conversation_id=dc.id
+        WHERE dc.id=m.conversation_id AND dc.status='accepted' AND dm.user_id=? AND dm.state='accepted'
+          AND NOT EXISTS (SELECT 1 FROM dm_members other JOIN user_blocks ub
+            ON (ub.blocker_user_id=dm.user_id AND ub.blocked_user_id=other.user_id)
+            OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=dm.user_id)
+            WHERE other.conversation_id=dc.id AND other.user_id<>dm.user_id))
+    ORDER BY m.id DESC LIMIT 50`).bind(me.id,id,t,before,before,me.id).all();
   return c.send({ok:true,conversationId:id,messages:(rows.results||[]).reverse().map(m=>({id:m.id,senderId:m.sender_id,body:m.body,createdAt:m.created_at,deliveredAt:m.delivered_at,readAt:m.read_at,reactionCount:m.reaction_count,myReaction:m.my_reaction||null}))});
 }
 async function dmSend(c) {
@@ -2826,7 +3424,16 @@ async function dmSend(c) {
   if(!body||body.length>4000) throw new HttpError(400,'message');
   await rate(c,'dm-send:'+me.id,35,300000);
   const conv=await dmActiveConversation(c,me.id,id),t=Date.now(),other=await dmOtherUser(db,id,me.id);
-  const ins=await db.prepare("INSERT INTO dm_messages (conversation_id,sender_id,body,created_at,expires_at) VALUES (?,?,?,?,NULL)").bind(id,me.id,body,t).run();
+  const ins=await db.prepare(`INSERT INTO dm_messages (conversation_id,sender_id,body,created_at,expires_at)
+    SELECT ?,?,?,?,NULL WHERE EXISTS (
+      SELECT 1 FROM dm_conversations dc
+      JOIN dm_members mine ON mine.conversation_id=dc.id AND mine.user_id=? AND mine.state='accepted'
+      JOIN dm_members other ON other.conversation_id=dc.id AND other.user_id<>mine.user_id AND other.state='accepted'
+      JOIN users recipient ON recipient.id=other.user_id AND recipient.banned=0
+      WHERE dc.id=? AND dc.status='accepted'
+        AND NOT EXISTS (SELECT 1 FROM user_blocks ub WHERE (ub.blocker_user_id=mine.user_id AND ub.blocked_user_id=other.user_id) OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=mine.user_id))
+    )`).bind(id,me.id,body,t,me.id,id).run();
+  if(Number(ins.meta&&ins.meta.changes)!==1) throw new HttpError(403,'dm_unavailable');
   const mid=Number(ins.meta&&ins.meta.last_row_id);
   await db.prepare("UPDATE dm_conversations SET last_message_at=?,updated_at=? WHERE id=? AND status='accepted'").bind(t,t,id).run();
   await dmNotify(c,other,'dm_message','رسالة جديدة','chat.html?c='+id,{conversationId:id,messageId:mid});
@@ -2838,10 +3445,26 @@ async function dmReact(c) {
   await dmActiveConversation(c,me.id,cid);
   const msg=await db.prepare("SELECT id FROM dm_messages WHERE id=? AND conversation_id=? AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at>?)").bind(mid,cid,Date.now()).first();
   if(!msg) throw new HttpError(404,'message_not_found');
-  if(!emoji) await db.prepare("DELETE FROM dm_message_reactions WHERE message_id=? AND user_id=?").bind(mid,me.id).run();
+  if(!emoji) await db.prepare(`DELETE FROM dm_message_reactions WHERE message_id=? AND user_id=?
+    AND EXISTS (SELECT 1 FROM dm_messages m
+      JOIN dm_conversations dc ON dc.id=m.conversation_id AND dc.status='accepted'
+      JOIN dm_members mine ON mine.conversation_id=dc.id AND mine.user_id=? AND mine.state='accepted'
+      JOIN dm_members other ON other.conversation_id=dc.id AND other.user_id<>mine.user_id AND other.state='accepted'
+      WHERE m.id=? AND m.conversation_id=? AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>?)
+        AND NOT EXISTS (SELECT 1 FROM user_blocks ub WHERE (ub.blocker_user_id=mine.user_id AND ub.blocked_user_id=other.user_id) OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=mine.user_id)))`)
+      .bind(mid,me.id,me.id,mid,cid,Date.now()).run();
   else {
     if(!DM_REACTIONS.has(emoji)) throw new HttpError(400,'emoji');
-    await db.prepare("INSERT INTO dm_message_reactions (message_id,user_id,emoji,created_at) VALUES (?,?,?,?) ON CONFLICT(message_id,user_id) DO UPDATE SET emoji=excluded.emoji,created_at=excluded.created_at").bind(mid,me.id,emoji,Date.now()).run();
+    const changed=await db.prepare(`INSERT INTO dm_message_reactions (message_id,user_id,emoji,created_at)
+      SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM dm_messages m
+        JOIN dm_conversations dc ON dc.id=m.conversation_id AND dc.status='accepted'
+        JOIN dm_members mine ON mine.conversation_id=dc.id AND mine.user_id=? AND mine.state='accepted'
+        JOIN dm_members other ON other.conversation_id=dc.id AND other.user_id<>mine.user_id AND other.state='accepted'
+        WHERE m.id=? AND m.conversation_id=? AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>?)
+          AND NOT EXISTS (SELECT 1 FROM user_blocks ub WHERE (ub.blocker_user_id=mine.user_id AND ub.blocked_user_id=other.user_id) OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=mine.user_id)))
+      ON CONFLICT(message_id,user_id) DO UPDATE SET emoji=excluded.emoji,created_at=excluded.created_at`)
+      .bind(mid,me.id,emoji,Date.now(),me.id,mid,cid,Date.now()).run();
+    if(Number(changed.meta&&changed.meta.changes)!==1) throw new HttpError(403,'dm_unavailable');
   }
   return c.send({ok:true});
 }
@@ -2854,8 +3477,8 @@ async function dmBlock(c) {
     await db.prepare("DELETE FROM user_blocks WHERE blocker_user_id=? AND blocked_user_id=?").bind(me.id,other).run();
     return c.send({ok:true,blocked:false});
   }
-  await db.prepare("INSERT OR IGNORE INTO user_blocks (blocker_user_id,blocked_user_id,created_at) VALUES (?,?,?)").bind(me.id,other,Date.now()).run();
   await db.batch([
+    db.prepare("INSERT OR IGNORE INTO user_blocks (blocker_user_id,blocked_user_id,created_at) VALUES (?,?,?)").bind(me.id,other,Date.now()),
     db.prepare("UPDATE dm_conversations SET status='blocked',updated_at=? WHERE status IN ('request','accepted') AND user_low_id=? AND user_high_id=?").bind(Date.now(),low,high),
     db.prepare("UPDATE dm_members SET state='left' WHERE user_id IN (?,?) AND conversation_id IN (SELECT id FROM dm_conversations WHERE status='blocked' AND user_low_id=? AND user_high_id=?)").bind(me.id,other,low,high),
     // Pending request messages have no expiry until acceptance, so purge them when the pair is blocked.
@@ -2901,10 +3524,10 @@ async function dmAdminReviewReport(c) {
   // Persist the state transition and its audit record in one D1 batch. If audit
   // insertion fails, the transaction must not leave an unaudited review change.
   const results=await c.env.DB.batch([
-    c.env.DB.prepare("UPDATE dm_reports SET status=?,reviewed_at=?,reviewed_by=? WHERE id=? AND "+allowedFrom)
-      .bind(status,reviewedAt,me.id,id),
-    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM dm_reports WHERE id=? AND status=? AND reviewed_by=? AND reviewed_at=?)")
-      .bind(me.id,'dm.report.review',String(id),meta,reviewedAt,id,status,me.id,reviewedAt)
+    c.env.DB.prepare("UPDATE dm_reports SET status=?,reviewed_at=?,reviewed_by=? WHERE id=? AND "+allowedFrom+" AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(status,reviewedAt,me.id,id,me.id),
+    c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM dm_reports WHERE id=? AND status=? AND reviewed_by=? AND reviewed_at=?) AND EXISTS (SELECT 1 FROM users WHERE id=? AND role IN ('admin','owner') AND banned=0)")
+      .bind(me.id,'dm.report.review',String(id),meta,reviewedAt,id,status,me.id,reviewedAt,me.id)
   ]);
   if(!results[0]?.meta?.changes) {
     const exists=await c.env.DB.prepare("SELECT status FROM dm_reports WHERE id=?").bind(id).first();
@@ -2918,12 +3541,12 @@ async function dmAdminReport(c) {
   const me=await sentinelRequireOwner(c);
   const b=await bodyOf(c),id=toInt(b.reportId);
   if(!id) throw new HttpError(400,'report');
-  const r=await c.env.DB.prepare("SELECT id,conversation_id,reporter_user_id,message_id,reason,snapshot_json,status,created_at,reviewed_at,reviewed_by FROM dm_reports WHERE id=?").bind(id).first();
+  const r=await c.env.DB.prepare("SELECT message_id,snapshot_json FROM dm_reports WHERE id=?").bind(id).first();
   if(!r) throw new HttpError(404,'report_not_found');
   let snapshot={}; try{snapshot=JSON.parse(r.snapshot_json||'{}');}catch(_){}
   // Record access to user-reported message content without copying any message text to the audit log.
   await auditRequired(c,me,'dm.report.view',String(id),{hasReportedMessage:!!r.message_id});
-  return c.send({ok:true,report:{...r,snapshot}});
+  return c.send({ok:true,report:{snapshot}});
 }
 
 async function dmCleanupTick(env) {
@@ -2931,6 +3554,37 @@ async function dmCleanupTick(env) {
   // Remove stale in-app message alerts in the same D1 batch as their expired messages.
   // The notification payload contains IDs only; it must not outlive the message it points to.
   await env.DB.batch([
+    // Release expired registration identities and their verification OTPs on the scheduled cleanup.
+    env.DB.prepare("DELETE FROM otps WHERE purpose='verify' AND email IN (SELECT email FROM pending_registrations WHERE expires_at<=?)").bind(t),
+    env.DB.prepare('DELETE FROM pending_registrations WHERE expires_at<=?').bind(t),
+    // Remove stale DM alerts whose conversation/member/message is no longer valid.
+    env.DB.prepare(`DELETE FROM notifications AS n
+      WHERE n.kind IN ('dm_request','dm_accepted','dm_rejected','dm_message')
+      AND NOT EXISTS (
+        SELECT 1 FROM dm_conversations dc
+        JOIN dm_members mine ON mine.conversation_id=dc.id AND mine.user_id=n.user_id
+        WHERE dc.id=COALESCE(CASE WHEN json_valid(n.payload_json) THEN json_extract(n.payload_json,'$.conversationId') END,0)
+          AND (
+            (n.kind='dm_request' AND dc.status='request' AND mine.state='pending')
+            OR (n.kind='dm_accepted' AND dc.status='accepted' AND mine.state='accepted')
+            OR (n.kind='dm_rejected' AND dc.status='rejected' AND mine.state='rejected')
+            OR (n.kind='dm_message' AND dc.status='accepted' AND mine.state='accepted'
+              AND EXISTS (
+                SELECT 1 FROM dm_messages m
+                WHERE m.id=COALESCE(CASE WHEN json_valid(n.payload_json) THEN json_extract(n.payload_json,'$.messageId') END,0)
+                  AND m.conversation_id=dc.id AND m.deleted_at IS NULL
+                  AND (m.expires_at IS NULL OR m.expires_at>?)
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM dm_members other
+                JOIN user_blocks ub ON (ub.blocker_user_id=n.user_id AND ub.blocked_user_id=other.user_id)
+                  OR (ub.blocker_user_id=other.user_id AND ub.blocked_user_id=n.user_id)
+                WHERE other.conversation_id=dc.id AND other.user_id<>n.user_id
+              )
+            )
+          )
+      )`).bind(t),
+    // Remove message alerts before their referenced messages expire/delete.
     env.DB.prepare("DELETE FROM notifications WHERE kind='dm_message' AND COALESCE(CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.messageId') END,0) IN (SELECT id FROM dm_messages WHERE expires_at IS NOT NULL AND expires_at<=?)").bind(t),
     env.DB.prepare("DELETE FROM dm_messages WHERE expires_at IS NOT NULL AND expires_at<=?").bind(t)
   ]);
@@ -2945,7 +3599,7 @@ const ROUTES = {
   'GET /api/health': c => c.send({ ok: true, v: 3 }),
   'POST /api/exams': examsGet, 'POST /api/admin/exams': adminExamsSave,
   'GET /api/config': appConfig, 'POST /api/config': appConfig,
-  'GET /api/avatar': avatarGet, 'GET /api/team': publicTeam, 'POST /api/team': publicTeam,
+  'GET /api/avatar': avatarGet,
   'GET /api/news': newsList, 'POST /api/news': newsList,
   'POST /api/uni-id/dispute/request': uniIdDisputeRequest, 'POST /api/uni-id/dispute/submit': uniIdDisputeSubmit,
   'POST /api/admin/uni-id/disputes': adminUniIdDisputes, 'POST /api/admin/uni-id/dispute/review': adminUniIdDisputeReview,

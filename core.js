@@ -85,11 +85,26 @@
     clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), 3400);
   }
 
+  /* Only allow same-origin relative links or explicit HTTPS destinations. */
+  function safeHref(value) {
+    const raw = String(value == null ? '' : value).trim();
+    if (!raw || raw.startsWith('//') || /[\u0000-\u001f\u007f]/.test(raw)) return '';
+    try {
+      const absoluteHttps = /^https:\/\//i.test(raw);
+      if (/^[a-z][a-z0-9+.-]*:/i.test(raw) && !absoluteHttps) return '';
+      const url = new URL(raw, location.href);
+      if (url.username || url.password) return '';
+      if (absoluteHttps) return url.protocol === 'https:' ? url.href : '';
+      return url.origin === location.origin ? url.pathname + url.search + url.hash : '';
+    } catch (_) { return ''; }
+  }
+
   /* ---------- avatars ---------- */
   const hueOf = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.codePointAt(0)) % 360; return h; };
   function avatar(u, size = 40, extra = '') {
     const adm = u && (u.role === 'admin' || u.role === 'owner' || u.admin);
-    const img = u && u.avatar && /^https?:/.test(u.avatar) ? `<img src="${esc(u.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : '';
+    const avatarHref = u && u.avatar ? safeHref(u.avatar) : '';
+    const img = avatarHref ? `<img src="${esc(avatarHref)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : '';
     const init = (u && u.name ? [...String(u.name).trim()][0] : '?') || '?';
     return `<span class="e-av${adm ? ' adm' : ''} ${extra}" style="--s:${size}px;--h:${hueOf((u && (u.username || u.name)) || 'x')}">${esc(init)}${img}</span>`;
   }
@@ -152,17 +167,20 @@
 
   /* ---------- profile ID-card ---------- */
   function photoViewer(url) {
-    const ov = document.createElement('div'); ov.className = 'e-photo'; ov.innerHTML = `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer">`;
+    const safeUrl = safeHref(url);
+    if (!safeUrl) return;
+    const ov = document.createElement('div'); ov.className = 'e-photo'; ov.innerHTML = `<img src="${esc(safeUrl)}" alt="" referrerpolicy="no-referrer">`;
     const kill = () => { ov.remove(); document.removeEventListener('keydown', onKey, true); };
     const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); kill(); } };
     ov.onclick = kill; document.addEventListener('keydown', onKey, true); document.body.appendChild(ov);
   }
   function idCardHTML(u) {
     const adm = u.role === 'admin' || u.role === 'owner';
+    const avatarUrl = u.avatar ? safeHref(u.avatar) : '';
     const d = new Date(u.joined || Date.now()), jm = d.toLocaleDateString(L() === 'ar' ? 'ar-EG' : 'en-GB', { month: 'long', year: 'numeric' });
     return `<div class="e-idcard${adm ? ' adm' : ''}"><button class="e-x" aria-label="${esc(t('close'))}">✕</button>
       <div class="banner"><i></i></div>
-      <button type="button" class="av" data-photo="${esc(u.avatar || '')}" style="--h:${hueOf(u.username || u.name)}" aria-label="${esc(u.name)}"><span>${esc([...u.name][0] || '?')}${u.avatar ? `<img src="${esc(u.avatar)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</span></button>
+      <button type="button" class="av" data-photo="${esc(avatarUrl)}" style="--h:${hueOf(u.username || u.name)}" aria-label="${esc(u.name)}"><span>${esc([...u.name][0] || '?')}${avatarUrl ? `<img src="${esc(avatarUrl)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</span></button>
       <div class="body"><h4>${esc(u.name)}</h4><div class="un">@${esc(u.username)}</div>
         <div style="margin-top:8px">${badge(u) || `<span class="e-badge me">🎓 ${t('student')}</span>`}</div>
         <p class="bio${u.bio ? '' : ' none'}">${u.bio ? esc(u.bio) : t('noBio')}</p>
@@ -210,10 +228,10 @@
     const noticeTitle = L() === 'ar' ? 'إشعاراتك' : 'Your notifications';
     const allLabel = L() === 'ar' ? 'تحديد الكل كمقروء' : 'Mark all as read';
     const noticeHtml = notices.length
-      ? notices.map(i => '<a class="item' + (!i.readAt ? ' new' : '') + '" data-notice="' + Number(i.id) + '" href="' + esc(i.url || '#') + '"><b>' + esc(i.title) + '</b>' + (i.body ? '<p>' + esc(i.body) + '</p>' : '') + '<small>' + ago(i.createdAt) + '</small></a>').join('')
+      ? notices.map(i => { const href = safeHref(i.url) || '#'; return '<a class="item' + (!i.readAt ? ' new' : '') + '" data-notice="' + Number(i.id) + '" href="' + esc(href) + '"><b>' + esc(i.title) + '</b>' + (i.body ? '<p>' + esc(i.body) + '</p>' : '') + '<small>' + ago(i.createdAt) + '</small></a>'; }).join('')
       : '<div class="empty">' + (L() === 'ar' ? 'لا توجد إشعارات.' : 'No notifications.') + '</div>';
     const newsHtml = items.length
-      ? items.map(i => '<a class="item' + (i.id > seen ? ' new' : '') + '" ' + (i.url ? 'href="' + esc(i.url) + '" target="_blank" rel="noopener"' : 'href="#" onclick="return false"') + '><b>' + esc(i.title) + '</b><p>' + esc(i.body) + '</p><small>' + ago(i.ts) + '</small></a>').join('')
+      ? items.map(i => { const href = safeHref(i.url); return '<a class="item' + (i.id > seen ? ' new' : '') + '" ' + (href ? 'href="' + esc(href) + '" target="_blank" rel="noopener noreferrer"' : 'href="#" onclick="return false"') + '><b>' + esc(i.title) + '</b><p>' + esc(i.body) + '</p><small>' + ago(i.ts) + '</small></a>'; }).join('')
       : '<div class="empty">' + t('newsEmpty') + '</div>';
     const html = '<div class="e-news"><b style="display:block;padding:8px 12px 6px">' + noticeTitle + '</b>' +
       (notices.some(i => !i.readAt) ? '<button type="button" class="e-mi" id="e-notice-all">' + allLabel + '</button>' : '') +
@@ -261,7 +279,7 @@
     bar.innerHTML = brand + '<span class="e-sp"></span><button type="button" class="e-iconbtn" id="e-bell" data-pop aria-label="' + esc(t('news')) + '">🔔</button><span id="e-slot" style="display:contents"></span>';
     if (lg) bar.appendChild(lg);                  // the home page already owns the language button: move it in, keep its behaviour
     bellBtn = bar.querySelector('#e-bell'); bellBtn.onclick = () => (openPop ? closePop() : openNews());
-    const staff = document.getElementById('staffLink'); const paintStaff = () => { if (staff) staff.textContent = '🛡️ ' + (L() === 'ar' ? 'فريق الإدارة' : 'Our team'); };
+    const staff = document.getElementById('staffLink'); const paintStaff = () => { if (staff) staff.textContent = '🛡️ ' + (L() === 'ar' ? 'الإدارة' : 'Staff'); };
     paintStaff(); if (lg) lg.addEventListener('click', () => setTimeout(() => { paintStaff(); paintBar(); }, 0));
     paintBar(); paintBell();
     document.addEventListener('eru:auth', paintBar);
