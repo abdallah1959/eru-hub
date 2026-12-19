@@ -1539,6 +1539,7 @@ async function meUpdate(c) {
   const b = await bodyOf(c);
   const sets = [], vals = [];
   let newUniHash = null;
+  let newUsername = null;
   if (b.name !== undefined) { sets.push('name=?'); vals.push(validName(c, b.name, u)); }
   if (b.bio !== undefined) { const bio = clean(b.bio).replace(/\n{2,}/g, '\n').slice(0, LIM.bio); sets.push('bio=?'); vals.push(bio); }
   if (b.uniId !== undefined) {
@@ -1563,17 +1564,23 @@ async function meUpdate(c) {
     if (un !== u.username) {
       const hit = await c.env.DB.prepare('SELECT 1 FROM users WHERE username=? AND id<>?').bind(un, u.id).first();
       if (hit) throw new HttpError(409, 'username_taken');
-      sets.push('username=?'); vals.push(un);
+      sets.push('username=?'); vals.push(un); newUsername = un;
     }
   }
   if (sets.length) {
     const identityGuard = newUniHash
       ? ` AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id'
           AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?) )
-          AND NOT EXISTS (SELECT 1 FROM pending_registrations WHERE lower(uni_id)=lower(?) AND email<>? AND expires_at>?)`
+          AND NOT EXISTS (SELECT 1 FROM pending_registrations WHERE lower(uni_id)=lower(?) AND email<>? AND expires_at>?)
+          AND NOT EXISTS (SELECT 1 FROM users other WHERE lower(other.uni_id)=lower(?) AND other.id<>?)`
       : '';
-    const writeVals = newUniHash ? [...vals, u.id, newUniHash, Date.now(), oneLine(b.uniId), u.email, Date.now()] : [...vals, u.id];
-    const saved = await c.env.DB.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id=? AND banned=0${identityGuard}`).bind(...writeVals).run();
+    const usernameGuard = newUsername !== null ? ' AND NOT EXISTS (SELECT 1 FROM users other WHERE other.username=? AND other.id<>?)' : '';
+    const writeVals = [
+      ...vals, u.id,
+      ...(newUniHash ? [newUniHash, Date.now(), oneLine(b.uniId), u.email, Date.now(), oneLine(b.uniId), u.id] : []),
+      ...(newUsername !== null ? [newUsername, u.id] : [])
+    ];
+    const saved = await c.env.DB.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id=? AND banned=0${identityGuard}${usernameGuard}`).bind(...writeVals).run();
     if (!saved.meta || saved.meta.changes !== 1) {
       if (newUniHash && await identityBanned(c, 'university_id', oneLine(b.uniId))) throw new HttpError(403, 'banned');
       throw new HttpError(409, 'profile_retry');
@@ -1600,16 +1607,23 @@ async function meAvatar(c) {
   if (!mime) throw new HttpError(400, 'image');
   await rate(c, 'avatar:' + u.id, 12, 3600e3);
   const ver = (u.avatar_ver || 0) + 1;
-  await c.env.DB.batch([
-    c.env.DB.prepare('INSERT INTO avatars (user_id,mime,data,ver) VALUES (?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET mime=excluded.mime, data=excluded.data, ver=excluded.ver').bind(u.id, mime, b64(bytes), ver),
-    c.env.DB.prepare('UPDATE users SET avatar_ver=?, avatar_ext=NULL WHERE id=?').bind(ver, u.id)
+  const saved = await c.env.DB.batch([
+    c.env.DB.prepare('INSERT INTO avatars (user_id,mime,data,ver) SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0) ON CONFLICT(user_id) DO UPDATE SET mime=excluded.mime, data=excluded.data, ver=excluded.ver')
+      .bind(u.id, mime, b64(bytes), ver, u.id),
+    c.env.DB.prepare('UPDATE users SET avatar_ver=?, avatar_ext=NULL WHERE id=? AND banned=0 AND changes()=1').bind(ver, u.id)
   ]);
+  if (!saved[0]?.meta || saved[0].meta.changes !== 1 || !saved[1]?.meta || saved[1].meta.changes !== 1)
+    throw new HttpError(409, 'profile_retry');
   const nu = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(u.id).first();
   return c.send({ ok: true, user: selfUser(c, nu) });
 }
 async function meAvatarRemove(c) {
   const u = await authUser(c);
-  await c.env.DB.batch([c.env.DB.prepare('DELETE FROM avatars WHERE user_id=?').bind(u.id), c.env.DB.prepare('UPDATE users SET avatar_ver=0, avatar_ext=NULL WHERE id=?').bind(u.id)]);
+  const results = await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM avatars WHERE user_id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)').bind(u.id, u.id),
+    c.env.DB.prepare('UPDATE users SET avatar_ver=0, avatar_ext=NULL WHERE id=? AND banned=0').bind(u.id)
+  ]);
+  if (!results[1]?.meta || results[1].meta.changes !== 1) throw new HttpError(409, 'profile_retry');
   const nu = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(u.id).first();
   return c.send({ ok: true, user: selfUser(c, nu) });
 }
