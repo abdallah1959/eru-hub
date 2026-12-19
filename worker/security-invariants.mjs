@@ -378,10 +378,10 @@ check('Password recovery invalidates every pending email OTP and OAuth attempt o
 });
 check('First-time university ID assignment excludes IDs reserved by pending registrations at the SQL write boundary', () => {
   const complete = section(worker, 'async function authComplete(c)', '/* ===================== Google / GitHub sign-in');
-  assert.ok(complete.includes("NOT EXISTS (SELECT 1 FROM pending_registrations pr WHERE lower(pr.uni_id)=lower(?) AND pr.email<>?)"));
+  assert.ok(complete.includes("NOT EXISTS (SELECT 1 FROM pending_registrations pr WHERE lower(pr.uni_id)=lower(?) AND pr.email<>? AND pr.expires_at>?)"));
   const update = section(worker, 'async function meUpdate(c)', 'function sniffImage(');
-  assert.ok(update.includes("FROM pending_registrations WHERE lower(uni_id)=lower(?) AND email<>?"));
-  assert.ok(update.includes("AND NOT EXISTS (SELECT 1 FROM pending_registrations WHERE lower(uni_id)=lower(?) AND email<>?)"));
+  assert.ok(update.includes("FROM pending_registrations WHERE lower(uni_id)=lower(?) AND email<>? AND expires_at>?"));
+  assert.ok(update.includes("AND NOT EXISTS (SELECT 1 FROM pending_registrations WHERE lower(uni_id)=lower(?) AND email<>? AND expires_at>?)"));
 });
 check('Expired pending registrations release their university IDs and stale verification OTPs', () => {
   const register = section(worker, 'async function authRegister(c)', 'async function authVerify(c)');
