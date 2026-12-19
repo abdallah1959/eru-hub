@@ -793,7 +793,8 @@ async function authResend(c) {
     }
   } else if (u && !u.banned && !u.email_verified &&
       !await identityBanned(c, 'email', u.email) && !await identityBanned(c, 'university_id', u.uni_id)) {
-    await sendOtp(c, email, 'verify', u.name);
+    try { await sendOtp(c, email, 'verify', u.name); }
+    catch (e) { if (!(e instanceof HttpError)) throw e; }
   } else if (!u) {
     const pending = await c.env.DB.prepare('SELECT name FROM pending_registrations WHERE email=? AND expires_at>?').bind(email, Date.now()).first();
     if (pending) {
