@@ -1230,6 +1230,13 @@ check('Security Sentinel stores only allowlisted bounded details and keyed netwo
   assert.ok(!event.includes('(ua,'));
   assert.ok(event.includes('catch (_)'));
 });
+check('Security Sentinel review rechecks live Owner authority for both state change and audit', () => {
+  const review = section(worker, 'async function sentinelReview(c)', 'async function audit(c');
+  assert.ok(review.includes("id=? AND reviewed_at IS NULL"));
+  assert.ok(review.includes("EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)"));
+  assert.ok(review.includes("WHERE changes()=1"));
+  assert.ok(review.includes("throw new HttpError(500,'audit_failed')"));
+});
 check('Security Sentinel listing and review are Owner-only, bounded, filtered and audited', () => {
   const owner = section(worker, 'async function sentinelRequireOwner(c)', 'async function sentinelList(c)');
   assert.ok(owner.includes("u.role !== 'owner'"));
