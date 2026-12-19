@@ -451,6 +451,30 @@ check('Post reactions are atomic, derived from reaction rows and recheck public 
   assert.ok(reaction.includes('ELSE 0 END)'));
   assert.ok(!reaction.includes("SELECT emoji FROM reactions WHERE message_id=? AND device_hash=?"));
 });
+check('Post/reply creation and report counters are guarded against concurrent visibility changes', () => {
+  const create = section(worker, 'async function createMessage(c, kind)', 'async function report(c)');
+  const report = section(worker, 'async function report(c)', 'async function deleteOwn(c)');
+  assert.ok(create.includes('await c.env.DB.batch(statements)'));
+  assert.ok(create.includes("WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)"));
+  assert.ok(create.includes("status='approved' AND visibility='public'"));
+  assert.ok(create.includes("WHERE id=? AND changes()=1 AND status='approved' AND visibility='public'"));
+  assert.ok(create.includes("Number(results[0].meta.changes)!==1"));
+  assert.ok(report.includes('await c.env.DB.batch(['));
+  assert.ok(report.includes('INSERT OR IGNORE INTO reports'));
+  assert.ok(report.includes("AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)"));
+  assert.ok(report.includes('report_count=report_count+1'));
+  assert.ok(report.includes("report_count>=? AND status='approved' AND visibility='public'"));
+  assert.ok(report.includes('changes()=1'));
+  assert.ok(report.includes('if (!current) throw new HttpError(404'));
+});
+check('Moderation status transitions and admin replies reject stale parent state', () => {
+  const status = section(worker, 'async function setStatus(c, m, ns, auditInfo=null)', 'async function deleteMessage(c, m, auditInfo=null)');
+  const reply = section(worker, 'async function adminReply(c)', 'async function adminPost(c)');
+  assert.ok(status.includes('status=? AND visibility=?'));
+  assert.ok(status.includes('Number(results[0].meta.changes)!==1'));
+  assert.ok(reply.includes('AND EXISTS (SELECT 1 FROM messages WHERE id=? AND parent_id IS NULL AND status=? AND visibility=?)'));
+  assert.ok(reply.includes('if(live&&(!results[2]?.meta||results[2].meta.changes!==1))'));
+});
 check('Private user data, notifications and self-service mutations are scoped to the authenticated user', () => {
   const avatar = section(worker, 'async function avatarGet(c)', 'async function meDelete(c)');
   const card = section(worker, 'async function userCard(c)', '/* ===================== the wall:');
