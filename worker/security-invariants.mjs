@@ -663,6 +663,14 @@ check('DM account deletion cascades erase linked report evidence', () => {
   assert.ok(selfDelete.includes("const deleted=results[results.length-1]"));
   assert.ok(selfDelete.includes("deleted.meta.changes!==1"));
   assert.ok(ownerDelete.includes("DELETE FROM users WHERE id=? AND role<>'owner'"));
+  for (const deletion of [selfDelete, ownerDelete]) {
+    assert.ok(deletion.includes('DELETE FROM otps WHERE (email=? OR email IN (SELECT email FROM pending_registrations WHERE uni_id=?))'));
+    assert.ok(deletion.includes('DELETE FROM oauth_pending WHERE email=?'));
+    assert.ok(deletion.includes('DELETE FROM pending_registrations WHERE (email=? OR uni_id=?)'));
+    assert.ok(deletion.indexOf('DELETE FROM otps') < deletion.indexOf('DELETE FROM users'));
+    assert.ok(deletion.indexOf('DELETE FROM oauth_pending') < deletion.indexOf('DELETE FROM users'));
+    assert.ok(deletion.indexOf('DELETE FROM pending_registrations') < deletion.indexOf('DELETE FROM users'));
+  }
   assert.match(selfDelete, /DELETE FROM push_subs WHERE \(user_id=\? OR endpoint IN \(SELECT p\.endpoint FROM push_device_links p JOIN trusted_devices td ON td\.id=p\.device_id WHERE td\.user_id=\?\)\)/);
   assert.match(ownerDelete, /DELETE FROM push_subs WHERE \(user_id=\? OR endpoint IN \(SELECT p\.endpoint FROM push_device_links p JOIN trusted_devices td ON td\.id=p\.device_id WHERE td\.user_id=\?\)\)/);
   assert.ok(!selfDelete.includes('INSERT INTO dm_reports') && !ownerDelete.includes('INSERT INTO dm_reports'));
