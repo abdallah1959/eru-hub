@@ -2904,6 +2904,7 @@ async function adminAppealReview(c) {
     c.env.DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM ban_appeals WHERE id=? AND status=? AND reviewed_by=? AND reviewed_at=? AND updated_at=?)")
       .bind(me.id,'ban.appeal.'+status,String(id),JSON.stringify({userId:row.user_id}).slice(0,500),t,id,status,me.id,t,t)
   ];
+  let restorationAttempted=false;
   if(status==='approved'&&row.user_id) {
     const appealedUser=await c.env.DB.prepare('SELECT email,uni_id FROM users WHERE id=?').bind(row.user_id).first();
     if(appealedUser) {
@@ -2914,6 +2915,7 @@ async function adminAppealReview(c) {
       const uniHash=appealedUser.uni_id?await identityHash(c,'university_id',appealedUser.uni_id):null;
       // Approval may clear only this account-ban layer. Independent identity restrictions
       // remain effective and keep the account itself blocked from password login.
+      restorationAttempted=true;
       const independentBanSql=`NOT EXISTS (
         SELECT 1 FROM identity_bans
         WHERE active=1 AND reason<>'account_ban'
@@ -2928,7 +2930,8 @@ async function adminAppealReview(c) {
   const results=await c.env.DB.batch(statements);
   if(!results[0]||!results[0].meta||results[0].meta.changes!==1) throw new HttpError(409,'appeal_reviewed');
   if(!results[1]||!results[1].meta||results[1].meta.changes!==1) throw new HttpError(500,'audit_failed');
-  return c.send({ok:true,status});
+  const accountRestored=restorationAttempted?Number(results[2]?.meta?.changes)===1:null;
+  return c.send({ok:true,status,accountRestored});
 }
 async function notificationsList(c) {
   const me=await authUser(c),b=await bodyOf(c),limit=Math.max(1,Math.min(toInt(b.limit)||40,60)),before=toInt(b.before);
