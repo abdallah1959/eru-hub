@@ -392,7 +392,7 @@ check('Expired pending registrations release their university IDs and stale veri
   const complete = section(worker, 'async function authComplete(c)', '/* ===================== Google / GitHub sign-in ===================== */');
   assert.ok(complete.includes('pr.expires_at>?'));
   const update = section(worker, 'async function meUpdate(c)', 'function sniffImage(');
-  assert.ok((update.match(/email<>\\? AND expires_at>\\?/g) || []).length >= 2, 'preflight and SQL write must both ignore expired pending registrations');
+  assert.ok((update.match(/email<>\? AND expires_at>\?/g) || []).length >= 2, 'preflight and SQL write must both ignore expired pending registrations');
 });
 check('Scheduled cleanup removes expired pending registrations and their verification OTPs', () => {
   const cleanup = section(worker, 'async function dmCleanupTick(env)', '/* ===================== router ===================== */');
