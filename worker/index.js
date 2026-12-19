@@ -1119,17 +1119,23 @@ async function authComplete(c) {
   const u = await authUser(c);
   const b = await bodyOf(c);
   const uni = validUni(b.uniId);
+  const uniHash = await identityHash(c, 'university_id', uni);
   if (await identityBanned(c, 'university_id', uni)) throw new HttpError(403, 'banned');
   const name = b.name ? validName(c, b.name, u) : u.name;
-  // The index on users.uni_id is intentionally non-unique; enforce ownership
-  // in the same conditional write to prevent duplicate university IDs.
+  // Identity-ban and duplicate checks are repeated inside the write to close
+  // the race between the preflight check and assigning this recovery identity.
   const updated = await c.env.DB.prepare(`UPDATE users SET uni_id=?, name=?, profile_done=1
-    WHERE id=? AND NOT EXISTS (
-      SELECT 1 FROM users AS other WHERE lower(other.uni_id)=lower(?) AND other.id<>?
-    )`).bind(uni, name, u.id, uni, u.id).run();
+    WHERE id=? AND banned=0
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id'
+        AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))
+      AND NOT EXISTS (
+        SELECT 1 FROM users AS other WHERE lower(other.uni_id)=lower(?) AND other.id<>?
+      )`).bind(uni, name, u.id, uniHash, Date.now(), uni, u.id).run();
   if (!updated.meta || updated.meta.changes !== 1) {
     const owner = await c.env.DB.prepare('SELECT id FROM users WHERE lower(uni_id)=lower(?) AND id<>? LIMIT 1').bind(uni, u.id).first();
     if (owner) throw new HttpError(409, 'uni_exists');
+    const current = await c.env.DB.prepare('SELECT banned FROM users WHERE id=?').bind(u.id).first();
+    if (!current || current.banned || await identityBanned(c, 'university_id', uni)) throw new HttpError(403, 'banned');
     throw new HttpError(409, 'profile_retry');
   }
   const nu = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(u.id).first();
@@ -1395,6 +1401,7 @@ async function meUpdate(c) {
   const u = await authUser(c);
   const b = await bodyOf(c);
   const sets = [], vals = [];
+  let newUniHash = null;
   if (b.name !== undefined) { sets.push('name=?'); vals.push(validName(c, b.name, u)); }
   if (b.bio !== undefined) { const bio = clean(b.bio).replace(/\n{2,}/g, '\n').slice(0, LIM.bio); sets.push('bio=?'); vals.push(bio); }
   if (b.uniId !== undefined) {
@@ -1405,6 +1412,7 @@ async function meUpdate(c) {
       throw new HttpError(409, 'uni_id_locked');
     }
     if (!currentUni) {
+      newUniHash = await identityHash(c, 'university_id', nextUni);
       if (await identityBanned(c, 'university_id', nextUni)) throw new HttpError(403, 'banned');
       const existingUni = await c.env.DB.prepare('SELECT id FROM users WHERE lower(uni_id)=lower(?) AND id<>? LIMIT 1').bind(nextUni, u.id).first();
       if (existingUni) throw new HttpError(409, 'uni_id_taken');
@@ -1420,7 +1428,18 @@ async function meUpdate(c) {
       sets.push('username=?'); vals.push(un);
     }
   }
-  if (sets.length) await c.env.DB.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id=?`).bind(...vals, u.id).run();
+  if (sets.length) {
+    const identityGuard = newUniHash
+      ? ` AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id'
+          AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?) )`
+      : '';
+    const writeVals = newUniHash ? [...vals, u.id, newUniHash, Date.now()] : [...vals, u.id];
+    const saved = await c.env.DB.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id=? AND banned=0${identityGuard}`).bind(...writeVals).run();
+    if (!saved.meta || saved.meta.changes !== 1) {
+      if (newUniHash && await identityBanned(c, 'university_id', oneLine(b.uniId))) throw new HttpError(403, 'banned');
+      throw new HttpError(409, 'profile_retry');
+    }
+  }
   const nu = await c.env.DB.prepare('SELECT * FROM users WHERE id=?').bind(u.id).first();
   return c.send({ ok: true, user: selfUser(c, nu) });
 }
