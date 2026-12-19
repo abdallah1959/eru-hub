@@ -789,12 +789,12 @@ async function authResend(c) {
   if (purpose === 'reset') {
     if (u && !u.banned && !await identityBanned(c, 'email', u.email) && !await identityBanned(c, 'university_id', u.uni_id)) {
       try { await sendOtp(c, email, purpose, u.name); }
-      catch (e) { if (!(e instanceof HttpError)) throw e; }
+      catch (_) {}
     }
   } else if (u && !u.banned && !u.email_verified &&
       !await identityBanned(c, 'email', u.email) && !await identityBanned(c, 'university_id', u.uni_id)) {
     try { await sendOtp(c, email, 'verify', u.name); }
-    catch (e) { if (!(e instanceof HttpError)) throw e; }
+    catch (_) {}
   } else if (!u) {
     const pending = await c.env.DB.prepare('SELECT name FROM pending_registrations WHERE email=? AND expires_at>?').bind(email, Date.now()).first();
     if (pending) {
@@ -802,7 +802,7 @@ async function authResend(c) {
         const otp = await sendOtp(c, email, 'verify', pending.name);
         await c.env.DB.prepare('UPDATE pending_registrations SET otp_hash=?,attempts=0,expires_at=?,resend_after=?,updated_at=? WHERE email=? AND expires_at>?')
           .bind(otp.hash, otp.expiresAt, Date.now() + 45000, Date.now(), email, Date.now()).run();
-      } catch (e) { if (!(e instanceof HttpError)) throw e; }
+      } catch (_) {}
     }
   }
   return c.send({ ok: true });
@@ -860,7 +860,7 @@ async function authLogin(c) {
   if (u.banned || await identityBanned(c, 'email', u.email) || await identityBanned(c, 'university_id', u.uni_id))
     throw new HttpError(403, 'banned');
   if (!u.email_verified) {
-    try { await sendOtp(c, u.email, 'verify', u.name); } catch (e) { if (!(e instanceof HttpError)) throw e; }
+    try { await sendOtp(c, u.email, 'verify', u.name); } catch (_) {}
     throw new HttpError(403, 'unverified', { email: u.email });
   }
 
@@ -905,7 +905,7 @@ async function authForgot(c) {
   const u = await byEmail(c, email);
   if (u && !u.banned && !await identityBanned(c, 'email', u.email) && !await identityBanned(c, 'university_id', u.uni_id)) {
     try { await sendOtp(c, email, 'reset', u.name); }
-    catch (e) { if (!(e instanceof HttpError)) throw e; }
+    catch (_) {}
   }
   return c.send({ ok: true });   // same answer whether or not the account exists
 }
