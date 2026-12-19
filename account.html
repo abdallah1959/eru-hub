@@ -288,8 +288,8 @@ function vFacebookVerify() {
       ev.preventDefault(); err(''); const value = $('em').value.trim(), b = $('go'); busy(b, true);
       try {
         if (/^[0-9]{6}$/.test(value)) {
-          const r = await E.api('/api/auth/forgot-id', { uniId: value, cf: S.cf });
-          go('reset', { uniId: value, email: '', emailHint: r.emailHint || '' });
+          await E.api('/api/auth/forgot-id', { uniId: value, cf: S.cf });
+          go('reset', { uniId: value, email: '', emailHint: '' });
         } else {
           const em = value.toLowerCase(); if (!/^\S+@\S+\.\S+$/.test(em)) { busy(b, false); return err(d('e_email')); }
           await E.api('/api/auth/forgot', { email: em, cf: S.cf });
