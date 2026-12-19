@@ -1361,6 +1361,22 @@ check('New-device OTPs are scoped to one browser challenge and cannot be replaye
   assert.ok(mail.includes("purpose.startsWith('new_device:')"));
 });
 
+
+check('Admin review APIs return only fields rendered by the administration interface', () => {
+  const appeals = section(worker, 'async function adminAppeals(c)', 'async function adminAppealReview(c)');
+  assert.ok(appeals.includes('SELECT id,user_id,email,reason,status,admin_note,created_at'));
+  assert.ok(!appeals.includes('reviewed_by'));
+  assert.ok(!appeals.includes('updated_at'));
+  const disputes = section(worker, 'async function adminUniIdDisputes(c)', 'async function adminUniIdDisputeReview(c)');
+  assert.ok(disputes.includes('SELECT id,uni_id,reporter_email,reporter_name,reason,status,admin_note,created_at'));
+  assert.ok(!disputes.includes('reviewed_by'));
+  assert.ok(!disputes.includes('updated_at'));
+  const dm = section(worker, 'async function dmAdminReport(c)', 'async function dmCleanupTick(');
+  assert.ok(dm.includes('SELECT message_id,snapshot_json'));
+  assert.ok(dm.includes('report:{snapshot}'));
+  for (const field of ['conversation_id','reporter_user_id','reviewed_by','reviewed_at','reason']) assert.ok(!dm.includes(field));
+});
+
 const passedChecks = await Promise.all(checks);
 console.log(`Security invariant checks passed: ${passedChecks.length}`);
 for (const name of passedChecks) console.log(`- ${name}`);
