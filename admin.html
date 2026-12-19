@@ -172,8 +172,9 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
   async function tDmReports() {
     $('pane').innerHTML = '<div class="card2"><div class="row"><b>🔒 بلاغات الرسائل الخاصة</b><button class="e-btn sm" id="dm-reports-refresh">تحديث</button></div><p class="meta">لا يتم عرض أي محادثة هنا إلا إذا قام أحد أطرافها بإرسال بلاغ صريح. السياق المعروض محدود بالرسائل المحفوظة داخل البلاغ.</p><div id="dm-report-list"><div class="empty">جارٍ تحميل البلاغات…</div></div><div class="acts" id="dm-report-pagination"></div></div>';
     const list = $('dm-report-list'), pager = $('dm-report-pagination');
-    let before = 0, loading = false, hasMore = false, allRows = [];
+    let before = 0, loading = false, hasMore = false, loadError = false, allRows = [];
     const labels = { open:'مفتوح', reviewing:'قيد المراجعة', resolved:'تمت المعالجة', dismissed:'مرفوض' };
+    let appendOnError = false, resetOnError = false;
     const render = () => {
       list.innerHTML = allRows.length ? allRows.map(r => {
         const transitions = r.status === 'open'
@@ -188,9 +189,13 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
           '<div class="acts">' + (isOwner() ? '<button class="e-btn sm" data-dm-view="' + Number(r.id) + '">عرض السياق المحدود</button>' : '<span class="meta">عرض محتوى البلاغ متاح للمالك فقط</span>') + (canReview ? '<select data-dm-status="' + Number(r.id) + '">' + opts + '</select><button class="e-btn sm" data-dm-save="' + Number(r.id) + '">حفظ الحالة</button>' : '<span class="meta">تم إغلاق البلاغ ولا يمكن تغيير حالته</span>') + '</div>' +
           '<div id="dm-context-' + Number(r.id) + '" hidden></div></article>';
       }).join('') : '<div class="empty">لا توجد بلاغات رسائل خاصة.</div>';
-      pager.innerHTML = hasMore ? '<button class="e-btn sm" id="dm-reports-more"' + (loading ? ' disabled' : '') + '>تحميل بلاغات أقدم</button>' : (allRows.length ? '<span class="meta">تم عرض كل البلاغات المتاحة.</span>' : '');
+      pager.innerHTML = loadError
+        ? '<span class="meta">تعذر تحميل البلاغات. تحقق من الاتصال وحاول مرة أخرى.</span><button class="e-btn sm" id="dm-reports-retry">إعادة المحاولة</button>'
+        : hasMore ? '<button class="e-btn sm" id="dm-reports-more"' + (loading ? ' disabled' : '') + '>تحميل بلاغات أقدم</button>' : (allRows.length ? '<span class="meta">تم عرض كل البلاغات المتاحة.</span>' : '');
       const more = $('dm-reports-more');
-      if (more) more.onclick = () => load(true).catch(bad);
+      if (more) more.onclick = () => load(true);
+      const retry = $('dm-reports-retry');
+      if (retry) retry.onclick = () => load(appendOnError, resetOnError);
       list.querySelectorAll('[data-dm-view]').forEach(btn => btn.onclick = async () => {
         const id = Number(btn.dataset.dmView), box = $('dm-context-' + id);
         if (!box.hidden) { box.hidden = true; box.innerHTML = ''; return; }
@@ -215,6 +220,9 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
     const load = async (append = false, reset = false) => {
       if (loading) return;
       loading = true;
+      loadError = false;
+      appendOnError = append;
+      resetOnError = reset;
       if (reset) { before = 0; allRows = []; hasMore = false; }
       pager.innerHTML = '<span class="meta">جارٍ تحميل البلاغات…</span>';
       try {
@@ -223,7 +231,8 @@ pre.code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
         allRows = append ? allRows.concat(rows) : rows;
         before = rows.length ? Number(rows[rows.length - 1].id) : before;
         hasMore = rows.length === 50;
-        render();
+      } catch (e) {
+        loadError = true;
       } finally { loading = false; }
       render();
     };
