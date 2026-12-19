@@ -431,9 +431,11 @@ check('Login and recovery resist account enumeration and charge rate limits befo
   assert.ok(forgot.indexOf("'forgot-target:'") < forgot.indexOf('byEmail(c, email)'));
   assert.ok(forgotUni.includes('return c.send({ok:true})'));
   assert.ok(!forgotUni.includes('emailHint'));
+  assert.ok(forgotUni.includes('catch(_) {}'));
   assert.ok(resend.indexOf("rate(c, 'resendip:'") < resend.indexOf('byEmail(c, email)'));
   assert.ok(resend.indexOf("'resend-target:'") < resend.indexOf('byEmail(c, email)'));
   assert.ok(!resend.includes("throw new HttpError(409, 'exists')"));
+  assert.equal((resend.match(/catch \(_\) \{\}/g) || []).length, 3, 'all resend branches must keep delivery failures indistinguishable');
   assert.ok(account.includes("go('reset', { uniId: value, email: '', emailHint: '' })"));
 });
 check('Registration race reports a taken university ID and cleans its OTP', () => {
