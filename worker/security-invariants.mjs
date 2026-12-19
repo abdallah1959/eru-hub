@@ -304,6 +304,13 @@ check('Six-digit IDs are unique for users and pending registrations', () => {
   assert.match(schema, /CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uni_id_six_unique/);
   assert.match(schema, /CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_registrations_uni_id_six_unique/);
 });
+check('Registration verification rechecks email and university identity bans in the account write', () => {
+  const verify = section(worker, 'async function authVerify(c)', 'async function authResend(c)');
+  assert.ok(verify.includes("identifier_type='email'"));
+  assert.ok(verify.includes("identifier_type='university_id'"));
+  assert.ok(verify.includes('AND banned=0'));
+  assert.ok(verify.includes('results[1].meta.changes !== 1'));
+});
 check('First-time university ID assignment rechecks identity bans and account status inside SQL', () => {
   const complete = section(worker, 'async function authComplete(c)', '/* ===================== Google / GitHub sign-in ===================== */');
   assert.ok(complete.includes("identifier_type='university_id'"));
