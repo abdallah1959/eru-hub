@@ -608,6 +608,8 @@ check('Global logout revokes sessions, trusted devices and account-owned push de
   const logoutAll = section(worker, 'async function authLogoutAll(', 'async function authExchange(');
   assert.ok(logoutAll.includes('DELETE FROM sessions WHERE user_id=?'));
   assert.ok(logoutAll.includes('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL'));
+  assert.ok(logoutAll.includes("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL"));
+  assert.ok(logoutAll.includes('DELETE FROM login_codes WHERE user_id=?'));
   assert.ok(logoutAll.includes('DELETE FROM push_subs WHERE user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)'));
   assert.ok(logoutAll.indexOf('DELETE FROM sessions') < logoutAll.indexOf('DELETE FROM push_subs'));
   // The exact endpoint-linked cleanup query above intentionally does not depend on device revocation ordering.
