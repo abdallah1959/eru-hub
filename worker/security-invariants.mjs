@@ -156,11 +156,22 @@ check('Owner account deletion guards every cleanup write against a missing or ne
   const del = section(worker, 'async function adminDeleteUser(c)', 'async function adminAdmins(c)');
   assert.ok(del.includes("const targetGuard=\"EXISTS (SELECT 1 FROM users WHERE id=? AND role<>'owner')\""));
   assert.ok(del.includes('const both=actorGuard+" AND "+targetGuard'));
-  for (const table of ['notifications','sessions','trusted_devices','auth_challenges','login_codes','push_subs','avatars','identities','users']) {
-    const statement = del.slice(del.indexOf('FROM '+table) >= 0 ? del.indexOf('FROM '+table) : del.indexOf('INTO '+table));
-    assert.ok(statement.includes('"+both'), table+' cleanup must recheck target existence and non-owner role');
+  for (const sql of [
+    'DELETE FROM notifications WHERE',
+    'DELETE FROM sessions WHERE user_id=? AND "+both',
+    'UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND "+both',
+    'UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND "+both',
+    'DELETE FROM login_codes WHERE user_id=? AND "+both',
+    'DELETE FROM push_subs WHERE',
+    'DELETE FROM avatars WHERE user_id=? AND "+both',
+    'DELETE FROM identities WHERE user_id=? AND "+both',
+    'DELETE FROM users WHERE id=? AND "+both'
+  ]) {
+    const start = del.indexOf(sql);
+    assert.ok(start >= 0, 'missing guarded cleanup: '+sql);
+    const statement = del.slice(start, del.indexOf('),', start) >= 0 ? del.indexOf('),', start) : start + 700);
+    assert.ok(statement.includes('"+both'), 'cleanup must recheck target existence and non-owner role: '+sql);
   }
-  assert.ok(del.includes('DELETE FROM users WHERE id=? AND "+both'));
   assert.ok(del.includes("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.delete'"));
 });
 
