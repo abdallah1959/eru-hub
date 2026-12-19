@@ -3586,11 +3586,15 @@ async function dmCleanupTick(env) {
       )`).bind(t),
     // Remove message alerts before their referenced messages expire/delete.
     env.DB.prepare("DELETE FROM notifications WHERE kind='dm_message' AND COALESCE(CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.messageId') END,0) IN (SELECT id FROM dm_messages WHERE expires_at IS NOT NULL AND expires_at<=?)").bind(t),
-    env.DB.prepare("DELETE FROM dm_messages WHERE expires_at IS NOT NULL AND expires_at<=?").bind(t)
+    env.DB.prepare("DELETE FROM dm_messages WHERE expires_at IS NOT NULL AND expires_at<=?").bind(t),
+    // Keep closed report snapshots for 180 days after the final decision, then
+    // remove the sensitive content and report metadata. Open/reviewing reports
+    // are retained until an administrator makes a final decision.
+    env.DB.prepare("DELETE FROM dm_reports WHERE status IN ('resolved','dismissed') AND reviewed_at IS NOT NULL AND reviewed_at<=?").bind(t - 180 * 86400000)
   ]);
   await env.DB.prepare('DELETE FROM oauth_pending WHERE expires_at<=?').bind(t).run();
   // Accepted conversations remain available; each message expires independently 24 hours after its recipient reads it.
-  // Explicit report snapshots remain until the report/conversation lifecycle removes them.
+  // Closed report records are retained for 180 days after review; active reports remain available for moderation.
 }
 
 /* ===================== router ===================== */
