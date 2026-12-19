@@ -1059,6 +1059,10 @@ async function authLogoutAll(c) {
   await c.env.DB.batch([
     c.env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id),
     c.env.DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(revokedAt, u.id),
+    // A global sign-out also invalidates in-flight sign-ins, so an older OTP/device
+    // challenge or one-time OAuth exchange cannot silently create a fresh session.
+    c.env.DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL").bind(revokedAt, u.id),
+    c.env.DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(u.id),
     // Stop server-side delivery to every browser after a global sign-out.
     // The browser may retain its native push subscription; it can be claimed
     // again by the next authenticated sign-in through pushSubscribe().
