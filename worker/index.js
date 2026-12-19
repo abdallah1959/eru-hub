@@ -2371,6 +2371,16 @@ async function adminAct(c) {
         DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND '+banGuard.sql).bind(revokedAt,target.id,...banGuard.values),
         DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND '+banGuard.sql).bind(revokedAt,target.id,...banGuard.values),
         DB.prepare('DELETE FROM login_codes WHERE user_id=? AND '+banGuard.sql).bind(target.id,...banGuard.values),
+        // Invalidate credentials issued before the ban so unban cannot revive an old OTP flow.
+        DB.prepare(`DELETE FROM otps WHERE (email=? OR email IN (SELECT email FROM pending_registrations WHERE uni_id=?))
+          AND ${banGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(target.email,target.uni_id||'',...banGuard.values,target.id),
+        DB.prepare(`DELETE FROM oauth_pending WHERE email=? AND ${banGuard.sql}
+          AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(target.email,...banGuard.values,target.id),
+        DB.prepare(`DELETE FROM pending_registrations WHERE (email=? OR uni_id=?)
+          AND ${banGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(target.email,target.uni_id||'',...banGuard.values,target.id),
 
         DB.prepare(`UPDATE dm_conversations SET status='blocked',updated_at=?
           WHERE status IN ('request','accepted') AND (user_low_id=? OR user_high_id=?)
@@ -2497,6 +2507,16 @@ async function adminUserAct(c) {
         DB.prepare('UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND '+mutationGuard.sql).bind(revokedAt,u.id,...mutationGuard.values),
         DB.prepare('UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND '+mutationGuard.sql).bind(revokedAt,u.id,...mutationGuard.values),
         DB.prepare('DELETE FROM login_codes WHERE user_id=? AND '+mutationGuard.sql).bind(u.id,...mutationGuard.values),
+        // Invalidate credentials issued before the ban so unban cannot revive an old OTP flow.
+        DB.prepare(`DELETE FROM otps WHERE (email=? OR email IN (SELECT email FROM pending_registrations WHERE uni_id=?))
+          AND ${mutationGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(u.email,u.uni_id||'',...mutationGuard.values,u.id),
+        DB.prepare(`DELETE FROM oauth_pending WHERE email=? AND ${mutationGuard.sql}
+          AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(u.email,...mutationGuard.values,u.id),
+        DB.prepare(`DELETE FROM pending_registrations WHERE (email=? OR uni_id=?)
+          AND ${mutationGuard.sql} AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=1)`)
+          .bind(u.email,u.uni_id||'',...mutationGuard.values,u.id),
 
         DB.prepare(`UPDATE dm_conversations SET status='blocked',updated_at=?
           WHERE status IN ('request','accepted') AND (user_low_id=? OR user_high_id=?)
