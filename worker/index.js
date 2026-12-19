@@ -1857,27 +1857,43 @@ async function react(c) {
   const b = await bodyOf(c);
   const id = toInt(b.id), want = b.emoji == null ? null : String(b.emoji), dh = 'u' + me.id;
   if (want !== null && !EMOJIS.includes(want)) throw new HttpError(400, 'bad');
-  const m = id && await c.env.DB.prepare(`SELECT m.id,m.parent_id,m.status,m.visibility,m.user_id,p.status AS parent_status,p.visibility AS parent_visibility
-    FROM messages m LEFT JOIN messages p ON p.id=m.parent_id WHERE m.id=?`).bind(id).first();
-  if (!m || m.status !== 'approved' || m.visibility !== 'public' ||
-      (m.parent_id && (m.parent_status !== 'approved' || m.parent_visibility !== 'public'))) throw new HttpError(404, 'notfound');
-  const cur = await c.env.DB.prepare('SELECT emoji FROM reactions WHERE message_id=? AND device_hash=?').bind(id, dh).first();
-  const old = cur ? cur.emoji : null;
-  if (old !== want) {
-    const bump = (e, d) => c.env.DB.prepare(
-      `UPDATE messages SET react_json=json_set(react_json,'$."${e}"',MAX(0,COALESCE(json_extract(react_json,'$."${e}"'),0)+?)), score=MAX(0,score+?) WHERE id=?`
-    ).bind(d, m.parent_id === null ? d : 0, id);
-    const st = [];
-    if (old) st.push(bump(old, -1));
-    if (want) st.push(bump(want, 1));
-    if (!want) st.push(c.env.DB.prepare('DELETE FROM reactions WHERE message_id=? AND device_hash=?').bind(id, dh));
-    else st.push(c.env.DB.prepare('INSERT INTO reactions (message_id,device_hash,emoji,created_at) VALUES (?,?,?,?) ON CONFLICT(message_id,device_hash) DO UPDATE SET emoji=excluded.emoji').bind(id, dh, want, Date.now()));
-    await c.env.DB.batch(st);
+  if (!id) throw new HttpError(404, 'notfound');
+  const visible = `EXISTS (SELECT 1 FROM messages m LEFT JOIN messages p ON p.id=m.parent_id
+    WHERE m.id=messages.id AND m.status='approved' AND m.visibility='public'
+      AND (m.parent_id IS NULL OR (p.status='approved' AND p.visibility='public')))`;
+  const statements = [];
+  if (want === null) {
+    statements.push(c.env.DB.prepare(`DELETE FROM reactions WHERE message_id=? AND device_hash=?
+      AND EXISTS (SELECT 1 FROM messages m LEFT JOIN messages p ON p.id=m.parent_id
+        WHERE m.id=? AND m.status='approved' AND m.visibility='public'
+          AND (m.parent_id IS NULL OR (p.status='approved' AND p.visibility='public')))`)
+      .bind(id, dh, id));
+  } else {
+    statements.push(c.env.DB.prepare(`INSERT INTO reactions (message_id,device_hash,emoji,created_at)
+      SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM messages m LEFT JOIN messages p ON p.id=m.parent_id
+        WHERE m.id=? AND m.status='approved' AND m.visibility='public'
+          AND (m.parent_id IS NULL OR (p.status='approved' AND p.visibility='public')))
+      ON CONFLICT(message_id,device_hash) DO UPDATE SET emoji=excluded.emoji,created_at=excluded.created_at
+      WHERE reactions.emoji<>excluded.emoji`)
+      .bind(id, dh, want, Date.now(), id));
   }
+  // Rebuild the public counters from the authoritative reaction rows in the same
+  // D1 batch. This avoids lost increments when two requests race on the same post.
+  statements.push(c.env.DB.prepare(`UPDATE messages
+    SET react_json=COALESCE((SELECT json_group_object(emoji,n) FROM
+      (SELECT emoji,COUNT(*) AS n FROM reactions WHERE message_id=messages.id GROUP BY emoji)),'{}'),
+      score=MAX(0,score+CASE WHEN parent_id IS NULL THEN
+        (SELECT COUNT(*) FROM reactions WHERE message_id=messages.id)
+        - COALESCE((SELECT SUM(CAST(value AS INTEGER)) FROM json_each(messages.react_json)),0)
+        ELSE 0 END
+    WHERE id=? AND status='approved' AND visibility='public'
+      AND (parent_id IS NULL OR EXISTS (SELECT 1 FROM messages p
+        WHERE p.id=messages.parent_id AND p.status='approved' AND p.visibility='public'))`).bind(id));
+  const results = await c.env.DB.batch(statements);
+  if (!results[1]?.meta || Number(results[1].meta.changes) !== 1) throw new HttpError(404, 'notfound');
   const row = await c.env.DB.prepare('SELECT react_json FROM messages WHERE id=?').bind(id).first();
   return c.send({ ok: true, reactions: safeJson(row.react_json), my: want });
 }
-
 async function report(c) {
   const me = await authUser(c);
   const b = await bodyOf(c);
