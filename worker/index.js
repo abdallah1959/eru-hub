@@ -763,8 +763,10 @@ async function authResend(c) {
   if (!isEmail(email)) throw new HttpError(400, 'email');
   const u = await byEmail(c, email);
   if (purpose === 'reset') {
-    if (u && !u.banned) await sendOtp(c, email, purpose, u.name);
-  } else if (u && !u.banned && !u.email_verified) {
+    if (u && !u.banned && !await identityBanned(c, 'email', u.email) && !await identityBanned(c, 'university_id', u.uni_id))
+      await sendOtp(c, email, purpose, u.name);
+  } else if (u && !u.banned && !u.email_verified &&
+      !await identityBanned(c, 'email', u.email) && !await identityBanned(c, 'university_id', u.uni_id)) {
     await sendOtp(c, email, 'verify', u.name);
   } else if (!u) {
     const pending = await c.env.DB.prepare('SELECT name FROM pending_registrations WHERE email=? AND expires_at>?').bind(email, Date.now()).first();
@@ -824,7 +826,8 @@ async function authLogin(c) {
     await sentinelEvent(c, 'login_failed', 'medium', null, { reason: 'invalid_credentials' });
     throw new HttpError(401, 'bad');
   }
-  if (u.banned) throw new HttpError(403, 'banned');
+  if (u.banned || await identityBanned(c, 'email', u.email) || await identityBanned(c, 'university_id', u.uni_id))
+    throw new HttpError(403, 'banned');
   if (!u.email_verified) {
     try { await sendOtp(c, u.email, 'verify', u.name); } catch (e) { if (!(e instanceof HttpError)) throw e; }
     throw new HttpError(403, 'unverified', { email: u.email });
@@ -866,7 +869,7 @@ async function authForgot(c) {
   const email = oneLine(b.email).toLowerCase();
   if (!isEmail(email)) throw new HttpError(400, 'email');
   const u = await byEmail(c, email);
-  if (u && !u.banned) {
+  if (u && !u.banned && !await identityBanned(c, 'email', u.email) && !await identityBanned(c, 'university_id', u.uni_id)) {
     try { await sendOtp(c, email, 'reset', u.name); }
     catch (e) { if (!(e instanceof HttpError) || e.code === 'mail' || e.code === 'mail_unconfigured') throw e; }
   }
@@ -938,11 +941,13 @@ async function authForgotByUni(c) {
   await rate(c,'forgot-uni-ip:'+clientIp(c),5,3600000);
   await rate(c,'forgot-uni:'+key,3,3600000);
   const u=await c.env.DB.prepare("SELECT id,email,name,banned,email_verified FROM users WHERE uni_id=? LIMIT 1").bind(uni).first();
-  if(u&&!u.banned&&u.email_verified) {
+  const eligible = !!(u && !u.banned && u.email_verified &&
+    !await identityBanned(c, 'email', u.email) && !await identityBanned(c, 'university_id', uni));
+  if(eligible) {
     try { await sendOtp(c,u.email,'uni_reset',u.name); }
     catch(e) { if(!(e instanceof HttpError)||e.code==='mail'||e.code==='mail_unconfigured') throw e; }
   }
-  return c.send({ok:true,emailHint:u&&!u.banned&&u.email_verified?maskEmail(u.email):null});
+  return c.send({ok:true,emailHint:eligible?maskEmail(u.email):null});
 }
 async function authResetByUni(c) {
   const b=await bodyOf(c),uni=validUni(b.uniId),key=await identityHash(c,'university_id',uni);
