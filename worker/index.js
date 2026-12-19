@@ -2777,18 +2777,18 @@ async function adminDeleteUser(c) {
     DB.prepare("DELETE FROM reactions WHERE device_hash=? AND "+both).bind(...bind('u'+id)),
     DB.prepare("DELETE FROM reports WHERE device_hash=? AND "+both).bind(...bind('u'+id)),
     // Remove surviving participants' DM alerts before account deletion cascades conversations.
-    DB.prepare("DELETE FROM notifications WHERE kind IN ('dm_request','dm_accepted','dm_rejected','dm_message') AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.conversationId') END IN (SELECT id FROM dm_conversations WHERE user_low_id=? OR user_high_id=?) AND "+actorGuard).bind(id,id,me.id),
-    DB.prepare("DELETE FROM sessions WHERE user_id=? AND "+actorGuard).bind(id,me.id),
-    DB.prepare("UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND "+actorGuard).bind(Date.now(),id,me.id),
+    DB.prepare("DELETE FROM notifications WHERE kind IN ('dm_request','dm_accepted','dm_rejected','dm_message') AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.conversationId') END IN (SELECT id FROM dm_conversations WHERE user_low_id=? OR user_high_id=?) AND "+both).bind(id,id,me.id,id),
+    DB.prepare("DELETE FROM sessions WHERE user_id=? AND "+both).bind(id,me.id,id),
+    DB.prepare("UPDATE trusted_devices SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND "+both).bind(Date.now(),id,me.id,id),
     DB.prepare("UPDATE auth_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND "+actorGuard).bind(Date.now(),id,me.id),
     DB.prepare("DELETE FROM login_codes WHERE user_id=? AND "+actorGuard).bind(id,me.id),
     DB.prepare("DELETE FROM otps WHERE (email=? OR email IN (SELECT email FROM pending_registrations WHERE uni_id=?)) AND "+both).bind(target.email,target.uni_id||'',...bind()),
     DB.prepare("DELETE FROM oauth_pending WHERE email=? AND "+both).bind(target.email,...bind()),
     DB.prepare("DELETE FROM pending_registrations WHERE (email=? OR uni_id=?) AND "+both).bind(target.email,target.uni_id||'',...bind()),
-    DB.prepare("DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND "+actorGuard).bind(id,id,me.id),
+    DB.prepare("DELETE FROM push_subs WHERE (user_id=? OR endpoint IN (SELECT p.endpoint FROM push_device_links p JOIN trusted_devices td ON td.id=p.device_id WHERE td.user_id=?)) AND "+both).bind(id,id,me.id,id),
     DB.prepare("DELETE FROM avatars WHERE user_id=? AND "+actorGuard).bind(id,me.id),
     DB.prepare("DELETE FROM identities WHERE user_id=? AND "+actorGuard).bind(id,me.id),
-    DB.prepare("DELETE FROM users WHERE id=? AND role<>'owner' AND "+actorGuard).bind(id,me.id),
+    DB.prepare("DELETE FROM users WHERE id=? AND "+both).bind(id,me.id,id),
     DB.prepare("INSERT INTO audit (user_id,action,target,meta,created_at) SELECT ?,'user.delete',?,NULL,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='owner' AND banned=0)")
       .bind(me.id,String(id),Date.now(),me.id)
   ]);
