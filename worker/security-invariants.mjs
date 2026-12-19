@@ -475,6 +475,19 @@ check('Moderation status transitions and admin replies reject stale parent state
   assert.ok(reply.includes('AND EXISTS (SELECT 1 FROM messages WHERE id=? AND parent_id IS NULL AND status=? AND visibility=?)'));
   assert.ok(reply.includes('if(live&&(!results[2]?.meta||results[2].meta.changes!==1))'));
 });
+check('Profile identity and avatar writes are guarded against concurrent account changes', () => {
+  const update = section(worker, 'async function meUpdate(c)', 'function sniffImage(a)');
+  assert.ok(update.includes("NOT EXISTS (SELECT 1 FROM users other WHERE other.username=? AND other.id<>?)"));
+  assert.ok(update.includes("NOT EXISTS (SELECT 1 FROM users other WHERE lower(other.uni_id)=lower(?) AND other.id<>?)"));
+  assert.ok(update.includes("AND banned=0"));
+  const avatar = section(worker, 'async function meAvatar(c)', 'async function meAvatarRemove(c)');
+  assert.ok(avatar.includes("INSERT INTO avatars (user_id,mime,data,ver) SELECT"));
+  assert.ok(avatar.includes("WHERE id=? AND banned=0 AND changes()=1"));
+  assert.ok(avatar.includes("saved[0].meta.changes !== 1"));
+  const remove = section(worker, 'async function meAvatarRemove(c)', 'async function meDelete(c)');
+  assert.ok(remove.includes("EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)"));
+  assert.ok(remove.includes("results[1].meta.changes !== 1"));
+});
 check('Private user data, notifications and self-service mutations are scoped to the authenticated user', () => {
   const avatar = section(worker, 'async function avatarGet(c)', 'async function meDelete(c)');
   const card = section(worker, 'async function userCard(c)', '/* ===================== the wall:');
