@@ -785,6 +785,10 @@ check('OAuth account creation and identity linking recheck email bans inside SQL
   assert.ok(oauthUser.includes('identifier_hash=?'));
   assert.ok(oauthUser.includes('AND active=1'));
   assert.ok(oauthUser.includes('WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)'));
+  assert.ok(oauthUser.includes("identityBanned(c, 'university_id', u.uni_id)"));
+  assert.ok(oauthUser.includes("identifier_type='university_id'"));
+  assert.ok(oauthUser.includes('const uniHash = u.uni_id ? await identityHash(c, \'university_id\', u.uni_id) : null'));
+  assert.ok(oauthUser.includes('(? IS NULL OR NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type=\'university_id\''));
   assert.ok(oauthUser.includes('FROM users WHERE email=? AND banned=0'));
 });
 check('Account bans are enforced across registration, password login and OAuth identity', () => {
