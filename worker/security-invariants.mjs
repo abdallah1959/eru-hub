@@ -827,8 +827,10 @@ check('DM account deletion cascades erase linked report evidence', () => {
   assert.ok(selfDelete.includes("DELETE FROM users WHERE id=? AND role<>'owner' AND banned=0"));
   assert.ok(selfDelete.includes('eligible="EXISTS (SELECT 1 FROM users WHERE id=? AND role<>\'owner\' AND banned=0)"'));
   assert.ok((selfDelete.split('AND ${eligible}').length-1)+(selfDelete.split("AND '+eligible").length-1)+(selfDelete.split('AND "+eligible').length-1)>=12, 'every cleanup statement must re-check the account state');
-  assert.ok(selfDelete.includes("const deleted=results[results.length-1]"));
+  assert.ok(selfDelete.includes("'user.delete.self'"));
+  assert.ok(selfDelete.includes("const deleted=results[results.length-2],auditResult=results[results.length-1]"));
   assert.ok(selfDelete.includes("deleted.meta.changes!==1"));
+  assert.ok(selfDelete.includes("auditResult.meta.changes!==1"));
   assert.ok(ownerDelete.includes('DELETE FROM users WHERE id=? AND "+both'));
   for (const deletion of [selfDelete, ownerDelete]) {
     assert.ok(deletion.includes('DELETE FROM otps WHERE (email=? OR email IN (SELECT email FROM pending_registrations WHERE uni_id=?))'));
@@ -1117,17 +1119,21 @@ check('Account bans, unbans and role changes require an audit insert in the same
     }
   }
 });
-check('Owner admin promotion and invite lifecycle are audited in the same D1 batch', () => {
+check('Owner bootstrap and invited-admin role activation are audited with their role changes', () => {
+  const apply = section(worker, 'async function applyRole(c, u)', 'async function uniqueUsername(c, base)');
+  assert.ok(apply.includes("'owner.bootstrap'"));
+  assert.ok(apply.includes("'admin.invite.accept'"));
+  assert.ok(apply.includes('DB.batch(['));
+  assert.ok(apply.includes('WHERE changes()=1'));
+  assert.ok(apply.includes("throw new HttpError(500,'audit_failed')"));
   const add = section(worker, 'async function adminAddAdmin(c)', 'async function adminRemoveInvite(c)');
   assert.ok(add.includes("'admin.add'"));
   assert.ok(add.includes("'admin.invite'"));
   assert.ok(add.includes('DB.batch(['));
-  assert.ok(add.includes('WHERE changes()=1'));
   assert.ok(add.includes("throw new HttpError(500, 'audit_failed')"));
   const remove = section(worker, 'async function adminRemoveInvite(c)', '/* ---------- notifications ---------- */');
   assert.ok(remove.includes("'admin.invite.remove'"));
   assert.ok(remove.includes('c.env.DB.batch(['));
-  assert.ok(remove.includes('WHERE changes()=1'));
   assert.ok(remove.includes("throw new HttpError(500,'audit_failed')"));
 });
 check('Moderation-triggered account bans persist their audit entry with the ban transition', () => {
