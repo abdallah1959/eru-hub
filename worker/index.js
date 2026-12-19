@@ -264,7 +264,9 @@ async function authUser(c, required = true) {
     const hash = await sha256hex(tok), now = Date.now();
     const row = await c.env.DB.prepare(
       `SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?`).bind(hash, now).first();
-    if (row && !row.banned) {
+    if (row && !row.banned &&
+        !(await identityBanned(c, 'email', row.email)) &&
+        !(await identityBanned(c, 'university_id', row.uni_id))) {
       u = row;
     } else {
       // Expired sessions must not leave their last device's private push route active.
@@ -541,16 +543,28 @@ async function checkOtp(c, email, purpose, code, consume = true) {
 }
 
 async function sessionReply(c, u, extra, trustedToken, trustedDeviceId) {
+  if (!u || u.banned || await identityBanned(c, 'email', u.email) || await identityBanned(c, 'university_id', u.uni_id))
+    throw new HttpError(403, 'banned');
+  const emailHash = await identityHash(c, 'email', u.email);
+  const uniHash = u.uni_id ? await identityHash(c, 'university_id', u.uni_id) : null;
   await applyRole(c, u);
   const token = randomToken(32), t = Date.now(), sessionHash = await sha256hex(token);
   const expires = t + LIM.sessionDays * 86400000;
   const ua = (c.req.headers.get('User-Agent') || '').slice(0, 120);
   const statements = trustedDeviceId ? [
-    c.env.DB.prepare('INSERT INTO sessions (token_hash,user_id,created_at,expires_at,ua) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM trusted_devices WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>?) AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)').bind(sessionHash, u.id, t, expires, ua, trustedDeviceId, u.id, t, u.id),
+    c.env.DB.prepare(`INSERT INTO sessions (token_hash,user_id,created_at,expires_at,ua) SELECT ?,?,?,?,?
+      WHERE EXISTS (SELECT 1 FROM trusted_devices WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>?)
+      AND EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))
+      AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?)))`)
+      .bind(sessionHash, u.id, t, expires, ua, trustedDeviceId, u.id, t, u.id, emailHash, t, uniHash, uniHash, t),
     c.env.DB.prepare('INSERT INTO session_device_links (session_hash,device_id,created_at) SELECT ?,id,? FROM trusted_devices WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>? AND EXISTS (SELECT 1 FROM sessions WHERE token_hash=? AND user_id=?)').bind(sessionHash, t, trustedDeviceId, u.id, t, sessionHash, u.id),
     c.env.DB.prepare('UPDATE users SET last_login=? WHERE id=?').bind(t, u.id)
   ] : [
-    c.env.DB.prepare('INSERT INTO sessions (token_hash,user_id,created_at,expires_at,ua) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)').bind(sessionHash, u.id, t, expires, ua, u.id),
+    c.env.DB.prepare(`INSERT INTO sessions (token_hash,user_id,created_at,expires_at,ua) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND banned=0)
+      AND NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='email' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?))
+      AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM identity_bans WHERE identifier_type='university_id' AND identifier_hash=? AND active=1 AND (expires_at IS NULL OR expires_at>?)))`)
+      .bind(sessionHash, u.id, t, expires, ua, u.id, emailHash, t, uniHash, uniHash, t),
     c.env.DB.prepare('UPDATE users SET last_login=? WHERE id=?').bind(t, u.id)
   ];
   const saved = await c.env.DB.batch(statements);
